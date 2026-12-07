@@ -697,11 +697,54 @@ def _kill_pid_tree(pid: int) -> None:
         pass
 
 
+def _process_identity(pid: int) -> tuple[str, str] | None:
+    """Return the process creation marker and executable, or None if unverified."""
+    try:
+        if is_windows():
+            out = subprocess.check_output(
+                [
+                    "powershell", "-NoProfile", "-Command",
+                    "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+                    f"Get-CimInstance Win32_Process -Filter 'ProcessId={pid}' | "
+                    "Select-Object CreationDate, ExecutablePath | ConvertTo-Json -Compress",
+                ],
+                encoding="utf-8", stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW, timeout=4,
+            )
+            data = json.loads(out)
+            created, exe = data["CreationDate"], data["ExecutablePath"]
+            return (created, exe) if created and exe else None
+
+        if sys.platform.startswith("linux"):
+            proc = Path("/proc") / str(pid)
+            # The command in parentheses can contain spaces and parentheses.
+            stat = (proc / "stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()
+            boot_id = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+            return f"{boot_id}:{stat[19]}", str((proc / "exe").readlink())
+
+        out = subprocess.check_output(
+            ["ps", "-p", str(pid), "-o", "lstart=", "-o", "comm="],
+            encoding="utf-8", stderr=subprocess.DEVNULL, timeout=3,
+            env={**os.environ, "LC_ALL": "C"},
+        )
+        *date, exe = out.strip().split(maxsplit=5)
+        if len(date) == 5 and exe:
+            return " ".join(date), exe
+    except (OSError, ValueError, IndexError, KeyError, TypeError, subprocess.SubprocessError):
+        pass
+    return None
+
+
 def record_managed_pids(pids: Sequence[int], pid_file: Path | None = None) -> None:
     target = pid_file or managed_pids_file()
     clean = sorted({int(p) for p in pids if p and int(p) > 0})
+    records = {}
+    for pid in clean:
+        identity = _process_identity(pid)
+        if identity is not None:
+            records[str(pid)] = identity
     try:
-        target.write_text(json.dumps({"pids": clean}, ensure_ascii=False), encoding="utf-8")
+        target.write_text(json.dumps({"processes": records}, ensure_ascii=False), encoding="utf-8")
     except OSError:
         pass
 
@@ -714,10 +757,17 @@ def cleanup_stale_managed_pids(pid_file: Path | None = None) -> int:
     killed = 0
     try:
         data = json.loads(target.read_text(encoding="utf-8", errors="replace"))
-        pids = [int(p) for p in (data.get("pids") or []) if int(p) > 0 and int(p) != os.getpid()]
-    except Exception:
-        pids = []
-    for pid in pids:
+        records = data.get("processes") if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        records = None
+    for pid_str, expected in records.items() if isinstance(records, dict) else ():
+        if not pid_str.isascii() or not pid_str.isdecimal() or not isinstance(expected, list):
+            continue
+        pid = int(pid_str)
+        if pid <= 0 or pid == os.getpid() or len(expected) != 2:
+            continue
+        if _process_identity(pid) != tuple(expected):
+            continue
         _kill_pid_tree(pid)
         killed += 1
     try:

@@ -1,4 +1,5 @@
 """国内外并发测速竞速与下载通道自动择优单元测试。"""
+import io
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,27 @@ import download_model  # noqa: E402
 
 
 class TestNetSpeedRacing(unittest.TestCase):
+    def test_mirror_ignoring_range_falls_back_to_full_download(self):
+        payload = b"AAAABBBBCCCC"
+
+        class Response(io.BytesIO):
+            status = 200
+            headers = {"Content-Length": str(len(payload)), "Accept-Ranges": "bytes"}
+
+            def geturl(self):
+                return "https://example.invalid/model.gguf"
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(download_model, "_CHUNK_SIZE", 4), \
+             mock.patch.object(download_model, "_MULTIPART_MIN_BYTES", 4), \
+             mock.patch("urllib.request.urlopen", side_effect=lambda *a, **kw: Response(payload)):
+            result = download_model.download_from_url(
+                "test", "https://example.invalid/model.gguf", Path(tmp), "fixture.gguf", workers=2,
+            )
+            self.assertIsNotNone(result)
+            self.assertEqual(result.read_bytes(), payload)
+            self.assertFalse(result.with_suffix(".gguf.part.json").exists())
+
     def test_normalize_download_source(self):
         self.assertEqual(net_speed.normalize_download_source(None), "auto")
         self.assertEqual(net_speed.normalize_download_source("auto"), "auto")

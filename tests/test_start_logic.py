@@ -482,14 +482,27 @@ class TestReshapeAndStageTracker(unittest.TestCase):
     def test_managed_pids_record_and_cleanup_stale(self):
         with tempfile.TemporaryDirectory() as tmp:
             pfile = Path(tmp) / ".running_pids.json"
-            start.record_managed_pids([os.getpid(), 999991, 999992], pid_file=pfile)
-            self.assertTrue(pfile.is_file())
-            with mock.patch.object(start, "_kill_pid_tree") as m_kill, \
+            processes = {
+                999991: ("original", "python.exe"),
+                999992: ("original", "llama-server.exe"),
+            }
+            with mock.patch.object(start, "_process_identity", side_effect=processes.get, create=True), \
+                 mock.patch.object(start, "_kill_pid_tree") as m_kill, \
                  mock.patch.object(start.time, "sleep"):
-                killed = start.cleanup_stale_managed_pids(pid_file=pfile)
-            self.assertEqual(killed, 2)
+                start.record_managed_pids([os.getpid(), *processes], pid_file=pfile)
+                self.assertTrue(pfile.is_file())
+                processes[999992] = ("new instance", "llama-server.exe")
+                self.assertEqual(start.cleanup_stale_managed_pids(pid_file=pfile), 1)
+                m_kill.assert_called_once_with(999991)
             self.assertFalse(pfile.exists())
-            m_kill.assert_has_calls([mock.call(999991), mock.call(999992)], any_order=True)
+
+    def test_old_pid_file_cannot_identify_a_process_to_stop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pfile = Path(tmp) / ".running_pids.json"
+            pfile.write_text('{"pids":[999991]}', encoding="utf-8")
+            with mock.patch.object(start, "_kill_pid_tree") as kill, mock.patch.object(start.time, "sleep"):
+                self.assertEqual(start.cleanup_stale_managed_pids(pid_file=pfile), 0)
+            kill.assert_not_called()
 
     def test_prepare_service_ports_auto_fallbacks_when_ports_occupied_by_other_apps(self):
         env = {

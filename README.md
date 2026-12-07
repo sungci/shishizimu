@@ -409,9 +409,9 @@ python audio_agent.py --source mix --speaker "CABLE Output" --mic "麦克风阵�
 | `GET /health` | 含 `mt_degraded`、`mt_ok/mt_failed`、`asr_model`、`target`、`denoise` |
 | `GET /metrics` | MT 请求数、成功率、P50/P95 延迟、熔断状态 |
 | `GET /config` / `POST /config` | 读取或运行时热切换 `asr_lang`、`target_lang`、`denoise`、`agc` |
-| `GET /terms` / `POST /terms` / `DELETE /terms` | 查看、运行时追加或删除术语（写操作受 `ACCESS_TOKEN` 校验保护） |
+| `GET /terms` / `POST /terms` / `DELETE /terms` | 查看、运行时追加或删除术语 |
 | `GET /export/defaults` / `POST /export` | 获取日期+小时默认存档名/目录；导出 `.docx` / `.txt` / `.md` 会议记录 |
 | `POST /export/pick-dir` / `POST /export/open-dir` | 弹出本地目录选择器 / 在资源管理器打开保存目录 |
 | `WS /asr` / `WS /watch` | 音频识别双向流 / 只读广播推送流（供 `audio_agent` 同屏看字幕） |
 
-> 安全提醒：服务默认仅绑定 `127.0.0.1` 且 CORS 仅允许 loopback。若需局域网访问，必须设置 `ACCESS_TOKEN` 并置于 HTTPS 之后，否则存在跨站 WebSocket 劫持风险。
+> 默认在本机打开 `/subtitle` 后，浏览器会获得用于清屏、配置、术语修改和导出的会话。API 客户端需配置 `ACCESS_TOKEN` 才能调用这些写接口。若需开放局域网访问，请配置 `ACCESS_TOKEN`，并使用 HTTPS。

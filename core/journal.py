@@ -142,13 +142,11 @@ class LiveSessionJournal:
     def clear(self) -> None:
         """清空当前动态记录账本并原地重置唯一文件。"""
         with self._lock:
+            if self.path.is_file():
+                tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+                tmp.write_text("", encoding="utf-8")
+                tmp.replace(self.path)
             self._records.clear()
-            self._epoch = 0
-            try:
-                if self.path.exists():
-                    self.path.write_text("", encoding="utf-8")
-            except OSError:
-                pass
 
     def all_records(self) -> list[dict[str, str]]:
         """返回整场会议的完整有序记录列表。"""
@@ -156,33 +154,5 @@ class LiveSessionJournal:
             return [dict(v) for v in self._records.values()]
 
     def resolve_export_records(self, client_records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """合并完整账本与前端当前卡片：账本为主，确保被前端滑动清理的早期字幕同样完整导出。"""
-        ledger = self.all_records()
-        if not ledger:
-            return list(client_records)
-        if not client_records:
-            return ledger
-        # 若前端有最新尚未刷盘的尾句或更新译文，优先按 (time, src) 或末尾对齐覆盖/补充
-        by_key: dict[tuple[str, str], dict[str, Any]] = {}
-        for rec in ledger:
-            by_key[(rec.get("time", ""), rec.get("src", ""))] = rec
-        for cre in client_records:
-            ctime = str(cre.get("time") or "").strip()
-            csrc = str(cre.get("src") or "").strip()
-            cdst = str(cre.get("dst") or "").strip()
-            if not csrc and not cdst:
-                continue
-            existing = by_key.get((ctime, csrc))
-            if existing is not None:
-                if cdst and not existing.get("dst"):
-                    existing["dst"] = cdst
-            elif csrc:
-                # 仅在账本尚无该条目时追加（避免前端滑动窗口与账本错位重复）
-                if not any(r.get("src") == csrc for r in ledger[-len(client_records):]):
-                    ledger.append({
-                        "speaker": str(cre.get("speaker") or ""),
-                        "time": ctime,
-                        "src": csrc,
-                        "dst": cdst,
-                    })
-        return ledger
+        """字幕推送前已记入账本，保留逐句记录及前端折叠的历史字幕。"""
+        return self.all_records() or list(client_records)

@@ -97,6 +97,8 @@ ASR_SPLIT_SOFT_CHARS = int(os.getenv("ASR_SPLIT_SOFT_CHARS", "90"))
 ASR_SPLIT_HARD_CHARS = int(os.getenv("ASR_SPLIT_HARD_CHARS", "180"))
 SPEAKER_DIARIZATION = os.getenv("SPEAKER_DIARIZATION", "1") not in ("0", "false", "False")
 ACCESS_TOKEN = os.getenv("ACCESS_TOKEN", "")
+LOCAL_SESSION_COOKIE = f"subtitle_session_{PORT}"
+_local_session_key = secrets.token_urlsafe(32)
 TERMS_FILE = os.getenv("TERMS_FILE", default_terms_path())
 CACHE_MAX = int(os.getenv("CACHE_MAX", "300"))
 MAX_SESSIONS = int(os.getenv("MAX_SESSIONS", "2"))
@@ -650,6 +652,9 @@ class SessionState:
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     dirty: asyncio.Event = field(default_factory=asyncio.Event)
     epoch: int = 0
+    raw_line_count: int = 0
+    cleared_line_count: int = 0
+    cleared_buffer: str = ""
     debounce_task: asyncio.Task | None = None
     debounce_key: str = ""
     debounce_src: str = ""
@@ -1157,17 +1162,24 @@ app.add_middleware(
 )
 
 sessions = 0
+_active_sessions: dict[int, SessionState] = {}
+_journal_revision = 0
 _watchers: set[WebSocket] = set()
 _latest_broadcast: dict = {}
 
 
 async def _broadcast_watchers(payload: dict) -> None:
     global _latest_broadcast
+    revision = payload.get("journal_revision")
+    if revision != _journal_revision:
+        return
     _latest_broadcast = payload
     if not _watchers:
         return
     dead: list[WebSocket] = []
     for ws in list(_watchers):
+        if revision != _journal_revision:
+            break
         try:
             await ws.send_json(payload)
         except Exception:
@@ -1184,7 +1196,21 @@ def token_ok(request: Request | WebSocket) -> bool:
         auth = request.headers.get("authorization") or ""
         if auth.lower().startswith("bearer "):
             token = auth[7:].strip()
-    return bool(token) and secrets.compare_digest(token, ACCESS_TOKEN)
+    return bool(token) and secrets.compare_digest(token.encode(), ACCESS_TOKEN.encode())
+
+
+def write_request_ok(request: Request) -> bool:
+    """Require a same-origin browser session or the explicitly configured API token."""
+    origin = request.headers.get("origin")
+    expected_origin = f"{request.url.scheme}://{request.url.netloc}"
+    if origin is not None and origin != expected_origin:
+        return False
+    if request.headers.get("sec-fetch-site") not in (None, "same-origin", "none"):
+        return False
+    if ACCESS_TOKEN:
+        return token_ok(request)
+    key = request.cookies.get(LOCAL_SESSION_COOKIE, "")
+    return _is_loopback_url(str(request.url)) and secrets.compare_digest(key.encode(), _local_session_key.encode())
 
 
 def origin_ok(websocket: WebSocket) -> bool:
@@ -1256,7 +1282,7 @@ async def get_config():
 @app.post("/config")
 async def update_config(request: Request):
     """Update runtime ASR/MT language and DSP preprocessing toggles."""
-    if not token_ok(request):
+    if not write_request_ok(request):
         return JSONResponse({"error": "invalid token"}, status_code=401)
     try:
         data = await request.json()
@@ -1327,7 +1353,7 @@ async def get_terms():
 @app.post("/terms")
 async def update_terms(request: Request):
     """Append a glossary line at runtime: {"src":"...","dst":"...","note":"..."}."""
-    if not token_ok(request):
+    if not write_request_ok(request):
         return JSONResponse({"error": "invalid token"}, status_code=401)
     try:
         data = await request.json()
@@ -1360,7 +1386,7 @@ async def update_terms(request: Request):
 @app.delete("/terms")
 async def delete_term(request: Request):
     """Remove glossary entries matching {"src": "..."} at runtime."""
-    if not token_ok(request):
+    if not write_request_ok(request):
         return JSONResponse({"error": "invalid token"}, status_code=401)
     try:
         data = await request.json()
@@ -1406,17 +1432,27 @@ async def get_export_defaults():
 @app.post("/journal/clear")
 async def clear_live_journal(request: Request):
     """Explicitly clear the single rolling live ledger when user clicks '清屏'."""
-    if not token_ok(request):
+    if not write_request_ok(request):
         return JSONResponse({"ok": False, "error": "invalid token"}, status_code=403)
-    global _latest_broadcast
-    journal.clear()
-    _latest_broadcast = {}
-    return JSONResponse({"ok": True})
+    try:
+        journal.clear()
+    except OSError:
+        return JSONResponse({"ok": False, "error": "无法清空会议记录"}, status_code=500)
+    global _journal_revision
+    _journal_revision += 1
+    revision = _journal_revision
+    for state in _active_sessions.values():
+        state.cleared_line_count = max(state.cleared_line_count, state.raw_line_count)
+        state.cleared_buffer = state.latest_payload.get("buffer_transcription") or state.cleared_buffer
+        state.latest_payload = {}
+        state.last_sent_sig = ""
+    await _broadcast_watchers({"lines": [], "journal_revision": revision})
+    return JSONResponse({"ok": True, "journal_revision": revision})
 
 
 @app.post("/export")
 async def export_meeting_records(request: Request):
-    if not token_ok(request):
+    if not write_request_ok(request):
         return JSONResponse({"ok": False, "error": "invalid token"}, status_code=403)
     try:
         body = await request.json()
@@ -1456,7 +1492,7 @@ async def export_meeting_records(request: Request):
 
 @app.post("/export/open-dir")
 async def open_export_directory(request: Request):
-    if not token_ok(request):
+    if not write_request_ok(request):
         return JSONResponse({"ok": False, "error": "invalid token"}, status_code=403)
     try:
         body = await request.json()
@@ -1472,7 +1508,7 @@ async def open_export_directory(request: Request):
 
 @app.post("/export/pick-dir")
 async def pick_export_directory(request: Request):
-    if not token_ok(request):
+    if not write_request_ok(request):
         return JSONResponse({"ok": False, "error": "invalid token"}, status_code=403)
     try:
         body = await request.json()
@@ -1488,11 +1524,18 @@ async def pick_export_directory(request: Request):
 
 
 @app.get("/subtitle")
-async def subtitle_page():
+async def subtitle_page(request: Request):
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "subtitle.html")
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
-            return HTMLResponse(f.read())
+            response = HTMLResponse(f.read())
+        if not ACCESS_TOKEN and _is_loopback_url(str(request.url)):
+            response.set_cookie(
+                LOCAL_SESSION_COOKIE, _local_session_key,
+                httponly=True, samesite="strict", secure=request.url.scheme == "https",
+            )
+            response.headers["Cache-Control"] = "no-store"
+        return response
     return HTMLResponse("<h3>subtitle.html not found</h3>", status_code=404)
 
 
@@ -1516,10 +1559,10 @@ async def flusher(state: SessionState, websocket: WebSocket, stop: asyncio.Event
             continue
         state.dirty.clear()
         await asyncio.sleep(0.02)          # debounce: batch completions in one frame
-        payload = state.latest_payload
-        if not payload:
-            continue
         async with state.send_lock:
+            payload = state.latest_payload
+            if not payload:
+                continue
             postprocess_payload(payload, diarizer=state.diarizer)
             fill_translations(payload, state)
             sig = _payload_signature(payload)
@@ -1581,6 +1624,7 @@ async def websocket_endpoint(websocket: WebSocket):
     diarizer = SpeakerDiarizer(enable=SPEAKER_DIARIZATION)
     log.info("[说话人] 分辨模式：%s", diarizer.mode)
     state = SessionState(epoch=journal.next_session_epoch(), diarizer=diarizer)
+    _active_sessions[state.epoch] = state
     processor = None
     result_task = stop = flush_task = None
 
@@ -1633,22 +1677,23 @@ async def websocket_endpoint(websocket: WebSocket):
         flush_pending_debounce(state)
         if state.inflight:
             await asyncio.wait(list(state.inflight), timeout=MT_TIMEOUT + 2)
-        state.latest_payload = state.latest_payload or {}
         async with state.send_lock:
-            postprocess_payload(state.latest_payload, diarizer=state.diarizer)
-            fill_translations(state.latest_payload, state)
-            journal.upsert_payload_lines(state.epoch, state.latest_payload.get("lines") or [])
+            payload = state.latest_payload or {"lines": [], "journal_revision": _journal_revision}
+            postprocess_payload(payload, diarizer=state.diarizer)
+            fill_translations(payload, state)
+            journal.upsert_payload_lines(state.epoch, payload.get("lines") or [])
             try:
-                await websocket.send_json(state.latest_payload)
+                await websocket.send_json(payload)
                 await websocket.send_json({"type": "ready_to_stop"})
             except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
                 pass
-        await _broadcast_watchers(state.latest_payload)
+        await _broadcast_watchers(payload)
     except (WebSocketDisconnect, StarletteWebSocketDisconnect):
         log.info("Client disconnected")
     except Exception as exc:
         log.exception("WebSocket error: %s", exc)
     finally:
+        _active_sessions.pop(state.epoch, None)
         if stop:
             stop.set()
         _cancel_debounce(state)
@@ -1673,7 +1718,21 @@ async def _stream_results(websocket, results_generator, state: SessionState):
             payload = response.to_dict()
             changed = False
             async with state.send_lock:
+                raw_lines = payload.get("lines") or []
+                # WLK sends the full transcript, including the still-growing tail.
+                # Count through the last speech line, leaving trailing silence out of the boundary.
+                for index in range(len(raw_lines) - 1, state.raw_line_count - 1, -1):
+                    if raw_lines[index].get("speaker") != -2:
+                        state.raw_line_count = index + 1
+                        break
+                payload["lines"] = raw_lines[state.cleared_line_count:]
                 postprocess_payload(payload, diarizer=state.diarizer)
+                if state.cleared_buffer:
+                    if payload.get("buffer_transcription") == state.cleared_buffer:
+                        payload["buffer_transcription"] = ""
+                    else:
+                        state.cleared_buffer = ""
+                payload["journal_revision"] = _journal_revision
                 fill_translations(payload, state)      # synchronous cache lookup only
                 state.latest_payload = payload
                 sig = _payload_signature(payload)
@@ -1684,7 +1743,8 @@ async def _stream_results(websocket, results_generator, state: SessionState):
                     await websocket.send_json(payload)  # no MT wait -> no pipeline stall
             if changed:
                 await _broadcast_watchers(payload)
-            schedule_translations(payload, state)   # fire-and-forget
+            if payload["journal_revision"] == _journal_revision:
+                schedule_translations(payload, state)   # fire-and-forget
         # ready_to_stop is sent by the endpoint after the final translated snapshot
     except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
         pass
