@@ -1,0 +1,879 @@
+"""03_server.py FastAPI 端点、WebSocket 契约、异步回填与熔断集成测试。
+
+用 TestClient + mock 的 TranscriptionEngine/AudioProcessor/httpx，
+不加载真实 Whisper/CUDA 模型即可完整验证服务端行为。
+"""
+import importlib.util
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tests._bootstrap import ROOT
+
+sys.path.insert(0, str(ROOT))
+
+
+def _deps_available() -> bool:
+    return all(
+        importlib.util.find_spec(name) is not None
+        for name in ("fastapi", "httpx", "whisperlivekit", "starlette")
+    )
+
+
+def _load_server_module():
+    spec = importlib.util.spec_from_file_location("server03", str(ROOT / "03_server.py"))
+    mod = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class _FakeResponse:
+    def __init__(self, payload: dict):
+        self._payload = payload
+
+    def to_dict(self) -> dict:
+        return dict(self._payload)
+
+
+class _FakeAudioProcessor:
+    scripted_frames: list[dict] = []
+
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+        self.received_chunks: list[bytes] = []
+        self.cleaned = False
+
+    async def create_tasks(self):
+        async def _gen():
+            for frame in self.scripted_frames:
+                yield _FakeResponse(frame)
+        return _gen()
+
+    async def process_audio(self, data: bytes):
+        self.received_chunks.append(data)
+
+    async def cleanup(self):
+        self.cleaned = True
+
+
+@unittest.skipUnless(_deps_available(), "fastapi/httpx/whisperlivekit not installed")
+class TestServerApp(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = _load_server_module()
+        from fastapi.testclient import TestClient
+        cls.TestClient = TestClient
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.terms_path = Path(self._tmp.name) / "terms.txt"
+        self.terms_path.write_text("法力涌动\tMana Surge\t技能\n", encoding="utf-8")
+
+        self.srv.TERMS_FILE = str(self.terms_path)
+        self.srv._terms_mtime = 0.0
+        self.srv._terms_prompt = ""
+        self.srv.ACCESS_TOKEN = ""
+        self.srv.TARGET_LANG_FULL = "英语"
+        self.srv.ASR_LANG = "zh"
+        self.srv.AUDIO_DENOISE = True
+        self.srv.AUDIO_AGC = True
+        self.srv.SIMPLIFY_ZH = True
+        self.srv.SKIP_SAME_LANG = True
+        self.srv.MAX_SESSIONS = 2
+        self.srv.sessions = 0
+        self.srv._latest_broadcast = {}
+        self.srv._watchers.clear()
+        self.srv.MT_DEBOUNCE = 0.0
+        self.srv.CIRCUIT_THRESHOLD = 3
+        self.srv.CIRCUIT_COOLDOWN = 60.0
+        self.srv.MT_RETRIES = 0
+        self.srv.mt_state = self.srv.MTState()
+        self.tmp_dir = Path(self._tmp.name)
+        self.srv.journal = self.srv.LiveSessionJournal(self.tmp_dir / ".live_session.jsonl")
+        _FakeAudioProcessor.scripted_frames = []
+
+    def _make_client(self, mt_handler=None):
+        srv = self.srv
+        mock_client = mock.AsyncMock()
+        if mt_handler is not None:
+            mock_client.post.side_effect = mt_handler
+        else:
+            resp = mock.MagicMock()
+            resp.raise_for_status.return_value = None
+            resp.json.return_value = {
+                "choices": [{"message": {"content": "The weather is nice."}}]
+            }
+            mock_client.post.return_value = resp
+
+        p_engine = mock.patch.object(srv, "TranscriptionEngine", return_value=object())
+        p_proc = mock.patch.object(srv, "AudioProcessor", _FakeAudioProcessor)
+        p_httpx = mock.patch.object(srv.httpx, "AsyncClient", return_value=mock_client)
+        p_engine.start()
+        p_proc.start()
+        p_httpx.start()
+        self.addCleanup(p_engine.stop)
+        self.addCleanup(p_proc.stop)
+        self.addCleanup(p_httpx.stop)
+        return self.TestClient(srv.app), mock_client
+
+    def test_health_metrics_and_subtitle(self):
+        client, _ = self._make_client()
+        with client:
+            h = client.get("/health")
+            self.assertEqual(h.status_code, 200)
+            body = h.json()
+            self.assertTrue(body["engine"])
+            self.assertEqual(body["status"], "ok")
+
+            m = client.get("/metrics")
+            self.assertEqual(m.status_code, 200)
+            self.assertIn("mt_latency_p95_ms", m.json())
+
+            sub = client.get("/subtitle")
+            self.assertEqual(sub.status_code, 200)
+            self.assertIn("实时字幕1.0", sub.text)
+
+    def test_terms_get_post_delete_and_auth(self):
+        self.srv.ACCESS_TOKEN = "secret123"
+        client, _ = self._make_client()
+        with client:
+            r_get = client.get("/terms")
+            self.assertEqual(r_get.status_code, 200)
+            self.assertEqual(len(r_get.json()["entries"]), 1)
+
+            # Missing token rejected
+            self.assertEqual(
+                client.post("/terms", json={"src": "大招", "dst": "Ultimate"}).status_code,
+                401,
+            )
+            # Tab/newline injection rejected
+            self.assertEqual(
+                client.post("/terms?token=secret123",
+                            json={"src": "坏\t词", "dst": "bad"}).status_code,
+                400,
+            )
+            # Valid POST + reload
+            r_post = client.post("/terms?token=secret123",
+                                 json={"src": "大招", "dst": "Ultimate"})
+            self.assertEqual(r_post.status_code, 200)
+            self.assertEqual(r_post.json()["count"], 2)
+            self.assertIn("Ultimate", client.get("/terms").json()["prompt_prefix"])
+
+            # DELETE via Bearer header
+            r_del = client.request(
+                "DELETE", "/terms",
+                headers={"Authorization": "Bearer secret123"},
+                json={"src": "大招"},
+            )
+            self.assertEqual(r_del.status_code, 200)
+            self.assertEqual(r_del.json()["removed"], 1)
+            self.assertEqual(len(client.get("/terms").json()["entries"]), 1)
+
+    def test_ws_rejects_non_full_mode_bad_origin_bad_token_and_session_limit(self):
+        from starlette.websockets import WebSocketDisconnect
+
+        self.srv.ACCESS_TOKEN = "tok"
+        client, _ = self._make_client()
+        with client:
+            with client.websocket_connect("/asr?mode=diff&token=tok") as ws:
+                msg = ws.receive_json()
+                self.assertEqual(msg["type"], "error")
+                with self.assertRaises(WebSocketDisconnect) as exc:
+                    ws.receive_json()
+                self.assertEqual(exc.exception.code, 4400)
+
+            with self.assertRaises(WebSocketDisconnect) as exc:
+                with client.websocket_connect("/asr?mode=full&token=wrong"):
+                    pass
+            self.assertEqual(exc.exception.code, 4401)
+
+            with self.assertRaises(WebSocketDisconnect) as exc:
+                with client.websocket_connect(
+                    "/asr?mode=full&token=tok",
+                    headers={"origin": "https://evil.example.com"},
+                ):
+                    pass
+            self.assertEqual(exc.exception.code, 4403)
+
+            self.srv.sessions = self.srv.MAX_SESSIONS
+            with self.assertRaises(WebSocketDisconnect) as exc:
+                with client.websocket_connect("/asr?mode=full&token=tok"):
+                    pass
+            self.assertEqual(exc.exception.code, 1013)
+
+    def test_ws_async_backfill_and_final_ready_to_stop(self):
+        _FakeAudioProcessor.scripted_frames = [
+            {
+                "lines": [{"speaker": 1, "start": "0:00:01", "end": "0:00:03", "text": "今天天气真好。"}],
+                "buffer_transcription": "",
+                "buffer_translation": "",
+            }
+        ]
+        client, mock_client = self._make_client()
+        with client:
+            with client.websocket_connect("/asr?mode=full") as ws:
+                cfg = ws.receive_json()
+                self.assertEqual(cfg["type"], "config")
+                self.assertFalse(cfg["context"]["supported"])
+
+                ws.send_bytes(b"\x00\x01" * 16)
+                ws.send_bytes(b"")
+
+                frames = []
+                while True:
+                    msg = ws.receive_json()
+                    frames.append(msg)
+                    if msg.get("type") == "ready_to_stop":
+                        break
+
+                snapshots = [f for f in frames if "lines" in f]
+                self.assertTrue(snapshots)
+                final = snapshots[-1]
+                self.assertEqual(final["lines"][0]["translation"], "The weather is nice.")
+                self.assertEqual(final["buffer_translation"], "")
+                self.assertEqual(mock_client.post.call_count, 1)
+        self.assertEqual(self.srv.sessions, 0)
+
+    def test_empty_text_skips_mt_request(self):
+        import asyncio
+        client, mock_client = self._make_client()
+        with client:
+            res = asyncio.run(self.srv.translate_one("   "))
+            self.assertEqual(res, "")
+            self.assertEqual(mock_client.post.call_count, 0)
+
+    def test_select_asr_strategy_handles_cpu_torch_with_cublas12(self):
+        srv = self.srv
+        with mock.patch.object(srv, "ASR_DEVICE", "cpu"):
+            self.assertEqual(srv._select_asr_strategy(), ("simulstreaming", "whisper", True))
+        with mock.patch.object(srv, "ASR_DEVICE", "auto"), \
+             mock.patch.object(srv, "cublas12_available", return_value=False):
+            self.assertEqual(srv._select_asr_strategy(), ("simulstreaming", "whisper", True))
+        with mock.patch.object(srv, "ASR_DEVICE", "auto"), \
+             mock.patch.object(srv, "ASR_POLICY", "auto"), \
+             mock.patch.object(srv, "cublas12_available", return_value=True), \
+             mock.patch("torch.cuda.is_available", return_value=False):
+            self.assertEqual(srv._select_asr_strategy(), ("localagreement", "faster-whisper", False))
+        with mock.patch.object(srv, "ASR_DEVICE", "auto"), \
+             mock.patch.object(srv, "ASR_POLICY", "auto"), \
+             mock.patch.object(srv, "cublas12_available", return_value=True), \
+             mock.patch("torch.cuda.is_available", return_value=True):
+            self.assertEqual(srv._select_asr_strategy(), ("simulstreaming", "faster-whisper", False))
+
+    def test_postprocess_simplifies_zh_and_drops_hallucinations(self):
+        _FakeAudioProcessor.scripted_frames = [
+            {
+                "lines": [
+                    {"speaker": 1, "start": "0:00:01", "end": "0:00:02", "text": "字幕by索蘭婭"},
+                    {"speaker": 1, "start": "0:00:03", "end": "0:00:05", "text": "我們今天討論這個問題。"},
+                ],
+                "buffer_transcription": "謝謝大家收看拜拜",
+                "buffer_translation": "",
+            }
+        ]
+        client, _ = self._make_client()
+        with client:
+            with client.websocket_connect("/asr?mode=full") as ws:
+                ws.receive_json()
+                ws.send_bytes(b"")
+                snapshots = []
+                while True:
+                    msg = ws.receive_json()
+                    if "lines" in msg:
+                        snapshots.append(msg)
+                    if msg.get("type") == "ready_to_stop":
+                        break
+            final = snapshots[-1]
+            self.assertEqual(len(final["lines"]), 1)
+            self.assertEqual(final["lines"][0]["text"], "我们今天讨论这个问题。")
+            self.assertEqual(final["buffer_transcription"], "")
+
+    def test_config_endpoint_and_bilingual_auto_target(self):
+        self.srv.ACCESS_TOKEN = "cfg-tok"
+        client, _ = self._make_client()
+        with client:
+            self.assertEqual(client.post("/config", json={"asr_lang": "auto"}).status_code, 401)
+            r = client.post(
+                "/config?token=cfg-tok",
+                json={"asr_lang": "auto", "target_lang": "双语互译", "denoise": False},
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json()["asr_lang"], "auto")
+            self.assertEqual(r.json()["target_lang"], "双语互译")
+            self.assertFalse(r.json()["denoise"])
+            self.assertEqual(self.srv.resolve_target_lang("今天天气真好"), "英语")
+            self.assertEqual(self.srv.resolve_target_lang("Hello everyone"), "简体中文")
+
+    def test_watch_endpoint_receives_asr_broadcast(self):
+        _FakeAudioProcessor.scripted_frames = [
+            {
+                "lines": [{"speaker": 1, "start": "0:00:01", "end": "0:00:02", "text": "今天天氣真好。"}],
+                "buffer_transcription": "",
+                "buffer_translation": "",
+            }
+        ]
+        client, _ = self._make_client()
+        with client:
+            with client.websocket_connect("/watch") as watcher:
+                with client.websocket_connect("/asr?mode=full") as ws:
+                    ws.receive_json()
+                    ws.send_bytes(b"")
+                    while True:
+                        msg = ws.receive_json()
+                        if msg.get("type") == "ready_to_stop":
+                            break
+                wmsg = watcher.receive_json()
+                self.assertIn("lines", wmsg)
+                self.assertEqual(wmsg["lines"][0]["text"], "今天天气真好。")
+
+    def test_loopback_mt_client_disables_system_proxy(self):
+        self.assertTrue(self.srv._is_loopback_url("http://127.0.0.1:8080/v1/chat/completions"))
+        self.assertTrue(self.srv._is_loopback_url("http://localhost:8080/v1/chat/completions"))
+        self.assertFalse(self.srv._is_loopback_url("http://192.168.1.50:8080/v1/chat/completions"))
+        client, _ = self._make_client()
+        with client:
+            pass
+        # Verify httpx.AsyncClient was created with trust_env=False for loopback MT_URL
+        # (re-verified directly via patch assertion)
+        with mock.patch.object(self.srv, "TranscriptionEngine", return_value=object()), \
+             mock.patch.object(self.srv.httpx, "AsyncClient") as async_cls:
+            async_cls.return_value = mock.AsyncMock()
+            with self.TestClient(self.srv.app):
+                pass
+            self.assertFalse(async_cls.call_args.kwargs.get("trust_env", True))
+
+    def test_circuit_breaker_opens_after_consecutive_failures(self):
+        _FakeAudioProcessor.scripted_frames = [
+            {
+                "lines": [
+                    {"speaker": 1, "start": "0:00:01", "end": "0:00:02", "text": "第一句。"},
+                    {"speaker": 1, "start": "0:00:03", "end": "0:00:04", "text": "第二句。"},
+                    {"speaker": 1, "start": "0:00:05", "end": "0:00:06", "text": "第三句。"},
+                    {"speaker": 1, "start": "0:00:07", "end": "0:00:08", "text": "第四句。"},
+                ],
+                "buffer_transcription": "",
+                "buffer_translation": "",
+            }
+        ]
+
+        async def fail_post(*args, **kwargs):
+            raise RuntimeError("MT down")
+
+        client, mock_client = self._make_client(mt_handler=fail_post)
+        with client:
+            with client.websocket_connect("/asr?mode=full") as ws:
+                ws.receive_json()  # config
+                ws.send_bytes(b"")
+                while True:
+                    msg = ws.receive_json()
+                    if msg.get("type") == "ready_to_stop":
+                        break
+            h = client.get("/health").json()
+            self.assertTrue(h["mt_degraded"])
+            self.assertEqual(h["mt_failed"], 3)
+            # Fourth sentence skipped because circuit opened at 3 failures
+            self.assertEqual(mock_client.post.call_count, 3)
+
+    def test_export_defaults_and_endpoints(self):
+        client, _ = self._make_client()
+        token = self.srv.ACCESS_TOKEN
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        records = [
+            {
+                "speaker": "发言人 1",
+                "time": "0:00:01 – 0:00:03",
+                "src": "Hello team.",
+                "dst": "大家好。",
+            }
+        ]
+        with client:
+            d_resp = client.get("/export/defaults")
+            self.assertEqual(d_resp.status_code, 200)
+            d_json = d_resp.json()
+            self.assertTrue(d_json["filename"].startswith("会议记录_"))
+            self.assertTrue(d_json["filename"].endswith("时"))
+            self.assertIn("docx", d_json["formats"])
+            self.assertIn("txt", d_json["formats"])
+
+            with tempfile.TemporaryDirectory() as tmp:
+                # Token check when ACCESS_TOKEN is set
+                with mock.patch.object(self.srv, "ACCESS_TOKEN", "secret-tok"):
+                    unauth = client.post(
+                        "/export",
+                        json={"format": "txt", "directory": tmp, "records": records},
+                    )
+                    self.assertEqual(unauth.status_code, 403)
+
+                # Empty records rejected
+                bad = client.post(
+                    "/export",
+                    headers=headers,
+                    json={"format": "txt", "directory": tmp, "records": []},
+                )
+                self.assertEqual(bad.status_code, 400)
+
+                # Export txt and docx
+                for fmt in ("txt", "docx", "md"):
+                    resp = client.post(
+                        "/export",
+                        headers=headers,
+                        json={"format": fmt, "directory": tmp, "records": records},
+                    )
+                    self.assertEqual(resp.status_code, 200)
+                    payload = resp.json()
+                    self.assertTrue(payload["ok"])
+                    saved = Path(payload["path"])
+                    self.assertTrue(saved.exists())
+                    self.assertEqual(saved.suffix, f".{fmt}")
+
+                with mock.patch.object(self.srv, "open_directory", return_value=Path(tmp)) as m_open:
+                    o_resp = client.post(
+                        "/export/open-dir",
+                        headers=headers,
+                        json={"directory": tmp},
+                    )
+                    self.assertEqual(o_resp.status_code, 200)
+                    self.assertTrue(o_resp.json()["ok"])
+                    m_open.assert_called_once_with(tmp)
+
+                with mock.patch.object(self.srv, "pick_directory", return_value=tmp) as m_pick:
+                    p_resp = client.post(
+                        "/export/pick-dir",
+                        headers=headers,
+                        json={"directory": tmp},
+                    )
+                    self.assertEqual(p_resp.status_code, 200)
+                    self.assertEqual(p_resp.json()["directory"], tmp)
+                    self.assertFalse(p_resp.json()["cancelled"])
+                    m_pick.assert_called_once_with(tmp)
+
+    def test_merge_incomplete_lines_and_dynamic_context_prompt(self):
+        # 未以句末标点结尾且间隔 <= 0.5s 的同一说话人碎片应自动合并
+        lines = [
+            {"speaker": 1, "start": "0:00:01", "end": "0:00:02", "text": "Today we will"},
+            {"speaker": 1, "start": "0:00:02.3", "end": "0:00:04", "text": "review the plan."},
+            {"speaker": 1, "start": "0:00:04.1", "end": "0:00:06", "text": "Second sentence."},
+            {"speaker": 2, "start": "0:00:06.2", "end": "0:00:08", "text": "Sounds good"},
+            {"speaker": 1, "start": "0:00:08.3", "end": "0:00:09", "text": "thanks"},
+        ]
+        merged = self.srv.merge_incomplete_lines(lines, max_gap_sec=0.5, max_chars=65)
+        self.assertEqual(len(merged), 4)
+        self.assertEqual(merged[0]["text"], "Today we will review the plan.")
+        self.assertEqual(merged[0]["end"], "0:00:04")
+        # 第二句已以句号结尾，不应合并到说话人2
+        self.assertEqual(merged[1]["text"], "Second sentence.")
+        # 不同说话人即使间隔 <= 0.5s 也不应跨说话人合并
+        self.assertEqual(merged[2]["text"], "Sounds good")
+        self.assertEqual(merged[3]["text"], "thanks")
+
+        # 验证 postprocess_payload 更新动态上下文尾句并在 _tune_asr_engine 中注入 initial_prompt
+        payload = {
+            "lines": [
+                {"speaker": 1, "start": "0:00:10", "end": "0:00:12", "text": "我们开始讨论发布时间表"},
+            ]
+        }
+        self.srv.postprocess_payload(payload)
+        captured_kwargs = {}
+
+        class FakeModel:
+            def transcribe(self, *args, **kwargs):
+                captured_kwargs.update(kwargs)
+                return [], None
+
+        class FakeAsr:
+            def __init__(self):
+                self.transcribe_kargs = {}
+                self.model = FakeModel()
+
+        class FakeEng:
+            def __init__(self):
+                self.asr = FakeAsr()
+
+        eng = FakeEng()
+        self.srv._tune_asr_engine(eng)
+        self.assertFalse(eng.asr.transcribe_kargs["vad_filter"])
+        self.assertNotIn("hallucination_silence_threshold", eng.asr.transcribe_kargs)
+        self.assertEqual(eng.asr.transcribe_kargs["vad_parameters"]["speech_pad_ms"], 380)
+        self.assertEqual(eng.asr.transcribe_kargs["vad_parameters"]["min_silence_duration_ms"], 600)
+        self.assertEqual(eng.asr.transcribe_kargs["no_speech_threshold"], 0.85)
+
+        eng.asr.model.transcribe(b"", language="zh")
+        self.assertFalse(captured_kwargs["condition_on_previous_text"])
+        self.assertGreaterEqual(captured_kwargs["beam_size"], 4)
+        self.assertIn("我们开始讨论发布时间表", captured_kwargs["initial_prompt"])
+
+    def test_install_vac_preroll_preserves_soft_speech_onset_before_trigger(self):
+        import asyncio
+        import numpy as np
+        from types import SimpleNamespace
+
+        class FakeVac:
+            def __init__(self):
+                self.threshold = 0.5
+                self.min_silence_samples = 1600.0
+                self.speech_pad_samples = 480.0
+                self.calls = 0
+
+            def __call__(self, pcm):
+                self.calls += 1
+                if self.calls == 3:
+                    return {"start": 3200}
+                return None
+
+        enqueued = []
+        ended_at = []
+
+        class FakeProc:
+            def __init__(self):
+                self.sample_rate = 16000
+                self.total_pcm_samples = 0
+                self.is_stopping = False
+                self.current_silence = SimpleNamespace(start=0.0)
+                self.vac = FakeVac()
+
+            async def _end_silence(self, at_sample=None):
+                ended_at.append(at_sample)
+                self.current_silence = None
+
+            async def _enqueue_active_audio(self, pcm):
+                enqueued.append(pcm.copy())
+
+        async def _run():
+            proc = FakeProc()
+            self.srv.install_vac_preroll(
+                proc, preroll_ms=200, threshold=0.35, min_silence_ms=550, speech_pad_ms=250
+            )
+            self.assertEqual(proc.vac.threshold if hasattr(proc.vac, "threshold") else 0.35, 0.35)
+            # 每块 1600 样本 (100ms)；第1块纯静音、第2块轻起音、第3块触发 VAC start
+            c1 = np.full(1600, 0.01, dtype=np.float32)
+            c2 = np.full(1600, 0.05, dtype=np.float32)
+            c3 = np.full(1600, 0.25, dtype=np.float32)
+            for c in (c1, c2, c3):
+                res = proc.vac(c)
+                if res and "start" in res and proc.current_silence is not None:
+                    await proc._end_silence(at_sample=res["start"])
+                if proc.current_silence is None:
+                    await proc._enqueue_active_audio(c)
+                proc.total_pcm_samples += len(c)
+
+            # preroll_ms=200 -> 3200 samples ([c1, c2] 全被保住!)，silence 结束在 3200-3200=0
+            self.assertEqual(ended_at, [0])
+            self.assertEqual(len(enqueued), 2)
+            self.assertTrue(np.allclose(enqueued[0], np.concatenate([c1, c2])))
+            self.assertTrue(np.allclose(enqueued[1], c3))
+
+        asyncio.run(_run())
+
+    def test_subtitle_html_removes_header_warn_badge_and_updates_cards_dynamically(self):
+        from pathlib import Path
+        srv_file = Path(self.srv.__file__)
+        html = srv_file.with_name("subtitle.html").read_text(encoding="utf-8")
+        self.assertNotIn('id="mtWarn"', html)
+        self.assertIn("（翻译暂不可用，仅显示原文）", html)
+        self.assertIn("for (const entry of sessionNodes.values())", html)
+        srv_src = srv_file.read_text(encoding="utf-8")
+        self.assertIn('os.getenv("MT_TIMEOUT", "15.0")', srv_src)
+        self.assertIn('os.getenv("CIRCUIT_COOLDOWN", "20")', srv_src)
+        # 字幕区动态宽幅自适应、发言人段落块聚合并移除单句冗余标签 + 音频源热切换
+        self.assertNotIn("max-width: 1200px", html)
+        self.assertIn("pendingSourceSwitch", html)
+        self.assertIn("same-lang", html)
+        self.assertIn("groupSpeechLines", html)
+        self.assertIn("seg-spk-", html)
+        self.assertNotIn("tag-src", html)
+        self.assertIn('id="liveBar"', html)
+        self.assertIn('id="scrollLockBtn"', html)
+
+    def test_default_segmentation_preserves_long_english_clauses_and_merges_fragments(self):
+        # 默认 merge_incomplete_lines 应按加权字数合并长达 ~200 字符的英文残句，不再被 65 raw chars 拦截
+        frag_a = "And most corporate VC funds don't work very well because they're not incentivized properly"
+        frag_b = "to make great investment decisions right now."
+        merged = self.srv.merge_incomplete_lines([
+            {"speaker": 1, "start": "0:06:05", "end": "0:06:10", "text": frag_a},
+            {"speaker": 1, "start": "0:06:10.8", "end": "0:06:14", "text": frag_b},
+        ])
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]["text"], f"{frag_a} {frag_b}")
+
+        # 默认 split_long_lines 不应把 ~175 字符的英文连贯句按空格腰斩成 "use" | "cases"
+        english_clause = (
+            "Hopefully help Anthropic really understand what kind of developers and companies "
+            "were building the really forefront of use cases across all enterprise software."
+        )
+        parts = self.srv.split_long_lines([
+            {"speaker": 1, "start": "0:06:26", "end": "0:06:38", "text": english_clause}
+        ])
+        self.assertEqual(len(parts), 1)
+
+    def test_postprocess_payload_assigns_speakers_after_splitting_long_monologue(self):
+        import numpy as np
+        from core.speaker import SpeakerDiarizer
+
+        with mock.patch("core.speaker.find_speaker_onnx_path", return_value=None):
+            diarizer = SpeakerDiarizer(enable=True)
+        sr = 16000
+        t = np.linspace(0.0, 2.5, int(sr * 2.5), endpoint=False, dtype=np.float32)
+        v1 = np.clip((0.35 * np.sin(2 * np.pi * 115 * t) + 0.2 * np.sin(2 * np.pi * 450 * t)) * 32767, -32768, 32767).astype("<i2").tobytes()
+        v2 = np.clip((0.35 * np.sin(2 * np.pi * 265 * t) + 0.2 * np.sin(2 * np.pi * 980 * t)) * 32767, -32768, 32767).astype("<i2").tobytes()
+        diarizer.feed_pcm16_bytes(v1)
+        diarizer.feed_pcm16_bytes(v2)
+
+        long_txt = (
+            "First speaker talks continuously about architecture and tradeoffs for a while until finished."
+            " " * 1 + "Second speaker jumps right in with a completely different viewpoint and follow up details."
+        )
+        # 用足够大的字符触发 split_long_lines 拆成两段
+        with mock.patch.object(self.srv, "ASR_SPLIT_SOFT_CHARS", 30), \
+             mock.patch.object(self.srv, "ASR_SPLIT_HARD_CHARS", 60):
+            payload = {
+                "lines": [{"speaker": 1, "start": "0:00:00", "end": "0:00:05", "text": long_txt}]
+            }
+            self.srv.postprocess_payload(payload, diarizer=diarizer)
+        self.assertGreaterEqual(len(payload["lines"]), 2)
+        self.assertEqual(payload["lines"][0]["speaker"], 1)
+        self.assertEqual(payload["lines"][-1]["speaker"], 2)
+
+    def test_text_fallback_cache_prevents_translation_flicker_on_timestamp_jitter(self):
+        state = self.srv.SessionState()
+        src = "which is what are the applications of this problem"
+        k1 = self.srv._cache_key({"start": "0:09:12", "text": src}, src)
+        tk = self.srv._text_cache_key(src)
+        state.translations[k1] = "即这个问题的应用场景是什么"
+        state.text_translations[tk] = "即这个问题的应用场景是什么"
+
+        # 当后续因 split 重新估算导致 start 抖动为 0:09:13 时，依然命中已译结果而不闪烁回"翻译中…"
+        p_shifted = {"lines": [{"speaker": 1, "start": "0:09:13", "end": "0:09:29", "text": src}]}
+        self.srv.fill_translations(p_shifted, state)
+        self.assertEqual(p_shifted["lines"][0]["translation"], "即这个问题的应用场景是什么")
+
+        # 仅估算时间戳变化而可见文本/说话人/译文一致时，帧签名相同不重复下发
+        p_orig = {"lines": [{"speaker": 1, "start": "0:09:12", "end": "0:09:28", "text": src}]}
+        self.srv.fill_translations(p_orig, state)
+        self.assertEqual(self.srv._payload_signature(p_orig), self.srv._payload_signature(p_shifted))
+
+    def test_chinese_input_skips_translation_and_keeps_refine_only(self):
+        with mock.patch.object(self.srv, "SKIP_SAME_LANG", True):
+            # 译为简体中文时，纯中文及中英混合专业词均不调用 MT
+            self.assertTrue(self.srv._already_in_target_language("今天讨论发布计划", "简体中文"))
+            self.assertTrue(self.srv._already_in_target_language("检查Wanzha和API接口", "简体中文"))
+            self.assertFalse(self.srv._already_in_target_language("Please check the API", "简体中文"))
+            self.assertTrue(self.srv._already_in_target_language("Please check the API", "不翻译"))
+
+        _FakeAudioProcessor.scripted_frames = [
+            {
+                "lines": [{"speaker": 1, "start": "0:00:01", "end": "0:00:03", "text": "未来倒查Wanzha控制"}],
+                "buffer_transcription": "",
+                "buffer_translation": "",
+            }
+        ]
+        self.srv.TARGET_LANG_FULL = "简体中文"
+        self.srv.ASR_LANG = "auto"
+
+        async def _fake_refine(txt):
+            return "未来倒查，Wanzha 控制。"
+
+        with mock.patch.object(self.srv, "refine_asr_text", side_effect=_fake_refine):
+            client, mock_client = self._make_client()
+            with client:
+                with client.websocket_connect("/asr?mode=full") as ws:
+                    ws.receive_json()
+                    ws.send_bytes(b"")
+                    snaps = []
+                    while True:
+                        msg = ws.receive_json()
+                        if "lines" in msg:
+                            snaps.append(msg)
+                        if msg.get("type") == "ready_to_stop":
+                            break
+                # 0 次 MT 翻译调用，算力完全留给识别与润色
+                mock_client.post.assert_not_called()
+                final_line = snaps[-1]["lines"][0]
+                self.assertTrue(final_line["same_lang"])
+                self.assertEqual(final_line["translation"], "")
+                self.assertEqual(final_line["refined_text"], "未来倒查，Wanzha 控制。")
+
+    def test_split_long_lines_natural_breaks_and_proportional_timestamps(self):
+        long_text = (
+            "我们前面刚刚装好批处理工具，默认有三个数据库。"
+            "用哪一个都不适合独立项目，我们最好给它新建一个专用库叫textlab。"
+            "另外连接数据库的时候还需要配置一个单独用户，安装时默认只有管理员用户superuser。"
+            "如果建了这个新的数据库，管理员和业务服务可以分别授权访问，避免权限混用。"
+        )
+        lines = [{"speaker": 1, "start": "0:00:00", "end": "0:04:00", "text": long_text}]
+        parts = self.srv.split_long_lines(lines, soft_chars=35, hard_chars=80)
+        self.assertGreaterEqual(len(parts), 3)
+        self.assertEqual(parts[0]["start"], "0:00:00")
+        self.assertEqual(parts[-1]["end"], "0:04:00")
+        for p in parts:
+            self.assertLessEqual(len(p["text"]), 95)
+
+        # 超长无句号文本也应按逗号/空格在 hard_chars 附近兜底分段
+        no_period = "首先检查线上部署状态，接着核对数据库连接字符串，然后确认管理员账户密码，最后验证前端页面实时刷新是否正常"
+        parts2 = self.srv.split_long_lines(
+            [{"speaker": 1, "start": "0:00:00", "end": "0:00:30", "text": no_period}],
+            soft_chars=25,
+            hard_chars=28,
+        )
+        self.assertGreaterEqual(len(parts2), 2)
+
+    def test_install_tail_flush_rescues_uncommitted_buffer_before_long_silence(self):
+        from types import SimpleNamespace
+
+        reset_called = []
+
+        class FakeTrans:
+            def __init__(self):
+                self.transcript_buffer = SimpleNamespace(
+                    buffer=[SimpleNamespace(text="尾部重要句子"), SimpleNamespace(text="不丢失")]
+                )
+
+            def end_silence(self, duration, offset):
+                reset_called.append(duration)
+                if duration >= 5.0:
+                    self.transcript_buffer.buffer.clear()
+
+        class FakeProc:
+            def __init__(self):
+                self.transcription = FakeTrans()
+                self.state = SimpleNamespace(tokens=[], new_tokens=[])
+
+        proc = FakeProc()
+        self.srv.install_tail_flush(proc)
+        # 短停顿 <5s 不强制抢救；长停顿 >=5s 重置前抢救末尾未提交 token
+        proc.transcription.end_silence(2.0, 1.0)
+        self.assertEqual(len(proc.state.tokens), 0)
+        proc.transcription.end_silence(6.0, 3.0)
+        self.assertEqual(reset_called, [2.0, 6.0])
+        self.assertEqual([t.text for t in proc.state.tokens], ["尾部重要句子", "不丢失"])
+        self.assertEqual([t.text for t in proc.state.new_tokens], ["尾部重要句子", "不丢失"])
+
+    def test_single_file_journal_complete_export_even_when_dom_pruned(self):
+        from core.journal import LiveSessionJournal
+
+        jpath = self.tmp_dir / ".live_session.jsonl"
+        j = LiveSessionJournal(jpath, max_bytes=4096)
+        ep = j.next_session_epoch()
+        many_lines = [
+            {
+                "speaker": 1,
+                "start": f"0:{i // 60:02d}:{i % 60:02d}",
+                "end": f"0:{(i + 1) // 60:02d}:{(i + 1) % 60:02d}",
+                "text": f"第{i}句会议原文。",
+                "translation": f"Sentence {i}.",
+            }
+            for i in range(40)
+        ]
+        j.upsert_payload_lines(ep, many_lines)
+        # 目录中自始至终只有 1 个动态记录文件
+        self.assertEqual([p.name for p in self.tmp_dir.glob("*.jsonl")], [".live_session.jsonl"])
+        # 哪怕前端 DOM 因滑动窗口只保留最近 5 条，导出仍返回全部 40 条
+        self.srv.journal = j
+        client, _ = self._make_client()
+        with client:
+            resp = client.post(
+                "/export",
+                json={
+                    "format": "md",
+                    "directory": str(self.tmp_dir / "exports"),
+                    "filename": "完整纪要",
+                    "records": [{"speaker": "发言人 1", "time": "0:00:39 – 0:00:40", "src": "第39句会议原文。", "dst": "Sentence 39."}],
+                },
+            ).json()
+            self.assertTrue(resp["ok"])
+            self.assertGreaterEqual(resp["count"], 30)
+            md_txt = Path(resp["path"]).read_text(encoding="utf-8")
+            self.assertIn("Sentence 39.", md_txt)
+            # 验证上限裁剪不会让文件无限制膨胀（用独立的临时文件避免污染 setUp 状态）
+            j_cap = LiveSessionJournal(self.tmp_dir / ".cap_session.jsonl", max_bytes=4096)
+            huge = [
+                {"speaker": 1, "start": "0:00:00", "end": "0:00:01", "text": f"超长记录{i}-" + ("X" * 160), "translation": "T"}
+                for i in range(60)
+            ]
+            j_cap.upsert_payload_lines(j_cap.next_session_epoch(), huge)
+            self.assertLessEqual((self.tmp_dir / ".cap_session.jsonl").stat().st_size, 4096)
+
+            # 清屏接口原地清空同一文件
+            c_res = client.post("/journal/clear").json()
+            self.assertTrue(c_res["ok"])
+            self.assertEqual(j.all_records(), [])
+            self.assertEqual(jpath.read_text(encoding="utf-8"), "")
+
+    def test_refine_cache_short_skip_and_runtime_config_toggle(self):
+        async def _check():
+            fake_resp = mock.MagicMock()
+            fake_resp.raise_for_status = mock.MagicMock()
+            fake_resp.json.return_value = {
+                "choices": [{"message": {"content": "今天我们讨论发布计划。"}}]
+            }
+            mock_client = mock.AsyncMock()
+            mock_client.post.return_value = fake_resp
+
+            self.srv._refine_cache.clear()
+            with mock.patch.object(self.srv, "ASR_REFINE", True), \
+                 mock.patch.object(self.srv, "REFINE_URL", "http://127.0.0.1:8081/v1/chat/completions"), \
+                 mock.patch.object(self.srv, "_mt_client", mock_client):
+                # 极短口水词直接跳过，不触发推理请求
+                self.assertEqual(await self.srv.refine_asr_text("嗯"), "嗯")
+                mock_client.post.assert_not_called()
+
+                # 首次正常润色并写入缓存
+                out1 = await self.srv.refine_asr_text("今天我们逃论发布计划")
+                self.assertEqual(out1, "今天我们讨论发布计划。")
+                self.assertEqual(mock_client.post.call_count, 1)
+
+                # 相同句子第二次直接命中 LRU 缓存，不重复请求
+                out2 = await self.srv.refine_asr_text("今天我们逃论发布计划")
+                self.assertEqual(out2, "今天我们讨论发布计划。")
+                self.assertEqual(mock_client.post.call_count, 1)
+
+        import asyncio
+        asyncio.run(_check())
+
+        with mock.patch.object(self.srv, "REFINE_URL", "http://127.0.0.1:8081/v1/chat/completions"), \
+             mock.patch.object(self.srv, "ASR_REFINE", True), \
+             mock.patch.object(self.srv, "ACCESS_TOKEN", ""):
+            with self.TestClient(self.srv.app) as client:
+                h1 = client.get("/health").json()
+                self.assertTrue(h1["refine_available"])
+                self.assertTrue(h1["asr_refine"])
+
+                res = client.post("/config", json={"asr_refine": False}).json()
+                self.assertTrue(res["ok"])
+                self.assertFalse(res["asr_refine"])
+                self.assertTrue(res["refine_available"])
+
+                h2 = client.get("/health").json()
+                self.assertFalse(h2["asr_refine"])
+
+    def test_is_compute_congested_idle_allows_backfill_and_option1_smart_refine(self):
+        st = self.srv.MTState()
+        st.latencies.extend([12.0, 18.0])
+        # 关键修复：历史延迟高但当前无进行中翻译 (inflight=0) 时，绝不假锁死 flusher 补译
+        self.assertFalse(st.is_compute_congested(0))
+        self.assertTrue(st.is_compute_congested(1))
+
+        # 方案一智能分流润色：纯外语与翻译态下的长句 CPU 润色应自动跳过；中文 GPU 态保留润色
+        self.assertTrue(self.srv.should_skip_llm_refine("Please check the API throughput right now.", refine_ngl=99))
+        self.assertFalse(self.srv.should_skip_llm_refine("今天我们检查一下接口吞吐量。", refine_ngl=99, target_lang="双语互译"))
+        self.assertTrue(
+            self.srv.should_skip_llm_refine(
+                "今天我们要核对整套实时字幕系统在长会议中的连续断句与并发调度能力。",
+                refine_ngl=0,
+                target_lang="双语互译",
+            )
+        )
+        self.assertFalse(
+            self.srv.should_skip_llm_refine(
+                "今天我们要核对整套实时字幕系统在长会议中的连续断句与并发调度能力。",
+                refine_ngl=0,
+                target_lang="不翻译",
+            )
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

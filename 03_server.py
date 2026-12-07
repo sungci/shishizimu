@@ -1,0 +1,1696 @@
+"""
+Hy MT3 subtitle server v3 = embedded WhisperLiveKit (ASR) + async translation backfill.
+
+v3 review fixes (2026-11-28):
+  F1  translation no longer blocks the ASR result loop (async task + backfill)
+  F2  per-session translation cache keyed by (start, text); bounded
+  F3  MT circuit breaker + retry + latency metrics (observability)
+  F4  loopback-only CORS + optional access token (CSWSH mitigation)
+  F5  hot-reloadable glossary via /terms (feedback loop)
+  F6  full-mode contract enforced explicitly; no silent mode rewrite
+
+Official UI renders `lines[].translation`; it needs no modification.
+"""
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import re
+import secrets
+import sys
+import threading
+import time
+from collections import OrderedDict, deque
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from urllib.parse import urlparse
+
+try:
+    import httpx
+    import numpy as np
+    import uvicorn
+except ImportError as _e:
+    sys.exit(
+        f"[依赖缺失] {_e.name}。请先运行引导：python bootstrap.py "
+        f"(Windows 可双击 01_setup.bat；macOS/Linux 用 bash bootstrap.sh)"
+    )
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.websockets import WebSocketDisconnect as StarletteWebSocketDisconnect
+
+from core.asr_post import clean_asr_text
+from core.audio_prep import AudioPreprocessor
+from core.env import load_env
+from core.exporter import (
+    VALID_FORMATS, default_export_dir, default_filename,
+    export_records, open_directory, pick_directory,
+)
+from core.journal import LiveSessionJournal
+from core.paths import (
+    cublas12_available, default_terms_path, ensure_cuda_dll_dirs,
+    hf_model_cached, prepend_bin_to_path,
+)
+from core.speaker import SpeakerDiarizer
+from core.wlk_compat import build_wlk_config
+from core.zh_conv import to_simplified
+
+load_env()
+prepend_bin_to_path()
+_cuda_dll_dirs = ensure_cuda_dll_dirs()
+
+from whisperlivekit import AudioProcessor, TranscriptionEngine, get_inline_ui_html  # noqa: E402
+from whisperlivekit.config import WhisperLiveKitConfig  # noqa: E402
+
+# ---------------------------------------------------------------------------
+# Config (environment overrides)
+# ---------------------------------------------------------------------------
+HOST = os.getenv("HOST", "127.0.0.1")
+PORT = int(os.getenv("PORT", "8000"))
+SOURCE_LANG_FULL = os.getenv("SOURCE_LANG", "中文")
+TARGET_LANG_FULL = os.getenv("TARGET_LANG", "英语")   # full name required by Hy MT3
+ASR_LANG = os.getenv("ASR_LANG", "zh")
+ASR_MODEL = os.getenv("ASR_MODEL", "small")
+ASR_DEVICE = os.getenv("ASR_DEVICE", "auto").strip().lower()
+ASR_POLICY = os.getenv("ASR_POLICY", "auto").strip().lower()
+AUDIO_DENOISE = os.getenv("AUDIO_DENOISE", "1") not in ("0", "false", "False")
+AUDIO_AGC = os.getenv("AUDIO_AGC", "1") not in ("0", "false", "False")
+SIMPLIFY_ZH = os.getenv("SIMPLIFY_ZH", "1") not in ("0", "false", "False")
+SKIP_SAME_LANG = os.getenv("SKIP_SAME_LANG", "1") not in ("0", "false", "False")
+ASR_REFINE = os.getenv("ASR_REFINE", "0") in ("1", "true", "True")
+REFINE_URL = os.getenv("REFINE_URL", "").strip()
+REFINE_TIER = os.getenv("REFINE_TIER", "").strip().lower()
+REFINE_MODEL = os.getenv("REFINE_MODEL", "qwen2.5-1.5b")
+REFINE_NGL = int(os.getenv("REFINE_NGL", "-1"))
+REFINE_TIMEOUT = float(os.getenv("REFINE_TIMEOUT", "4.0"))
+MT_URL = os.getenv("MT_URL", "http://127.0.0.1:8080/v1/chat/completions")
+MT_MODEL = os.getenv("MT_MODEL", "hy-mt3")
+MT_MAX_TOKENS = int(os.getenv("MT_MAX_TOKENS", "320"))
+MT_TIMEOUT = float(os.getenv("MT_TIMEOUT", "15.0"))
+MT_RETRIES = int(os.getenv("MT_RETRIES", "1"))
+MT_MAX_CONCURRENCY = int(os.getenv("MT_MAX_CONCURRENCY", "2"))
+MT_DEBOUNCE = float(os.getenv("MT_DEBOUNCE", "0.45"))
+CIRCUIT_THRESHOLD = int(os.getenv("CIRCUIT_THRESHOLD", "5"))
+CIRCUIT_COOLDOWN = float(os.getenv("CIRCUIT_COOLDOWN", "20"))
+ASR_SPLIT_SOFT_CHARS = int(os.getenv("ASR_SPLIT_SOFT_CHARS", "90"))
+ASR_SPLIT_HARD_CHARS = int(os.getenv("ASR_SPLIT_HARD_CHARS", "180"))
+SPEAKER_DIARIZATION = os.getenv("SPEAKER_DIARIZATION", "1") not in ("0", "false", "False")
+ACCESS_TOKEN = os.getenv("ACCESS_TOKEN", "")
+TERMS_FILE = os.getenv("TERMS_FILE", default_terms_path())
+CACHE_MAX = int(os.getenv("CACHE_MAX", "300"))
+MAX_SESSIONS = int(os.getenv("MAX_SESSIONS", "2"))
+FRAME_THRESHOLD = int(os.getenv("FRAME_THRESHOLD", "18"))
+PAUSE_SEG = float(os.getenv("PAUSE_SEGMENTATION_SECONDS", "1.2"))
+BUFFER_TRIMMING_SEC = float(os.getenv("BUFFER_TRIMMING_SEC", "11.0"))
+ASR_BEAM_SIZE = int(os.getenv("ASR_BEAM_SIZE", "4"))
+ASR_MIN_CHUNK_SEC = float(os.getenv("ASR_MIN_CHUNK_SEC", "1.0"))
+ASR_MERGE_GAP_SEC = float(os.getenv("ASR_MERGE_GAP_SEC", "1.2"))
+ASR_MERGE_MAX_CHARS = int(os.getenv("ASR_MERGE_MAX_CHARS", "160"))
+VAC_THRESHOLD = float(os.getenv("VAC_THRESHOLD", "0.35"))
+VAC_MIN_SILENCE_MS = int(os.getenv("VAC_MIN_SILENCE_MS", "480"))
+VAC_SPEECH_PAD_MS = int(os.getenv("VAC_SPEECH_PAD_MS", "250"))
+VAC_PREROLL_MS = int(os.getenv("VAC_PREROLL_MS", "320"))
+
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"),
+                    format="%(asctime)s %(levelname)s %(message)s")
+# 抑制第三方库的 INFO 噪音日志（HTTP 请求刷屏、未认证提示、symlinks 警告等），
+# 仅抬高这些 logger 的级别；WARNING/ERROR 与业务 logger「hy-mt3-subtitle」的 INFO
+# 均保留，真正的错误不会被屏蔽。
+for _noisy_logger in ("httpx", "httpcore", "httpx2", "huggingface_hub", "huggingface_hub.utils._http"):
+    logging.getLogger(_noisy_logger).setLevel(logging.WARNING)
+log = logging.getLogger("hy-mt3-subtitle")
+
+_mt_client: httpx.AsyncClient | None = None
+engine: TranscriptionEngine | None = None
+
+# 原方案文档按 WLK 0.2.28 设计，但 PyPI 当前最高版本为 0.2.19。
+# 以下三个参数在 0.2.19 的 WhisperLiveKitConfig 中不存在，直接传参会 TypeError：
+#   pause_segmentation_seconds / max_buffered_audio / retention_seconds
+# build_wlk_config 以当前安装版本实际支持的字段为准动态过滤并打中文 [警告]；
+# 切句等行为的降级说明见 core/wlk_compat.py 的 DEGRADATION_NOTES。
+# 保留这些字段是为了未来版本重新支持时无需改动本文件（版本自适应）。
+def _select_asr_strategy() -> tuple[str, str, bool]:
+    """Pick (backend_policy, backend, disable_fast_encoder) that actually works on this runtime.
+
+    In WLK 0.2.19, SimulStreaming's faster-whisper encoder outputs a CUDA StorageView
+    which crashes when torch is CPU-only (torch.cuda.is_available() == False).
+    When CUDA 12 cuBLAS is available (ctranslate2 GPU) but torch is CPU-only,
+    LocalAgreement + faster-whisper runs end-to-end on GPU without PyTorch CUDA.
+    """
+    if ASR_DEVICE == "cpu":
+        log.info("ASR_DEVICE=cpu: using SimulStreaming with CPU PyTorch whisper")
+        return "simulstreaming", "whisper", True
+
+    if not cublas12_available():
+        log.warning("[警告] 未找到 cublas64_12.dll，faster-whisper GPU 不可用；已自动回退到 CPU whisper 后端")
+        return "simulstreaming", "whisper", True
+
+    if _cuda_dll_dirs:
+        log.info("CUDA 12 DLLs loaded from: %s", ", ".join(_cuda_dll_dirs))
+
+    if ASR_POLICY in ("simulstreaming", "localagreement"):
+        return ASR_POLICY, "faster-whisper", False
+
+    try:
+        import torch
+        torch_cuda = bool(torch.cuda.is_available())
+    except Exception:
+        torch_cuda = False
+
+    if torch_cuda:
+        return "simulstreaming", "faster-whisper", False
+
+    log.warning(
+        "[警告] 检测到 torch 为 CPU 版而 ctranslate2 支持 GPU：SimulStreaming+faster-whisper "
+        "在 WLK 0.2.19 会因 StorageView 跨设备转换失败，已自动切换为 LocalAgreement + faster-whisper GPU 模式"
+    )
+    return "localagreement", "faster-whisper", False
+
+
+_asr_policy, _asr_backend, _disable_fast_encoder = _select_asr_strategy()
+
+WLK_DESIRED_CONFIG = {
+    "backend": _asr_backend,
+    "disable_fast_encoder": _disable_fast_encoder,
+    "model_size": ASR_MODEL,
+    "lan": ASR_LANG,
+    "backend_policy": _asr_policy,
+    "buffer_trimming": "segment",
+    "buffer_trimming_sec": BUFFER_TRIMMING_SEC,
+    "confidence_validation": False,
+    "min_chunk_size": ASR_MIN_CHUNK_SEC,
+    "frame_threshold": FRAME_THRESHOLD,
+    "pause_segmentation_seconds": PAUSE_SEG,
+    "pcm_input": True,
+    "vad": True,
+    "vac": True,
+    "warmup_file": os.getenv("WLK_WARMUP_FILE", ""),
+    "max_buffered_audio": 30.0,
+    "retention_seconds": 3600.0,
+    "host": HOST,
+    "port": PORT,
+}
+wlk_config = build_wlk_config(WhisperLiveKitConfig, WLK_DESIRED_CONFIG, warn=log.warning)
+
+
+# ---------------------------------------------------------------------------
+# Glossary (hot reloadable)
+# ---------------------------------------------------------------------------
+_terms_mtime = 0.0
+_terms_prompt = ""
+_terms_lock = threading.Lock()
+
+
+def parse_terms_entries() -> list[dict[str, str]]:
+    """Return structured glossary entries from TERMS_FILE."""
+    entries: list[dict[str, str]] = []
+    try:
+        with open(TERMS_FILE, encoding="utf-8") as f:
+            for raw in f:
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                cols = [c.strip() for c in line.split("\t") if c.strip()]
+                if len(cols) >= 2:
+                    entries.append({
+                        "src": cols[0],
+                        "dst": cols[1],
+                        "note": cols[2] if len(cols) >= 3 else "",
+                    })
+    except OSError:
+        return []
+    return entries
+
+
+def get_terms_prompt() -> str:
+    """Re-read terms.txt when its mtime changes (review: feedback loop)."""
+    global _terms_mtime, _terms_prompt
+    try:
+        mtime = os.path.getmtime(TERMS_FILE)
+    except OSError:
+        return _terms_prompt
+    if mtime == _terms_mtime:
+        return _terms_prompt
+    pairs = []
+    with open(TERMS_FILE, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            cols = [c.strip() for c in line.split("\t") if c.strip()]
+            if len(cols) >= 2:
+                pairs.append(f"{cols[0]} 翻译成 {cols[1]}")
+    _terms_prompt = "参考下面的翻译：\n" + "\n".join(pairs) + "\n" if pairs else ""
+    _terms_mtime = mtime
+    log.info("Glossary reloaded: %d entries", len(pairs))
+    return _terms_prompt
+
+
+get_terms_prompt()
+
+
+# ---------------------------------------------------------------------------
+# MT state: circuit breaker + metrics
+# ---------------------------------------------------------------------------
+@dataclass
+class MTState:
+    consecutive_failures: int = 0
+    degraded_until: float = 0.0
+    requests: int = 0
+    ok: int = 0
+    failed: int = 0
+    retries: int = 0
+    refine_ok: int = 0
+    refine_failed: int = 0
+    latencies: deque = field(default_factory=lambda: deque(maxlen=200))
+
+    @property
+    def degraded(self) -> bool:
+        return time.monotonic() < self.degraded_until
+
+    def pct(self, q: float) -> float:
+        if not self.latencies:
+            return 0.0
+        vals = sorted(self.latencies)
+        idx = min(len(vals) - 1, int(len(vals) * q))
+        return round(vals[idx] * 1000, 1)
+
+    def is_compute_congested(self, inflight_count: int) -> bool:
+        """Detect live GPU/MT backlog without deadlocking idle backfill."""
+        if inflight_count <= 0:
+            return False
+        if inflight_count >= max(2, MT_MAX_CONCURRENCY):
+            return True
+        if len(self.latencies) >= 2 and self.latencies[-1] > 3.5:
+            return True
+        return False
+
+
+mt_state = MTState()
+mt_sem = asyncio.Semaphore(MT_MAX_CONCURRENCY)
+journal = LiveSessionJournal()
+
+
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+_LATIN_RE = re.compile(r"[A-Za-z]")
+_SIMPLIFIED_ZH_PROMPT = "以下是简体中文与英文会议记录，请使用简体中文和规范标点。"
+
+
+def _is_zh_target(target_lang: str) -> bool:
+    return any(k in target_lang for k in ("中文", "汉语", "简体", "Chinese"))
+
+
+def resolve_target_lang(source_text: str, configured: str | None = None) -> str:
+    """Resolve effective target language; supports '双语互译' and '不翻译'."""
+    target = (configured if configured is not None else TARGET_LANG_FULL).strip()
+    if target in ("不翻译", "none", "None"):
+        return "不翻译"
+    if target in ("双语互译", "auto", "互译"):
+        cjk = len(_CJK_RE.findall(source_text))
+        latin = len(_LATIN_RE.findall(source_text))
+        return "英语" if cjk >= max(1, latin // 4) else "简体中文"
+    return target
+
+
+def _already_in_target_language(source_text: str, target_lang: str) -> bool:
+    if target_lang in ("不翻译", "none", "None"):
+        return True
+    if not SKIP_SAME_LANG:
+        return False
+    cjk = len(_CJK_RE.findall(source_text))
+    latin = len(_LATIN_RE.findall(source_text))
+    if target_lang in ("英语", "English"):
+        return cjk == 0 and latin >= 3
+    if _is_zh_target(target_lang):
+        # 1 个汉字信息量约相当于 3~4 个英文字母；输入以中文为主时（含英文缩写/专有名词）
+        # 不消耗算力翻译，集中给识别与润色
+        return cjk >= 2 and cjk * 3 >= latin
+    return False
+
+
+def build_prompt(source_text: str, target_lang: str | None = None) -> str:
+    tgt = target_lang or TARGET_LANG_FULL
+    if tgt in ("简体中文", "中文"):
+        tgt_desc = "简体中文"
+    else:
+        tgt_desc = tgt
+    return (f"{get_terms_prompt()}"
+            f"将以下文本翻译为{tgt_desc}，注意只需要输出翻译后的结果，不要额外解释：\n"
+            f"{source_text}")
+
+
+_REFINE_CACHE_MAX = 200
+_refine_cache: OrderedDict[str, str] = OrderedDict()
+_HAS_WORD_RE = re.compile(r"[\w\u4e00-\u9fff]")
+
+
+def should_skip_llm_refine(
+    text: str,
+    *,
+    refine_ngl: int | None = None,
+    target_lang: str | None = None,
+) -> bool:
+    """方案一智能分流：纯拉丁外语或翻译时被迫跑在 CPU(-ngl 0) 的长句跳过前置润色，避免堵死实时翻译。"""
+    raw = text.strip()
+    if len(raw) <= 3 or not _HAS_WORD_RE.search(raw):
+        return True
+    cjk = len(_CJK_RE.findall(raw))
+    latin = len(_LATIN_RE.findall(raw))
+    # 1. 纯外语（无汉字，主要为英文/拉丁字母）：Whisper 准确率已高，跳过润色防专有名词漂移并降延迟
+    if cjk == 0 and latin >= 2:
+        return True
+    # 2. 翻译启用中且润色被降级在纯 CPU(-ngl 0) 运行时：长句跳过以免串行卡死翻译队列
+    eff_ngl = REFINE_NGL if refine_ngl is None else refine_ngl
+    eff_target = (target_lang if target_lang is not None else TARGET_LANG_FULL).strip()
+    if eff_ngl == 0 and eff_target not in ("不翻译", "none", "None") and len(raw) > 25:
+        return True
+    return False
+
+
+async def refine_asr_text(text: str) -> str:
+    """Optional built-in LLM sentence refinement before MT when ASR_REFINE=1 and REFINE_URL is set."""
+    if not (ASR_REFINE and REFINE_URL and _mt_client is not None):
+        return text
+    raw = text.strip()
+    if should_skip_llm_refine(raw):
+        return text
+    cached = _refine_cache.get(raw)
+    if cached is not None:
+        _refine_cache.move_to_end(raw)
+        return cached
+    try:
+        payload = {
+            "model": REFINE_MODEL,
+            "messages": [{
+                "role": "user",
+                "content": (
+                    "你是实时语音识别后处理助手。请在不改变原意、不翻译成其他语言的前提下，"
+                    "仅修正下方口语文本中的明显同音错别字、粘连与断句标点（中文使用简体中文，英文保留原英文）。"
+                    "只输出修正后的文本本身，不要添加任何解释或引号：\n"
+                    f"{raw}"
+                ),
+            }],
+            "temperature": 0.2,
+            "max_tokens": MT_MAX_TOKENS,
+            "stream": False,
+        }
+        r = await _mt_client.post(REFINE_URL, json=payload, timeout=min(MT_TIMEOUT, REFINE_TIMEOUT))
+        r.raise_for_status()
+        refined = r.json()["choices"][0]["message"]["content"].strip()
+        if len(refined) >= 2 and ((refined[0] == refined[-1] and refined[0] in ('"', "'", "“", "‘")) or (refined[0] == "“" and refined[-1] == "”")):
+            if raw[0] not in ('"', "'", "“", "‘"):
+                refined = refined[1:-1].strip()
+        if refined and len(refined) <= len(raw) * 2 + 20:
+            out = to_simplified(refined) if SIMPLIFY_ZH else refined
+            _refine_cache[raw] = out
+            if len(_refine_cache) > _REFINE_CACHE_MAX:
+                _refine_cache.popitem(last=False)
+            mt_state.refine_ok += 1
+            return out
+    except Exception as exc:
+        mt_state.refine_failed += 1
+        log.debug("ASR refine skipped: %s", exc)
+    return text
+
+
+async def translate_one(text: str, target_lang: str | None = None) -> str:
+    """Translate one committed sentence. Never raises; reports via mt_state."""
+    global _mt_client
+    if not text or not text.strip():
+        return ""
+    effective_target = resolve_target_lang(text, target_lang)
+    if _already_in_target_language(text, effective_target):
+        return text.strip()
+    if _mt_client is None or mt_state.degraded:
+        return ""
+    mt_state.requests += 1
+    t0 = time.monotonic()
+    for attempt in range(MT_RETRIES + 1):
+        try:
+            payload = {
+                "model": MT_MODEL,
+                "messages": [{"role": "user", "content": build_prompt(text, effective_target)}],
+                "temperature": 0.7,
+                "top_p": 0.6,
+                "max_tokens": MT_MAX_TOKENS,
+                "stream": False,
+            }
+            async with mt_sem:
+                r = await _mt_client.post(MT_URL, json=payload, timeout=MT_TIMEOUT)
+            r.raise_for_status()
+            result = r.json()["choices"][0]["message"]["content"].strip()
+            if SIMPLIFY_ZH and _is_zh_target(effective_target):
+                result = to_simplified(result)
+            mt_state.latencies.append(time.monotonic() - t0)
+            mt_state.ok += 1
+            mt_state.consecutive_failures = 0
+            return result
+        except Exception as exc:
+            if attempt < MT_RETRIES:
+                mt_state.retries += 1
+                await asyncio.sleep(0.2)
+                continue
+            log.warning("MT failed for %r: %s", text[:40], exc)
+    mt_state.failed += 1
+    mt_state.consecutive_failures += 1
+    if mt_state.consecutive_failures >= CIRCUIT_THRESHOLD:
+        mt_state.degraded_until = time.monotonic() + CIRCUIT_COOLDOWN
+        log.error("MT circuit OPEN for %.0fs (%d consecutive failures)",
+                  CIRCUIT_COOLDOWN, mt_state.consecutive_failures)
+    return ""
+
+
+# ---------------------------------------------------------------------------
+# Per-session state
+# ---------------------------------------------------------------------------
+_SENTENCE_END_CHARS = ("。", "！", "？", ".", "!", "?", "…")
+_recent_context_tail: str = ""
+
+
+def _parse_ts_seconds(raw: object) -> float | None:
+    """将 '0:00:05' / '00:01:02.5' / '12.3' 解析为秒数，无法解析返回 None。"""
+    if raw is None:
+        return None
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    s = str(raw).strip()
+    if not s:
+        return None
+    parts = s.split(":")
+    try:
+        if len(parts) == 1:
+            return float(parts[0])
+        if len(parts) == 2:
+            return int(parts[0]) * 60 + float(parts[1])
+        if len(parts) == 3:
+            return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+    except ValueError:
+        return None
+    return None
+
+
+def _join_fragments(left: str, right: str) -> str:
+    if not left:
+        return right
+    if not right:
+        return left
+    if left[-1].isascii() and left[-1].isalnum() and right[0].isascii() and right[0].isalnum():
+        return f"{left} {right}"
+    return f"{left}{right}"
+
+
+def merge_incomplete_lines(
+    lines: list[dict],
+    *,
+    max_gap_sec: float | None = None,
+    max_chars: int | None = None,
+) -> list[dict]:
+    """合并同一说话人未完句的短间隔碎片，减少半句话被提前切碎翻译。"""
+    gap_limit = ASR_MERGE_GAP_SEC if max_gap_sec is None else max_gap_sec
+    char_limit = ASR_MERGE_MAX_CHARS if max_chars is None else max_chars
+    if not lines or gap_limit <= 0:
+        return lines
+
+    merged: list[dict] = []
+    for raw_line in lines:
+        line = dict(raw_line)
+        if not merged or line.get("speaker") == -2:
+            merged.append(line)
+            continue
+        prev = merged[-1]
+        if prev.get("speaker") == -2 or prev.get("speaker") != line.get("speaker"):
+            merged.append(line)
+            continue
+
+        prev_text = (prev.get("text") or "").strip()
+        cur_text = (line.get("text") or "").strip()
+        if not prev_text or not cur_text or prev_text.endswith(_SENTENCE_END_CHARS):
+            merged.append(line)
+            continue
+
+        prev_end = _parse_ts_seconds(prev.get("end"))
+        cur_start = _parse_ts_seconds(line.get("start"))
+        if prev_end is None or cur_start is None:
+            merged.append(line)
+            continue
+
+        gap = cur_start - prev_end
+        combined_len = _weighted_text_len(prev_text) + _weighted_text_len(cur_text)
+        if 0.0 <= gap <= gap_limit and combined_len <= char_limit:
+            prev["text"] = _join_fragments(prev_text, cur_text)
+            if line.get("end"):
+                prev["end"] = line["end"]
+        else:
+            merged.append(line)
+    return merged
+
+
+def _format_ts_seconds(sec: float) -> str:
+    sec = max(0, int(round(sec)))
+    h = sec // 3600
+    m = (sec % 3600) // 60
+    s = sec % 60
+    return f"{h}:{m:02d}:{s:02d}"
+
+
+def _weighted_text_len(text: str) -> float:
+    """Estimate visual/semantic length (CJK=1.0, Latin/digit=0.5)."""
+    cjk = len(_CJK_RE.findall(text))
+    other = max(0, len(text) - cjk)
+    return cjk + other * 0.5
+
+
+def split_long_lines(
+    lines: list[dict],
+    *,
+    soft_chars: int | None = None,
+    hard_chars: int | None = None,
+) -> list[dict]:
+    """将单人超长连续发言按句末标点与长度自然分段，避免跨分钟巨型卡片和截断。"""
+    soft = ASR_SPLIT_SOFT_CHARS if soft_chars is None else max(20, soft_chars)
+    hard = ASR_SPLIT_HARD_CHARS if hard_chars is None else max(soft, hard_chars)
+    if not lines:
+        return lines
+
+    clause_breaks = ("。", "！", "？", ".", "!", "?", "…")
+    comma_breaks = ("，", "；", ",", ";", "、")
+    out: list[dict] = []
+
+    for line in lines:
+        if line.get("speaker") == -2:
+            out.append(line)
+            continue
+        text = (line.get("text") or "").strip()
+        if not text or _weighted_text_len(text) <= soft:
+            out.append(line)
+            continue
+
+        pieces: list[str] = []
+        buf = ""
+        n = len(text)
+        space_limit = max(hard * 1.45, hard + 60)
+        for i, ch in enumerate(text):
+            buf += ch
+            w = _weighted_text_len(buf)
+            rem = n - i - 1
+            if rem <= 4:
+                continue
+            if w >= soft and ch in clause_breaks:
+                # 避免把数字小数点如 3.14 拆开
+                if ch == "." and i > 0 and text[i - 1].isdigit() and text[i + 1].isdigit():
+                    continue
+                pieces.append(buf.strip())
+                buf = ""
+            elif w >= hard and ch in comma_breaks:
+                pieces.append(buf.strip())
+                buf = ""
+            elif w >= space_limit and ch == " ":
+                # 仅在极长无任何标点流中才允许兜底按空格分段，防止把普通半句切碎
+                pieces.append(buf.strip())
+                buf = ""
+        if buf.strip():
+            pieces.append(buf.strip())
+
+        if len(pieces) <= 1:
+            out.append(line)
+            continue
+
+        t0 = _parse_ts_seconds(line.get("start"))
+        t1 = _parse_ts_seconds(line.get("end"))
+        total_chars = max(1, sum(len(p) for p in pieces))
+        offset_chars = 0
+        for p in pieces:
+            part = dict(line)
+            part["text"] = p
+            if t0 is not None and t1 is not None and t1 >= t0:
+                span = t1 - t0
+                p_start = t0 + span * (offset_chars / total_chars)
+                offset_chars += len(p)
+                p_end = t0 + span * (offset_chars / total_chars)
+                part["start"] = _format_ts_seconds(p_start)
+                part["end"] = _format_ts_seconds(p_end)
+            out.append(part)
+    return out
+
+
+@dataclass
+class SessionState:
+    translations: OrderedDict = field(default_factory=OrderedDict)
+    text_translations: OrderedDict = field(default_factory=OrderedDict)
+    prefix_translations: dict = field(default_factory=dict)
+    refined_texts: dict = field(default_factory=dict)
+    text_refined: dict = field(default_factory=dict)
+    same_lang_keys: set = field(default_factory=set)
+    text_same_lang: set = field(default_factory=set)
+    scheduled: set = field(default_factory=set)
+    inflight: set = field(default_factory=set)
+    latest_payload: dict = field(default_factory=dict)
+    last_sent_sig: str = ""
+    send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    dirty: asyncio.Event = field(default_factory=asyncio.Event)
+    epoch: int = 0
+    debounce_task: asyncio.Task | None = None
+    debounce_key: str = ""
+    debounce_src: str = ""
+    debounce_start: str = ""
+    diarizer: Any = None
+
+
+def line_key(line: dict, src: str) -> str:
+    return f"{line.get('start', '')}|{src}"
+
+
+def _cache_key(line: dict, src: str) -> str:
+    return f"{TARGET_LANG_FULL}|{line_key(line, src)}"
+
+
+def _text_cache_key(src: str) -> str:
+    return f"{TARGET_LANG_FULL}|{src}"
+
+
+def _payload_signature(payload: dict) -> str:
+    """生成前端可见内容签名；过滤掉无渲染意义的估算时间戳抖动与重复帧。"""
+    items = []
+    for ln in payload.get("lines") or []:
+        if ln.get("speaker") == -2:
+            continue
+        items.append((
+            ln.get("speaker"),
+            ln.get("text") or "",
+            ln.get("refined_text") or "",
+            ln.get("translation") or "",
+            bool(ln.get("same_lang")),
+        ))
+    raw = json.dumps(
+        {
+            "lines": items,
+            "buf": payload.get("buffer_transcription") or "",
+            "deg": bool(payload.get("mt_degraded")),
+            "tgt": payload.get("target_lang") or "",
+            "asr": payload.get("asr_lang") or "",
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha1(raw.encode("utf-8", errors="ignore")).hexdigest()
+
+
+def postprocess_payload(payload: dict, *, diarizer: Any = None) -> None:
+    """Clean ASR output: speaker assignment, fragment merging & natural sentence splitting."""
+    global _recent_context_tail
+    cleaned_lines = []
+    for line in payload.get("lines") or []:
+        if line.get("speaker") == -2:
+            cleaned_lines.append(line)
+            continue
+        cleaned = clean_asr_text(line.get("text") or "", simplify_zh=SIMPLIFY_ZH)
+        if not cleaned:
+            continue
+        line["text"] = cleaned
+        cleaned_lines.append(line)
+    if diarizer is not None:
+        diarizer.assign_speakers(cleaned_lines)
+    cleaned_lines = merge_incomplete_lines(cleaned_lines)
+    cleaned_lines = split_long_lines(cleaned_lines)
+    if diarizer is not None and cleaned_lines:
+        # 若长连续段被 split_long_lines 切出多个时段，对各切分片段重新做独立声纹归属
+        diarizer.assign_speakers(cleaned_lines, recheck_splits=True)
+    payload["lines"] = cleaned_lines
+    speech_texts = [
+        (ln.get("text") or "").strip()
+        for ln in cleaned_lines
+        if ln.get("speaker") != -2 and (ln.get("text") or "").strip()
+    ]
+    if speech_texts:
+        _recent_context_tail = speech_texts[-1][-25:]
+    buf = payload.get("buffer_transcription") or ""
+    if buf:
+        payload["buffer_transcription"] = clean_asr_text(buf, simplify_zh=SIMPLIFY_ZH)
+
+
+def fill_translations(payload: dict, state: SessionState) -> None:
+    """Fill translation from cache into every line of a full snapshot."""
+    for line in payload.get("lines") or []:
+        if line.get("speaker") == -2:
+            continue
+        src = (line.get("text") or "").strip()
+        if not src:
+            continue
+        ckey = _cache_key(line, src)
+        tkey = _text_cache_key(src)
+        refined = state.refined_texts.get(ckey) or state.text_refined.get(tkey)
+        if refined:
+            line["refined_text"] = refined
+        else:
+            line.pop("refined_text", None)
+        if ckey in state.same_lang_keys or tkey in state.text_same_lang:
+            line["translation"] = ""
+            line["same_lang"] = True
+            continue
+        line.pop("same_lang", None)
+        cached = state.translations.get(ckey) or state.text_translations.get(tkey)
+        if cached:
+            line["translation"] = cached
+            continue
+        start_key = f"{TARGET_LANG_FULL}|{line.get('start', '')}"
+        prev = state.prefix_translations.get(start_key)
+        if prev and src.startswith(prev[0]):
+            line["translation"] = prev[1]
+    payload["buffer_translation"] = ""
+    payload["mt_degraded"] = mt_state.degraded
+    payload["target_lang"] = TARGET_LANG_FULL
+    payload["asr_lang"] = ASR_LANG
+
+
+def _launch_translation(
+    key: str,
+    src: str,
+    start_key: str,
+    state: SessionState,
+    *,
+    allow_refine: bool = True,
+) -> None:
+    tkey = _text_cache_key(src)
+    if (
+        key in state.translations
+        or key in state.scheduled
+        or tkey in state.text_translations
+        or tkey in state.text_same_lang
+    ):
+        return
+    state.scheduled.add(key)
+    task = asyncio.create_task(_translate_task(key, src, start_key, state, allow_refine=allow_refine))
+    state.inflight.add(task)
+    task.add_done_callback(state.inflight.discard)
+
+
+def _cancel_debounce(state: SessionState) -> None:
+    if state.debounce_task and not state.debounce_task.done():
+        state.debounce_task.cancel()
+    state.debounce_task = None
+    state.debounce_key = ""
+    state.debounce_src = ""
+    state.debounce_start = ""
+
+
+async def _debounced_translate(
+    key: str, src: str, start_key: str, state: SessionState, *, delay: float | None = None
+) -> None:
+    try:
+        await asyncio.sleep(MT_DEBOUNCE if delay is None else delay)
+        state.debounce_task = None
+        state.debounce_key = ""
+        state.debounce_src = ""
+        state.debounce_start = ""
+        _launch_translation(key, src, start_key, state)
+    except asyncio.CancelledError:
+        return
+
+
+def flush_pending_debounce(state: SessionState) -> None:
+    """Immediately promote any pending debounced active line to inflight translation."""
+    key, src, start_key = state.debounce_key, state.debounce_src, state.debounce_start
+    _cancel_debounce(state)
+    if key and src:
+        _launch_translation(key, src, start_key, state)
+
+
+def _has_unscheduled_work(payload: dict, state: SessionState, *, include_tail: bool) -> bool:
+    speech_lines = [
+        ln for ln in (payload.get("lines") or [])
+        if ln.get("speaker") != -2 and (ln.get("text") or "").strip()
+    ]
+    if not speech_lines:
+        return False
+    check = speech_lines if include_tail else speech_lines[:-1]
+    for ln in check:
+        src = (ln.get("text") or "").strip()
+        k = _cache_key(ln, src)
+        tk = _text_cache_key(src)
+        if (
+            k not in state.translations
+            and tk not in state.text_translations
+            and tk not in state.text_same_lang
+            and k not in state.scheduled
+            and state.debounce_key != k
+        ):
+            return True
+    return False
+
+
+def schedule_translations(payload: dict, state: SessionState) -> None:
+    """ASR-first adaptive scheduler: prioritize recording, defer tail under congestion, backfill when idle."""
+    speech_lines: list[tuple[str, str, str]] = []
+    for line in payload.get("lines") or []:
+        if line.get("speaker") == -2:
+            continue
+        src = (line.get("text") or "").strip()
+        if not src:
+            continue
+        speech_lines.append((_cache_key(line, src), src, f"{TARGET_LANG_FULL}|{line.get('start', '')}"))
+
+    if not speech_lines:
+        return
+
+    busy = mt_state.is_compute_congested(len(state.inflight))
+    max_backlog = max(MT_MAX_CONCURRENCY * 2, 4)
+
+    # Committed segments (followed by another segment) translate first, skipping refine under heavy load.
+    for key, src, start_key in speech_lines[:-1]:
+        if state.debounce_key == key:
+            _cancel_debounce(state)
+        if len(state.inflight) >= max_backlog:
+            break
+        _launch_translation(key, src, start_key, state, allow_refine=not busy)
+
+    # Under compute congestion, yield GPU to ASR & committed lines; flusher() backfills tail once free.
+    if busy:
+        return
+
+    tail_key, tail_src, tail_start = speech_lines[-1]
+    tail_tkey = _text_cache_key(tail_src)
+    if (
+        tail_key in state.translations
+        or tail_tkey in state.text_translations
+        or tail_tkey in state.text_same_lang
+        or tail_key in state.scheduled
+    ):
+        if state.debounce_key == tail_key:
+            _cancel_debounce(state)
+        return
+    if MT_DEBOUNCE <= 0 or tail_src.endswith(_SENTENCE_END_CHARS):
+        _cancel_debounce(state)
+        _launch_translation(tail_key, tail_src, tail_start, state, allow_refine=True)
+        return
+    if state.debounce_key != tail_key:
+        _cancel_debounce(state)
+        state.debounce_key = tail_key
+        state.debounce_src = tail_src
+        state.debounce_start = tail_start
+        # 未落句的长快语音适当拉长防抖，避免半句话高频重复送翻抢占算力；落句标点仍 0 延迟触发
+        debounce_sec = max(MT_DEBOUNCE, 0.85)
+        state.debounce_task = asyncio.create_task(
+            _debounced_translate(tail_key, tail_src, tail_start, state, delay=debounce_sec)
+        )
+
+
+async def _translate_task(
+    key: str,
+    src: str,
+    start_key: str,
+    state: SessionState,
+    *,
+    allow_refine: bool = True,
+) -> None:
+    tkey = _text_cache_key(src)
+    try:
+        effective_src = await refine_asr_text(src) if allow_refine else src
+        if effective_src and effective_src != src:
+            state.refined_texts[key] = effective_src
+            state.text_refined[tkey] = effective_src
+        effective_target = resolve_target_lang(effective_src)
+        if _already_in_target_language(effective_src, effective_target):
+            state.same_lang_keys.add(key)
+            state.text_same_lang.add(tkey)
+            state.translations[key] = ""
+            while len(state.translations) > CACHE_MAX:
+                old_k, _ = state.translations.popitem(last=False)
+                state.refined_texts.pop(old_k, None)
+                state.same_lang_keys.discard(old_k)
+            state.dirty.set()
+            return
+        result = await translate_one(effective_src)
+        if result:
+            state.same_lang_keys.discard(key)
+            state.text_same_lang.discard(tkey)
+            state.translations[key] = result
+            state.text_translations[tkey] = result
+            while len(state.text_translations) > CACHE_MAX:
+                old_tk, _ = state.text_translations.popitem(last=False)
+                state.text_refined.pop(old_tk, None)
+                state.text_same_lang.discard(old_tk)
+            state.prefix_translations[start_key] = (src, result)
+            if len(state.prefix_translations) > CACHE_MAX:
+                oldest = next(iter(state.prefix_translations))
+                state.prefix_translations.pop(oldest, None)
+            while len(state.translations) > CACHE_MAX:
+                old_k, _ = state.translations.popitem(last=False)
+                state.refined_texts.pop(old_k, None)
+                state.same_lang_keys.discard(old_k)
+            state.dirty.set()
+        elif mt_state.degraded:
+            # 熔断触发时立即刷新卡片，让字幕区动态提示“翻译暂不可用，仅显示原文”
+            state.dirty.set()
+    finally:
+        state.scheduled.discard(key)
+
+
+def _build_dynamic_initial_prompt(lang: str | None) -> str:
+    """构造动态上下文提示词：保留简化字规范 + 术语表高频词 + 上一句末尾语境。"""
+    parts: list[str] = []
+    if lang in (None, "zh"):
+        parts.append(_SIMPLIFIED_ZH_PROMPT)
+    term_words = [item["src"] for item in parse_terms_entries()[:8] if item.get("src")]
+    if term_words:
+        parts.append("常用词汇：" + "、".join(term_words) + "。")
+    if _recent_context_tail:
+        parts.append(_recent_context_tail)
+    return " ".join(parts).strip()
+
+
+def _tune_asr_engine(eng) -> None:
+    """Apply onset-safe VAD coordination, anti-hallucination params, and dynamic context prompt."""
+    asr = getattr(eng, "asr", None)
+    if asr is None:
+        return
+    use_outer_vac = bool(getattr(wlk_config, "vac", True))
+    if hasattr(asr, "transcribe_kargs") and isinstance(asr.transcribe_kargs, dict):
+        # WLK 外层 vac=True 时已做前置静音切割；内部再开 vad_filter=True 与
+        # hallucination_silence_threshold 会双重削切句子开头，故外层开启时关闭内层 VAD。
+        asr.transcribe_kargs["vad_filter"] = not use_outer_vac
+        asr.transcribe_kargs.setdefault(
+            "vad_parameters", {"min_silence_duration_ms": 600, "speech_pad_ms": 380}
+        )
+        asr.transcribe_kargs.pop("hallucination_silence_threshold", None)
+        asr.transcribe_kargs.setdefault("no_speech_threshold", 0.85)
+        asr.transcribe_kargs.setdefault("log_prob_threshold", -1.0)
+        asr.transcribe_kargs.setdefault("compression_ratio_threshold", 2.2)
+        asr.transcribe_kargs.setdefault("repetition_penalty", 1.08)
+
+    model = getattr(asr, "model", None)
+    if model is not None and hasattr(model, "transcribe") and not getattr(model, "_hy_tuned", False):
+        orig_model_transcribe = model.transcribe
+
+        def _tuned_model_transcribe(*args, **kwargs):
+            kwargs["condition_on_previous_text"] = False
+            kwargs["beam_size"] = ASR_BEAM_SIZE
+            kwargs["best_of"] = 1
+            if not kwargs.get("initial_prompt"):
+                dyn = _build_dynamic_initial_prompt(kwargs.get("language"))
+                if dyn:
+                    kwargs["initial_prompt"] = dyn
+            return orig_model_transcribe(*args, **kwargs)
+
+        model.transcribe = _tuned_model_transcribe
+        model._hy_tuned = True
+
+
+def install_vac_preroll(
+    processor,
+    *,
+    preroll_ms: int = VAC_PREROLL_MS,
+    threshold: float = VAC_THRESHOLD,
+    min_silence_ms: int = VAC_MIN_SILENCE_MS,
+    speech_pad_ms: int = VAC_SPEECH_PAD_MS,
+) -> None:
+    """Tune outer Silero VAC sensitivity and prepend a pre-roll audio ring buffer on speech onset."""
+    vac = getattr(processor, "vac", None)
+    if vac is None or not hasattr(processor, "_end_silence") or not hasattr(processor, "_enqueue_active_audio"):
+        return
+    sr = int(getattr(processor, "sample_rate", 16000) or 16000)
+    if hasattr(vac, "threshold"):
+        vac.threshold = float(threshold)
+    if hasattr(vac, "min_silence_samples"):
+        vac.min_silence_samples = sr * int(min_silence_ms) / 1000.0
+    if hasattr(vac, "speech_pad_samples"):
+        vac.speech_pad_samples = sr * int(speech_pad_ms) / 1000.0
+
+    max_samples = max(1, int(sr * max(0, int(preroll_ms)) / 1000))
+    preroll_chunks: deque[np.ndarray] = deque()
+    preroll_len = 0
+    pending_preroll: list[np.ndarray] = []
+
+    orig_vac_call = vac
+    orig_end_silence = processor._end_silence
+    orig_enqueue = processor._enqueue_active_audio
+
+    def _push_preroll(chunk: np.ndarray) -> None:
+        nonlocal preroll_len
+        if chunk is None or chunk.size == 0:
+            return
+        preroll_chunks.append(chunk.copy())
+        preroll_len += int(chunk.size)
+        while preroll_len > max_samples and preroll_chunks:
+            excess = preroll_len - max_samples
+            head = preroll_chunks[0]
+            if head.size <= excess:
+                preroll_chunks.popleft()
+                preroll_len -= int(head.size)
+            else:
+                preroll_chunks[0] = head[excess:]
+                preroll_len -= excess
+                break
+
+    def _take_preroll() -> np.ndarray | None:
+        nonlocal preroll_len
+        if not preroll_chunks:
+            return None
+        combined = np.concatenate(list(preroll_chunks))
+        preroll_chunks.clear()
+        preroll_len = 0
+        return combined
+
+    def _vac_with_preroll(pcm_chunk: np.ndarray, *args, **kwargs):
+        res = orig_vac_call(pcm_chunk, *args, **kwargs)
+        if getattr(processor, "current_silence", None) is not None:
+            if res is not None and "start" in res:
+                taken = _take_preroll()
+                pending_preroll.clear()
+                if taken is not None and taken.size > 0:
+                    pending_preroll.append(taken)
+            else:
+                _push_preroll(pcm_chunk)
+        return res
+
+    async def _end_silence_with_preroll(at_sample: int | None = None) -> None:
+        silence_obj = getattr(processor, "current_silence", None)
+        pre = pending_preroll.pop(0) if pending_preroll else None
+        if pre is None and silence_obj is not None:
+            taken = _take_preroll()
+            if taken is not None and taken.size > 0 and getattr(processor, "is_stopping", False):
+                pre = taken
+        if pre is not None and pre.size > 0 and silence_obj is not None:
+            cur_total = int(getattr(processor, "total_pcm_samples", 0) or 0)
+            sil_start_sample = max(0, int(round(float(getattr(silence_obj, "start", 0.0) or 0.0) * sr)))
+            available = max(0, cur_total - sil_start_sample)
+            if pre.size > available:
+                pre = pre[-available:] if available > 0 else np.array([], dtype=np.float32)
+            adjusted_at = cur_total - int(pre.size)
+            await orig_end_silence(at_sample=adjusted_at)
+            if pre.size > 0:
+                await orig_enqueue(pre)
+            return
+        await orig_end_silence(at_sample=at_sample)
+
+    processor.vac = _vac_with_preroll
+    processor._end_silence = _end_silence_with_preroll
+
+
+def install_tail_flush(processor) -> None:
+    """Rescue uncommitted trailing tokens before WLK >=5s silence reset clears the hypothesis buffer."""
+    trans = getattr(processor, "transcription", None)
+    if trans is None or not hasattr(trans, "end_silence") or not hasattr(trans, "transcript_buffer"):
+        return
+    orig_end_silence = trans.end_silence
+
+    def _end_silence_with_tail_flush(silence_duration: float | None, offset: float):
+        if silence_duration and silence_duration >= 5.0:
+            tbuf = getattr(trans, "transcript_buffer", None)
+            buf_tokens = [t for t in (getattr(tbuf, "buffer", []) or []) if getattr(t, "text", "").strip()]
+            if buf_tokens:
+                pstate = getattr(processor, "state", None)
+                if pstate is not None:
+                    if hasattr(pstate, "tokens") and isinstance(pstate.tokens, list):
+                        pstate.tokens.extend(buf_tokens)
+                    if hasattr(pstate, "new_tokens") and isinstance(pstate.new_tokens, list):
+                        pstate.new_tokens.extend(buf_tokens)
+                if hasattr(tbuf, "buffer") and isinstance(tbuf.buffer, list):
+                    tbuf.buffer.clear()
+        return orig_end_silence(silence_duration, offset)
+
+    trans.end_silence = _end_silence_with_tail_flush
+
+
+# ---------------------------------------------------------------------------
+# App
+# ---------------------------------------------------------------------------
+def _is_loopback_url(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return host in ("127.0.0.1", "localhost", "::1")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global engine, _mt_client
+    if _asr_backend == "faster-whisper" and not hf_model_cached(ASR_MODEL):
+        try:
+            from core.paths import APP_DIR
+            from core.portable import migrate_host_asr_cache
+            migrate_host_asr_cache(APP_DIR, ASR_MODEL, log=log.info)
+        except Exception:
+            pass
+    if not os.getenv("HF_HUB_OFFLINE") and _asr_backend == "faster-whisper" and hf_model_cached(ASR_MODEL):
+        os.environ["HF_HUB_OFFLINE"] = "1"
+    engine = TranscriptionEngine(config=wlk_config)
+    _tune_asr_engine(engine)
+    # 关键：本地环回端口强制禁用系统/环境变量代理，防止断网或代理失效时拦截 127.0.0.1:8080 翻译请求
+    _mt_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(MT_TIMEOUT + 2),
+        trust_env=not _is_loopback_url(MT_URL),
+    )
+    log.info("Engine ready: %s/%s policy=%s lang=%s denoise=%s agc=%s",
+             wlk_config.backend, wlk_config.model_size, _asr_policy, wlk_config.lan,
+             AUDIO_DENOISE, AUDIO_AGC)
+    log.info("MT endpoint: %s target=%s token_auth=%s", MT_URL, TARGET_LANG_FULL, bool(ACCESS_TOKEN))
+    yield
+    if _mt_client is not None:
+        await _mt_client.aclose()
+
+
+app = FastAPI(lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[f"http://{HOST}:{PORT}", f"http://localhost:{PORT}",
+                   f"http://127.0.0.1:{PORT}"],
+    allow_credentials=False, allow_methods=["GET", "POST", "DELETE"], allow_headers=["*"],
+)
+
+sessions = 0
+_watchers: set[WebSocket] = set()
+_latest_broadcast: dict = {}
+
+
+async def _broadcast_watchers(payload: dict) -> None:
+    global _latest_broadcast
+    _latest_broadcast = payload
+    if not _watchers:
+        return
+    dead: list[WebSocket] = []
+    for ws in list(_watchers):
+        try:
+            await ws.send_json(payload)
+        except Exception:
+            dead.append(ws)
+    for ws in dead:
+        _watchers.discard(ws)
+
+
+def token_ok(request: Request | WebSocket) -> bool:
+    if not ACCESS_TOKEN:
+        return True
+    token = request.query_params.get("token") or ""
+    if not token:
+        auth = request.headers.get("authorization") or ""
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip()
+    return bool(token) and secrets.compare_digest(token, ACCESS_TOKEN)
+
+
+def origin_ok(websocket: WebSocket) -> bool:
+    """Defend against CSWSH: reject non-loopback web Origins when bound locally."""
+    origin = websocket.headers.get("origin")
+    if not origin:
+        return True
+    parsed = urlparse(origin)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    allowed = {"127.0.0.1", "localhost", "::1"}
+    if HOST not in ("0.0.0.0", "::", ""):
+        allowed.add(HOST.lower())
+    elif websocket.url.hostname:
+        allowed.add(websocket.url.hostname.lower())
+    return host in allowed
+
+
+@app.get("/")
+async def index():
+    return HTMLResponse(get_inline_ui_html())
+
+
+@app.get("/health")
+async def health():
+    return JSONResponse({
+        "status": "ok",
+        "engine": engine is not None,
+        "backend": wlk_config.backend,
+        "policy": _asr_policy,
+        "asr_model": wlk_config.model_size,
+        "asr_lang": ASR_LANG,
+        "source": SOURCE_LANG_FULL,
+        "target": TARGET_LANG_FULL,
+        "denoise": AUDIO_DENOISE,
+        "agc": AUDIO_AGC,
+        "simplify_zh": SIMPLIFY_ZH,
+        "asr_refine": bool(ASR_REFINE and REFINE_URL),
+        "refine_available": bool(REFINE_URL),
+        "refine_tier": REFINE_TIER if REFINE_URL else "",
+        "refine_model": REFINE_MODEL if REFINE_URL else "",
+        "refine_ok": mt_state.refine_ok,
+        "mt_degraded": mt_state.degraded,
+        "mt_ok": mt_state.ok,
+        "mt_failed": mt_state.failed,
+        "sessions": sessions,
+    })
+
+
+@app.get("/config")
+async def get_config():
+    return JSONResponse({
+        "asr_lang": ASR_LANG,
+        "target_lang": TARGET_LANG_FULL,
+        "asr_model": wlk_config.model_size,
+        "policy": _asr_policy,
+        "denoise": AUDIO_DENOISE,
+        "agc": AUDIO_AGC,
+        "simplify_zh": SIMPLIFY_ZH,
+        "skip_same_lang": SKIP_SAME_LANG,
+        "asr_refine": bool(ASR_REFINE and REFINE_URL),
+        "refine_available": bool(REFINE_URL),
+        "refine_tier": REFINE_TIER if REFINE_URL else "",
+        "refine_model": REFINE_MODEL if REFINE_URL else "",
+    })
+
+
+@app.post("/config")
+async def update_config(request: Request):
+    """Update runtime ASR/MT language and DSP preprocessing toggles."""
+    if not token_ok(request):
+        return JSONResponse({"error": "invalid token"}, status_code=401)
+    try:
+        data = await request.json()
+    except Exception:
+        return JSONResponse({"error": "invalid json"}, status_code=400)
+
+    global ASR_LANG, TARGET_LANG_FULL, AUDIO_DENOISE, AUDIO_AGC, ASR_REFINE
+    if "asr_lang" in data and isinstance(data["asr_lang"], str):
+        new_lang = data["asr_lang"].strip().lower()
+        if new_lang in ("auto", "zh", "en", "ja", "ko"):
+            ASR_LANG = new_lang
+            wlk_config.lan = new_lang
+            asr = getattr(engine, "asr", None) if engine else None
+            if asr is not None and hasattr(asr, "original_language"):
+                asr.original_language = None if new_lang == "auto" else new_lang
+            if asr is not None and hasattr(asr, "cfg") and hasattr(asr.cfg, "language"):
+                asr.cfg.language = new_lang
+    if "target_lang" in data and isinstance(data["target_lang"], str):
+        tgt = data["target_lang"].strip()
+        if tgt:
+            TARGET_LANG_FULL = tgt
+    if "denoise" in data:
+        AUDIO_DENOISE = bool(data["denoise"])
+    if "agc" in data:
+        AUDIO_AGC = bool(data["agc"])
+    if "asr_refine" in data:
+        ASR_REFINE = bool(data["asr_refine"]) and bool(REFINE_URL)
+    log.info(
+        "Config updated: asr_lang=%s target_lang=%s denoise=%s agc=%s asr_refine=%s",
+        ASR_LANG, TARGET_LANG_FULL, AUDIO_DENOISE, AUDIO_AGC, ASR_REFINE,
+    )
+    return JSONResponse({
+        "ok": True,
+        "asr_lang": ASR_LANG,
+        "target_lang": TARGET_LANG_FULL,
+        "denoise": AUDIO_DENOISE,
+        "agc": AUDIO_AGC,
+        "asr_refine": bool(ASR_REFINE and REFINE_URL),
+        "refine_available": bool(REFINE_URL),
+    })
+
+
+@app.get("/metrics")
+async def metrics():
+    return JSONResponse({
+        "mt_requests": mt_state.requests,
+        "mt_ok": mt_state.ok,
+        "mt_failed": mt_state.failed,
+        "mt_retries": mt_state.retries,
+        "refine_ok": mt_state.refine_ok,
+        "refine_failed": mt_state.refine_failed,
+        "mt_latency_p50_ms": mt_state.pct(0.5),
+        "mt_latency_p95_ms": mt_state.pct(0.95),
+        "mt_degraded": mt_state.degraded,
+        "active_sessions": sessions,
+    })
+
+
+@app.get("/terms")
+async def get_terms():
+    return JSONResponse({
+        "file": TERMS_FILE,
+        "prompt_prefix": get_terms_prompt(),
+        "entries": parse_terms_entries(),
+    })
+
+
+@app.post("/terms")
+async def update_terms(request: Request):
+    """Append a glossary line at runtime: {"src":"...","dst":"...","note":"..."}."""
+    if not token_ok(request):
+        return JSONResponse({"error": "invalid token"}, status_code=401)
+    try:
+        data = await request.json()
+    except Exception:
+        return JSONResponse({"error": "invalid json"}, status_code=400)
+    src = (data.get("src") or "").strip()
+    dst = (data.get("dst") or "").strip()
+    note = (data.get("note") or "运行时追加").strip()
+    if not src or not dst:
+        return JSONResponse({"error": "src and dst required"}, status_code=400)
+    if any(ch in val for val in (src, dst, note) for ch in ("\t", "\r", "\n")):
+        return JSONResponse({"error": "tab/newline characters are not allowed"}, status_code=400)
+    with _terms_lock:
+        needs_nl = False
+        if os.path.exists(TERMS_FILE) and os.path.getsize(TERMS_FILE) > 0:
+            with open(TERMS_FILE, "rb") as rf:
+                rf.seek(-1, os.SEEK_END)
+                needs_nl = rf.read(1) != b"\n"
+        with open(TERMS_FILE, "a", encoding="utf-8") as f:
+            if needs_nl:
+                f.write("\n")
+            f.write(f"{src}\t{dst}\t{note}\n")
+        global _terms_mtime
+        _terms_mtime = 0.0
+        get_terms_prompt()
+        entries = parse_terms_entries()
+    return JSONResponse({"ok": True, "src": src, "dst": dst, "count": len(entries)})
+
+
+@app.delete("/terms")
+async def delete_term(request: Request):
+    """Remove glossary entries matching {"src": "..."} at runtime."""
+    if not token_ok(request):
+        return JSONResponse({"error": "invalid token"}, status_code=401)
+    try:
+        data = await request.json()
+    except Exception:
+        return JSONResponse({"error": "invalid json"}, status_code=400)
+    src = (data.get("src") or "").strip()
+    if not src:
+        return JSONResponse({"error": "src required"}, status_code=400)
+    with _terms_lock:
+        if not os.path.exists(TERMS_FILE):
+            return JSONResponse({"ok": True, "removed": 0, "count": 0})
+        with open(TERMS_FILE, encoding="utf-8") as f:
+            raw_lines = f.readlines()
+        kept_lines = []
+        removed = 0
+        for raw in raw_lines:
+            stripped = raw.strip()
+            if stripped and not stripped.startswith("#"):
+                cols = [c.strip() for c in stripped.split("\t") if c.strip()]
+                if cols and cols[0] == src:
+                    removed += 1
+                    continue
+            kept_lines.append(raw)
+        if removed:
+            with open(TERMS_FILE, "w", encoding="utf-8") as f:
+                f.writelines(kept_lines)
+            global _terms_mtime
+            _terms_mtime = 0.0
+            get_terms_prompt()
+        entries = parse_terms_entries()
+    return JSONResponse({"ok": True, "removed": removed, "count": len(entries)})
+
+
+@app.get("/export/defaults")
+async def get_export_defaults():
+    return JSONResponse({
+        "directory": str(default_export_dir()),
+        "filename": default_filename(),
+        "formats": list(VALID_FORMATS),
+    })
+
+
+@app.post("/journal/clear")
+async def clear_live_journal(request: Request):
+    """Explicitly clear the single rolling live ledger when user clicks '清屏'."""
+    if not token_ok(request):
+        return JSONResponse({"ok": False, "error": "invalid token"}, status_code=403)
+    global _latest_broadcast
+    journal.clear()
+    _latest_broadcast = {}
+    return JSONResponse({"ok": True})
+
+
+@app.post("/export")
+async def export_meeting_records(request: Request):
+    if not token_ok(request):
+        return JSONResponse({"ok": False, "error": "invalid token"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        return JSONResponse({"ok": False, "error": "invalid body"}, status_code=400)
+    records = body.get("records")
+    if not isinstance(records, list):
+        return JSONResponse({"ok": False, "error": "records must be a list"}, status_code=400)
+    use_journal = body.get("use_journal", True)
+    final_records = journal.resolve_export_records(records) if use_journal else list(records)
+    if not final_records:
+        return JSONResponse({"ok": False, "error": "暂无已定稿字幕记录可导出"}, status_code=400)
+    fmt = str(body.get("format") or "docx")
+    directory = body.get("directory")
+    filename = body.get("filename")
+    try:
+        out_path = export_records(
+            final_records,
+            fmt=fmt,
+            directory=directory,
+            filename=filename,
+        )
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except OSError:
+        return JSONResponse({"ok": False, "error": "保存失败，请检查目标目录是否有写入权限或文件是否被占用"}, status_code=500)
+    return JSONResponse({
+        "ok": True,
+        "count": len(final_records),
+        "path": str(out_path),
+        "directory": str(out_path.parent),
+        "filename": out_path.name,
+    })
+
+
+@app.post("/export/open-dir")
+async def open_export_directory(request: Request):
+    if not token_ok(request):
+        return JSONResponse({"ok": False, "error": "invalid token"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    directory = body.get("directory") if isinstance(body, dict) else None
+    try:
+        opened = open_directory(directory)
+    except OSError:
+        return JSONResponse({"ok": False, "error": "无法打开目标目录，请检查路径是否存在"}, status_code=500)
+    return JSONResponse({"ok": True, "directory": str(opened)})
+
+
+@app.post("/export/pick-dir")
+async def pick_export_directory(request: Request):
+    if not token_ok(request):
+        return JSONResponse({"ok": False, "error": "invalid token"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    initial_dir = body.get("directory") if isinstance(body, dict) else None
+    selected = await asyncio.to_thread(pick_directory, initial_dir)
+    return JSONResponse({
+        "ok": True,
+        "cancelled": not bool(selected),
+        "directory": selected,
+    })
+
+
+@app.get("/subtitle")
+async def subtitle_page():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "subtitle.html")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            return HTMLResponse(f.read())
+    return HTMLResponse("<h3>subtitle.html not found</h3>", status_code=404)
+
+
+async def flusher(state: SessionState, websocket: WebSocket, stop: asyncio.Event):
+    """Push corrected snapshots when background translations complete, recover, or backfill after congestion."""
+    was_degraded = False
+    while not stop.is_set():
+        cur_degraded = mt_state.degraded
+        if was_degraded and not cur_degraded and state.latest_payload:
+            # 熔断冷却结束：立即自动补译此前因暂不可用而漏翻的字幕行
+            schedule_translations(state.latest_payload, state)
+            state.dirty.set()
+        elif not cur_degraded and state.latest_payload and not mt_state.is_compute_congested(len(state.inflight)):
+            # 算力回归宽裕时，自动补全此前因拥堵退避暂未翻译的段落
+            if _has_unscheduled_work(state.latest_payload, state, include_tail=True):
+                schedule_translations(state.latest_payload, state)
+        was_degraded = cur_degraded
+        try:
+            await asyncio.wait_for(state.dirty.wait(), timeout=0.2)
+        except asyncio.TimeoutError:
+            continue
+        state.dirty.clear()
+        await asyncio.sleep(0.02)          # debounce: batch completions in one frame
+        payload = state.latest_payload
+        if not payload:
+            continue
+        async with state.send_lock:
+            postprocess_payload(payload, diarizer=state.diarizer)
+            fill_translations(payload, state)
+            sig = _payload_signature(payload)
+            if sig == state.last_sent_sig:
+                continue
+            state.last_sent_sig = sig
+            journal.upsert_payload_lines(state.epoch, payload.get("lines") or [])
+            try:
+                await websocket.send_json(payload)
+            except Exception:
+                return
+        await _broadcast_watchers(payload)
+
+
+@app.websocket("/watch")
+async def watch_endpoint(websocket: WebSocket):
+    """Passive viewer WebSocket for displaying audio_agent.py subtitles in browser."""
+    if not origin_ok(websocket):
+        await websocket.close(code=4403, reason="origin not allowed")
+        return
+    if not token_ok(websocket):
+        await websocket.close(code=4401, reason="invalid token")
+        return
+    await websocket.accept()
+    _watchers.add(websocket)
+    try:
+        if _latest_broadcast:
+            await websocket.send_json(_latest_broadcast)
+        while True:
+            await websocket.receive_text()
+    except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        _watchers.discard(websocket)
+
+
+@app.websocket("/asr")
+async def websocket_endpoint(websocket: WebSocket):
+    global sessions
+    mode = websocket.query_params.get("mode", "full")
+    if mode != "full":
+        await websocket.accept()
+        await websocket.send_json({"type": "error", "error": "only mode=full is supported"})
+        await websocket.close(code=4400)
+        return
+    if not origin_ok(websocket):
+        await websocket.close(code=4403, reason="origin not allowed")
+        return
+    if not token_ok(websocket):
+        await websocket.close(code=4401, reason="invalid token")
+        return
+    if sessions >= MAX_SESSIONS:
+        await websocket.close(code=1013, reason="session limit reached")
+        return
+    sessions += 1
+
+    session_language = websocket.query_params.get("language", ASR_LANG)
+    session_context = websocket.query_params.get("context") or None
+    diarizer = SpeakerDiarizer(enable=SPEAKER_DIARIZATION)
+    log.info("[说话人] 分辨模式：%s", diarizer.mode)
+    state = SessionState(epoch=journal.next_session_epoch(), diarizer=diarizer)
+    processor = None
+    result_task = stop = flush_task = None
+
+    try:
+        try:
+            # 注：WLK 0.2.19 的 AudioProcessor 收到 transcription_engine 实例后，
+            # 会忽略 language/mode/context 等额外 kwargs（不报错，但也不生效）。
+            # 识别语言实际取自服务端 config.lan（ASR_LANG），详见 README 已知约束。
+            processor = AudioProcessor(
+                transcription_engine=engine,
+                language=session_language,
+                mode="full",
+                context=session_context,
+            )
+            install_vac_preroll(processor)
+            install_tail_flush(processor)
+        except ValueError as exc:
+            await websocket.accept()
+            await websocket.send_json({"type": "error", "error": str(exc)})
+            await websocket.close(code=4400)
+            return
+
+        await websocket.accept()
+        await websocket.send_json({
+            "type": "config", "useAudioWorklet": bool(wlk_config.pcm_input),
+            "mode": "full",
+            # WLK 0.2.19 未实现 context 提示，不能向前端宣称支持（原表述不实）。
+            "context": {"supported": False, "maxCharacters": 0,
+                        "backend": wlk_config.backend},
+        })
+        stop = asyncio.Event()
+        preprocessor = AudioPreprocessor(denoise=AUDIO_DENOISE, agc=AUDIO_AGC)
+        flush_task = asyncio.create_task(flusher(state, websocket, stop))
+        results_generator = await processor.create_tasks()
+        result_task = asyncio.create_task(_stream_results(websocket, results_generator, state))
+
+        while True:
+            message = await websocket.receive_bytes()
+            if message:
+                diarizer.feed_pcm16_bytes(message)
+                preprocessor.denoise = AUDIO_DENOISE
+                preprocessor.agc = AUDIO_AGC
+                message = preprocessor.process_pcm_bytes(message)
+            await processor.process_audio(message)
+            if not message:
+                break
+        if result_task:
+            await result_task
+        # drain outstanding translations before final snapshot
+        flush_pending_debounce(state)
+        if state.inflight:
+            await asyncio.wait(list(state.inflight), timeout=MT_TIMEOUT + 2)
+        state.latest_payload = state.latest_payload or {}
+        async with state.send_lock:
+            postprocess_payload(state.latest_payload, diarizer=state.diarizer)
+            fill_translations(state.latest_payload, state)
+            journal.upsert_payload_lines(state.epoch, state.latest_payload.get("lines") or [])
+            try:
+                await websocket.send_json(state.latest_payload)
+                await websocket.send_json({"type": "ready_to_stop"})
+            except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
+                pass
+        await _broadcast_watchers(state.latest_payload)
+    except (WebSocketDisconnect, StarletteWebSocketDisconnect):
+        log.info("Client disconnected")
+    except Exception as exc:
+        log.exception("WebSocket error: %s", exc)
+    finally:
+        if stop:
+            stop.set()
+        _cancel_debounce(state)
+        for task in list(state.inflight):
+            if not task.done():
+                task.cancel()
+        if state.inflight:
+            await asyncio.gather(*state.inflight, return_exceptions=True)
+        for task in (result_task, flush_task):
+            if task and not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        if processor:
+            await processor.cleanup()
+        sessions -= 1
+
+
+async def _stream_results(websocket, results_generator, state: SessionState):
+    """Consume WLK frames; push source text immediately, translate in background."""
+    try:
+        async for response in results_generator:
+            payload = response.to_dict()
+            changed = False
+            async with state.send_lock:
+                postprocess_payload(payload, diarizer=state.diarizer)
+                fill_translations(payload, state)      # synchronous cache lookup only
+                state.latest_payload = payload
+                sig = _payload_signature(payload)
+                if sig != state.last_sent_sig:
+                    state.last_sent_sig = sig
+                    changed = True
+                    journal.upsert_payload_lines(state.epoch, payload.get("lines") or [])
+                    await websocket.send_json(payload)  # no MT wait -> no pipeline stall
+            if changed:
+                await _broadcast_watchers(payload)
+            schedule_translations(payload, state)   # fire-and-forget
+        # ready_to_stop is sent by the endpoint after the final translated snapshot
+    except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
+        pass
+    except Exception as exc:
+        log.exception("Result stream error: %s", exc)
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host=HOST, port=PORT, log_level="info")

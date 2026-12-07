@@ -1,0 +1,320 @@
+"""
+audio_agent.py — 跨平台环回采集代理（应用端会议音频接入）
+
+职责：抓取「系统输出」和/或「麦克风」，混音为 16 kHz 单声道 PCM，
+通过 WebSocket 推送到 03_server.py 的 /asr 端点。字幕服务代码零改动。
+
+适用：腾讯会议 / Zoom / Teams / 飞书等桌面客户端的远端声音（走系统输出）。
+Web 端会议可优先用 subtitle.html 的 getDisplayMedia，无需本代理。
+
+平台差异（环回能力）：
+  Windows : soundcard 走 WASAPI loopback，开箱可用。
+  macOS   : 需先装 BlackHole 虚拟声卡，把系统输出路由到 BlackHole，
+            再用 --speaker "BlackHole 2ch" 指定；或直接用浏览器标签页采集。
+  Linux   : 需 PulseAudio/PipeWire monitor 源（pactl list sources 查名字），
+            用 --speaker <monitor源名> 指定。
+  --source mic 在任何平台都可用（只采本机麦克风，无需环回）。
+
+依赖：pip install soundcard numpy websockets
+用法：
+  python audio_agent.py --list-devices
+  python audio_agent.py --source mix          # 系统环回 + 麦克风
+  python audio_agent.py --source system       # 只采系统输出（对方声音）
+  python audio_agent.py --source mic          # 只采麦克风
+  python audio_agent.py --source mix --speaker "扬声器" --mic "麦克风"
+"""
+import argparse
+import asyncio
+import json
+import os
+import signal
+import sys
+
+np = None
+sc = None
+websockets = None
+
+
+def ensure_deps(need_ws=True):
+    """延迟导入：让 --help 在无依赖环境下仍可用。"""
+    global np, sc, websockets
+    missing = []
+    try:
+        import numpy as _np
+        np = _np
+    except ImportError:
+        missing.append("numpy")
+    try:
+        import soundcard as _sc
+        sc = _sc
+    except ImportError:
+        missing.append("soundcard")
+    if need_ws:
+        try:
+            import websockets as _ws
+            websockets = _ws
+        except ImportError:
+            missing.append("websockets")
+    if missing:
+        sys.exit(f"缺少依赖：{', '.join(missing)}。请运行：python -m pip install soundcard numpy websockets")
+
+
+def list_devices():
+    print("=== 播放设备（可作为环回声源）===")
+    for s in sc.all_speakers():
+        print(f"  [speaker] {s.name}")
+    print("=== 录制设备（含环回设备，id 可用于 --speaker / --mic）===")
+    for m in sc.all_microphones(include_loopback=True):
+        print(f"  [input]   {m.name}")
+
+
+def _match_device(items, name, kind_label):
+    exact = [x for x in items if x.name == name]
+    if exact:
+        return exact[0]
+    partial = [x for x in items if name.lower() in x.name.lower()]
+    if len(partial) == 1:
+        return partial[0]
+    if len(partial) > 1:
+        names = ", ".join(x.name for x in partial[:5])
+        raise RuntimeError(f"匹配到多个{kind_label}（{names}），请指定更精确名称")
+    raise RuntimeError(f"未找到{kind_label}：{name}（用 --list-devices 查看）")
+
+
+def resolve_speaker(name):
+    if name:
+        return _match_device(sc.all_speakers(), name, "播放设备")
+    try:
+        return sc.default_speaker()
+    except Exception as exc:
+        raise RuntimeError(f"获取默认播放设备失败：{exc}（用 --list-devices 查看）") from exc
+
+
+def resolve_mic(name):
+    if name:
+        return _match_device(sc.all_microphones(), name, "麦克风")
+    try:
+        return sc.default_microphone()
+    except Exception as exc:
+        raise RuntimeError(f"获取默认麦克风失败：{exc}") from exc
+
+
+def build_recorders(args):
+    """返回 [(标签, recorder 对象, 增益), ...]，调用方负责 __enter__/__exit__。"""
+    out = []
+    if args.source in ("system", "mix"):
+        spk = resolve_speaker(args.speaker)
+        loopback = sc.get_microphone(id=str(spk.name), include_loopback=True)
+        out.append(("system", loopback.recorder(
+            samplerate=args.rate, blocksize=args.frames), args.gain_system))
+    if args.source in ("mic", "mix"):
+        mic = resolve_mic(args.mic)
+        out.append(("mic", mic.recorder(
+            samplerate=args.rate, blocksize=args.frames), args.gain_mic))
+    return out
+
+
+def capture_chunk(recorders, frames):
+    """同步读一帧并混音为 int16 LE bytes。放在线程池执行，避免阻塞事件循环。"""
+    parts = []
+    for _, rec, gain in recorders:
+        data = rec.record(numframes=frames)
+        arr = np.asarray(data, dtype=np.float32)
+        mono = arr.mean(axis=1) if arr.ndim > 1 else arr
+        parts.append(mono * gain)
+    if not parts:
+        return b""
+    n = min(len(p) for p in parts)
+    parts = [p[:n] for p in parts]          # 两路设备采样长度偶有偏差，按最短对齐
+    mixed = parts[0] if len(parts) == 1 else np.sum(parts, axis=0)
+    np.clip(mixed, -1.0, 1.0, out=mixed)
+    return (mixed * 32767.0).astype("<i2").tobytes()
+
+
+def ws_is_closed(ws) -> bool:
+    """Compatible with both websockets <13 (.closed) and >=13 (.close_code / .state)."""
+    closed = getattr(ws, "closed", None)
+    if isinstance(closed, bool):
+        return closed
+    return getattr(ws, "close_code", None) is not None
+
+
+async def receiver(ws, args, done: asyncio.Event):
+    """打印服务端返回的字幕；收到 ready_to_stop 表示最终快照已送达。"""
+    shown_src: set[str] = set()
+    shown_trans: set[str] = set()
+    try:
+        async for raw in ws:
+            if done.is_set():
+                break
+            try:
+                msg = json.loads(raw)
+            except (ValueError, TypeError):
+                continue
+            kind = msg.get("type")
+            if kind == "ready_to_stop":
+                break
+            if kind == "error":
+                print(f"[错误] {msg.get('error')}", flush=True)
+                continue
+            if kind == "config":
+                continue
+            for line in msg.get("lines") or []:
+                if line.get("speaker") == -2:
+                    continue
+                text = (line.get("text") or "").strip()
+                if not text:
+                    continue
+                key = f"{line.get('start', '')}|{text}"
+                trans = (line.get("translation") or "").strip()
+                spk = line.get("speaker", "?")
+                if key not in shown_src:
+                    shown_src.add(key)
+                    if len(shown_src) > 1000:
+                        shown_src.clear()
+                        shown_trans.clear()
+                        shown_src.add(key)
+                    if trans:
+                        shown_trans.add(key)
+                        print(f"[{spk}] {text}\n      -> {trans}", flush=True)
+                    else:
+                        print(f"[{spk}] {text}\n      -> (翻译中…)", flush=True)
+                elif trans and key not in shown_trans:
+                    shown_trans.add(key)
+                    print(f"[译文] {text}\n      -> {trans}", flush=True)
+            pending = msg.get("buffer_transcription")
+            if pending and args.show_buffer:
+                print(f"  ... {pending}", flush=True)
+    except Exception as exc:
+        print(f"[接收异常] {exc}", flush=True)
+    finally:
+        done.set()
+
+
+async def run(args):
+    recorders = build_recorders(args)
+
+    entered = []
+    loop = asyncio.get_running_loop()
+    stop = asyncio.Event()
+    done = asyncio.Event()
+
+    def on_sigint():
+        stop.set()
+        print("\n[停止] 正在结束会话…", flush=True)
+
+    try:
+        loop.add_signal_handler(signal.SIGINT, on_sigint)
+    except (NotImplementedError, RuntimeError):
+        signal.signal(signal.SIGINT, lambda *_: loop.call_soon_threadsafe(on_sigint))
+
+    from urllib.parse import urlencode
+    params = {"mode": "full", "language": args.language}
+    if args.context:
+        params["context"] = args.context
+    token = getattr(args, "token", "") or os.getenv("ACCESS_TOKEN", "")
+    if token:
+        params["token"] = token
+    sep = "&" if "?" in args.url else "?"
+    uri = f"{args.url}{sep}{urlencode(params)}"
+
+    for _, rec, _ in recorders:
+        rec.__enter__()
+        entered.append(rec)
+
+    try:
+        try:
+            async with websockets.connect(uri, max_size=None, ping_interval=20) as ws:
+                print(f"[连接] {args.url}", flush=True)
+                print(f"[采集] source={args.source} rate={args.rate}Hz frames={args.frames} "
+                      f"gains=system:{args.gain_system}/mic:{args.gain_mic}", flush=True)
+                recv_task = asyncio.create_task(receiver(ws, args, done))
+
+                while not stop.is_set() and not done.is_set():
+                    try:
+                        chunk = await loop.run_in_executor(None, capture_chunk, recorders, args.frames)
+                    except Exception as exc:
+                        print(f"[采集异常] {exc}", flush=True)
+                        break
+                    if ws_is_closed(ws):
+                        break
+                    try:
+                        await ws.send(chunk)
+                    except Exception:
+                        break
+
+                # 发送空帧通知服务端会话结束，等待最终快照
+                try:
+                    if not ws_is_closed(ws):
+                        await ws.send(b"")
+                except Exception:
+                    pass
+                try:
+                    await asyncio.wait_for(recv_task, timeout=10)
+                except asyncio.TimeoutError:
+                    recv_task.cancel()
+        except OSError as exc:
+            raise RuntimeError(
+                f"无法连接字幕服务 {args.url}（请先运行 python start.py 启动服务）：{exc}"
+            ) from exc
+    finally:
+        for rec in entered:
+            try:
+                rec.__exit__(None, None, None)
+            except Exception:
+                pass
+
+
+def parse_args():
+    p = argparse.ArgumentParser(description="Hy MT3 字幕本地音频采集代理（WASAPI 环回）")
+    p.add_argument("--source", choices=["system", "mic", "mix"], default="mix",
+                   help="system=系统输出(对方声音)；mic=麦克风；mix=两者混音（默认）")
+    p.add_argument("--url", default="ws://127.0.0.1:8000/asr", help="字幕服务 WebSocket 地址")
+    p.add_argument("--token", default="", help="访问令牌（可选，也可通过 ACCESS_TOKEN 环境变量）")
+    p.add_argument("--language", default="zh", help="ASR 语言代码")
+    p.add_argument("--context", default="", help="ASR 上下文（专有名词，提升识别率）")
+    p.add_argument("--speaker", default="", help="播放设备名（--list-devices 查看）")
+    p.add_argument("--mic", default="", help="麦克风设备名（--list-devices 查看）")
+    p.add_argument("--rate", type=int, default=16000, help="采样率，须为 16000")
+    p.add_argument("--frames", type=int, default=512, help="每帧采样数，512≈32ms")
+    p.add_argument("--gain-system", type=float, default=1.0, help="系统环回增益")
+    p.add_argument("--gain-mic", type=float, default=0.7, help="麦克风增益（混音时建议 <1）")
+    p.add_argument("--show-buffer", action="store_true", help="显示不稳定 buffer 文本")
+    p.add_argument("--list-devices", action="store_true", help="列出音频设备后退出")
+    return p.parse_args()
+
+
+def platform_notice(source: str):
+    import platform
+    os_name = platform.system()
+    if os_name == "Windows" or source == "mic":
+        return
+    if os_name == "Darwin":
+        print("[平台提示] macOS 环回需 BlackHole：安装后把系统输出路由到 BlackHole，"
+              "并用 --speaker \"BlackHole 2ch\" 指定。Web 会议可改用浏览器标签页采集。", flush=True)
+    elif os_name == "Linux":
+        print("[平台提示] Linux 环回需 PulseAudio/PipeWire monitor 源："
+              "用 pactl list short sources 查名字，再用 --speaker <monitor源名> 指定。", flush=True)
+
+
+def main():
+    args = parse_args()
+    if args.list_devices:
+        ensure_deps(need_ws=False)
+        list_devices()
+        return
+    platform_notice(args.source)
+    if args.rate != 16000:
+        print("[警告] 服务端要求 16 kHz，已强制使用 16000", flush=True)
+        args.rate = 16000
+    ensure_deps(need_ws=True)
+    try:
+        asyncio.run(run(args))
+    except KeyboardInterrupt:
+        pass
+    except RuntimeError as exc:
+        sys.exit(f"[失败] {exc}")
+
+
+if __name__ == "__main__":
+    main()

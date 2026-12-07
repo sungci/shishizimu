@@ -1,0 +1,138 @@
+"""03_server.py 纯函数测试。
+
+03_server.py 顶层会 import fastapi / httpx / whisperlivekit，本机零第三方依赖，
+因此用 ast 从源码中抽取三个纯函数到隔离命名空间执行。这样测试的是真实源码，
+既不修改源文件，也不需要安装任何第三方包。
+"""
+import ast
+import logging
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from tests._bootstrap import ROOT
+
+sys.path.insert(0, str(ROOT))
+
+WANTED = ("get_terms_prompt", "build_prompt", "line_key")
+
+
+def load_pure_functions() -> dict:
+    """从 03_server.py 源码抽取纯函数并在受控命名空间中执行。"""
+    source = (ROOT / "03_server.py").read_text(encoding="utf-8")
+    tree = ast.parse(source, filename="03_server.py")
+    nodes = [node for node in tree.body
+             if isinstance(node, ast.FunctionDef) and node.name in WANTED]
+    found = {node.name for node in nodes}
+    if found != set(WANTED):
+        raise AssertionError(f"03_server.py 缺少待测试纯函数：{set(WANTED) - found}")
+    namespace = {
+        "os": os,
+        "time": time,
+        "log": logging.getLogger("test-server-logic"),
+        "TARGET_LANG_FULL": "英语",
+        "TERMS_FILE": str(ROOT / "terms.txt"),
+        "_terms_mtime": 0.0,
+        "_terms_prompt": "",
+    }
+    code = compile(ast.Module(body=nodes, type_ignores=[]), "03_server.py", "exec")
+    exec(code, namespace)  # noqa: S102 - 只执行从本地源码抽取的纯函数
+    return namespace
+
+
+PURE = load_pure_functions()
+
+
+class TestLineKey(unittest.TestCase):
+    def test_line_key_uses_start_and_text(self):
+        self.assertEqual(PURE["line_key"]({"start": 1.5, "text": "你好"}, "你好"), "1.5|你好")
+
+    def test_line_key_with_missing_start(self):
+        self.assertEqual(PURE["line_key"]({"text": "hello"}, "hello"), "|hello")
+
+    def test_line_key_distinguishes_same_text_different_start(self):
+        key_a = PURE["line_key"]({"start": 1, "text": "相同"}, "相同")
+        key_b = PURE["line_key"]({"start": 2, "text": "相同"}, "相同")
+        self.assertNotEqual(key_a, key_b)
+
+
+class TestGetTermsPrompt(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.terms = Path(self._tmp.name) / "terms.txt"
+        self._old_file = PURE["TERMS_FILE"]
+        self._old_mtime = PURE["_terms_mtime"]
+        self._old_prompt = PURE["_terms_prompt"]
+        PURE["TERMS_FILE"] = str(self.terms)
+        PURE["_terms_mtime"] = 0.0
+        PURE["_terms_prompt"] = ""
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        PURE["TERMS_FILE"] = self._old_file
+        PURE["_terms_mtime"] = self._old_mtime
+        PURE["_terms_prompt"] = self._old_prompt
+
+    def test_parses_tab_separated_pairs_and_skips_comments(self):
+        self.terms.write_text(
+            "# 这是注释\n\n法力涌动\tMana Surge\t游戏术语\n"
+            "  冷却缩减 \t Cooldown Reduction \n只有一列\n",
+            encoding="utf-8",
+        )
+        result = PURE["get_terms_prompt"]()
+        self.assertEqual(
+            result,
+            "参考下面的翻译：\n法力涌动 翻译成 Mana Surge\n"
+            "冷却缩减 翻译成 Cooldown Reduction\n")
+
+    def test_returns_empty_string_for_missing_or_empty_terms(self):
+        self.assertEqual(PURE["get_terms_prompt"](), "")
+        self.terms.write_text("# only comments\n\n", encoding="utf-8")
+        PURE["_terms_mtime"] = 0.0
+        self.assertEqual(PURE["get_terms_prompt"](), "")
+
+    def test_caches_until_mtime_changes(self):
+        self.terms.write_text("甲\tAlpha\n", encoding="utf-8")
+        first = PURE["get_terms_prompt"]()
+        self.assertIn("Alpha", first)
+
+        original_mtime = os.path.getmtime(self.terms)
+        self.terms.write_text("乙\tBeta\n", encoding="utf-8")
+        os.utime(self.terms, (original_mtime, original_mtime))
+        self.assertEqual(PURE["get_terms_prompt"](), first)
+
+        os.utime(self.terms, (original_mtime + 10, original_mtime + 10))
+        second = PURE["get_terms_prompt"]()
+        self.assertIn("Beta", second)
+        self.assertNotIn("Alpha", second)
+
+
+class TestBuildPrompt(unittest.TestCase):
+    def setUp(self):
+        self._old = PURE["get_terms_prompt"]
+        PURE["get_terms_prompt"] = lambda: "参考下面的翻译：\n法力涌动 翻译成 Mana Surge\n"
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        PURE["get_terms_prompt"] = self._old
+
+    def test_prompt_contains_terms_target_and_source(self):
+        prompt = PURE["build_prompt"]("法力涌动准备好")
+        self.assertTrue(prompt.startswith("参考下面的翻译："))
+        self.assertIn("将以下文本翻译为英语", prompt)
+        self.assertIn("不要额外解释", prompt)
+        self.assertTrue(prompt.endswith("法力涌动准备好"))
+
+    def test_prompt_without_glossary(self):
+        PURE["get_terms_prompt"] = lambda: ""
+        self.assertEqual(
+            PURE["build_prompt"]("你好"),
+            "将以下文本翻译为英语，注意只需要输出翻译后的结果，不要额外解释：\n你好")
+
+
+if __name__ == "__main__":
+    unittest.main()

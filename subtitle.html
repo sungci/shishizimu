@@ -1,0 +1,1246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>实时字幕1.0 · 双语字幕</title>
+<style>
+  :root {
+    --src-size: 13px;
+    --dst-size: 15px;
+    --bg: #0b0e14;
+    --card: #131822;
+    --card-border: #232b3a;
+    --muted: #8b95a7;
+    --accent: #3b82f6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif;
+    background: var(--bg); color: #eef2f7; height: 100vh;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  header {
+    padding: 7px 14px; border-bottom: 1px solid #1f2633;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12.5px; color: var(--muted); gap: 8px; flex-wrap: wrap;
+    background: #0e121a; z-index: 10;
+  }
+  header h1 {
+    font-size: 14px; font-weight: 600; color: #f1f5f9;
+    margin-right: auto; letter-spacing: 0.2px; white-space: nowrap;
+  }
+  .dot {
+    display:inline-block; width:8px; height:8px; border-radius:50%;
+    background:#64748b; margin-right:6px; vertical-align: middle;
+  }
+  .dot.on { background:#22c55e; box-shadow: 0 0 8px rgba(34,197,94,.6); }
+  .dot.warn { background:#eab308; }
+  .controls { display:flex; gap:6px; align-items:center; flex-wrap: wrap; }
+  label.ctl-label { font-size:11.5px; color:#94a3b8; }
+  select, input[type="text"] {
+    background:#19202d; color:#eef2f7; border:1px solid #2e384b;
+    border-radius:6px; padding:4px 8px; font-size:12px;
+  }
+  button {
+    background:#2563eb; color:#fff; border:0; border-radius:6px;
+    padding:5px 12px; font-size:12px; font-weight:500; cursor:pointer;
+    transition: background .15s ease;
+  }
+  button:hover:not(:disabled) { background:#1d4ed8; }
+  button.secondary {
+    background:#19202d; color:#cbd5e1; border:1px solid #2e384b;
+  }
+  button.secondary:hover:not(:disabled) { background:#232c3d; }
+  button.toggle-on {
+    background:#132a20; color:#86efac; border:1px solid #1e5638;
+  }
+  button:disabled { background:#334155; color:#94a3b8; cursor:not-allowed; }
+  #termsPanel, #exportPanel {
+    display:none; background:#111620; border-bottom:1px solid #1f2633;
+    padding:10px 20px; font-size:12.5px; color:#cbd5e1;
+  }
+  #termsPanel.open, #exportPanel.open { display:block; }
+  .export-grid { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .export-field { display:inline-flex; align-items:center; gap:6px; }
+  .export-dir-input { min-width:240px; width:320px; max-width:48vw; }
+  .terms-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  .terms-list { display:flex; gap:8px; flex-wrap:wrap; max-height:100px; overflow-y:auto; }
+  .term-chip {
+    display:inline-flex; align-items:center; gap:6px;
+    background:#19202d; border:1px solid #2e384b; border-radius:14px;
+    padding:3px 10px; font-size:12px;
+  }
+  .term-chip button {
+    background:transparent; color:#94a3b8; padding:0 2px; font-size:13px; line-height:1;
+  }
+  .term-chip button:hover { color:#f87171; }
+  #stageWrap { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; width:100%; }
+  #stage {
+    flex:1; padding: 8px clamp(10px, 1.4vw, 20px); overflow-y:auto;
+    overflow-anchor: auto;
+    display:flex; flex-direction:column; gap:6px;
+    width: 100%; margin: 0;
+  }
+  .seg {
+    background: rgba(19, 24, 34, 0.58);
+    border: 1px solid #1d2534;
+    border-left: 3px solid var(--accent);
+    border-radius: 6px;
+    padding: 8px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .seg.seg-spk-1 { border-left-color: #3b82f6; }
+  .seg.seg-spk-2 { border-left-color: #10b981; }
+  .seg.seg-spk-3 { border-left-color: #f59e0b; }
+  .seg.seg-spk-4 { border-left-color: #a855f7; }
+  .spk {
+    align-self: flex-start;
+    display: inline-flex; align-items: center;
+    border-radius: 4px; padding: 1px 6px; font-size: 10.5px; font-weight: 500;
+    line-height: 1.3;
+  }
+  .spk-1 { background: rgba(59,130,246,.14); color: #93c5fd; }
+  .spk-2 { background: rgba(16,185,129,.14); color: #6ee7b7; }
+  .spk-3 { background: rgba(245,158,11,.14); color: #fcd34d; }
+  .spk-4 { background: rgba(168,85,247,.14); color: #d8b4fe; }
+  .tag-pending {
+    flex-shrink: 0; font-size: 10.5px; font-weight: 500;
+    padding: 1px 5px; border-radius: 4px; user-select: none;
+    background: rgba(234,179,8,.16); color: #fde047; border: 1px solid rgba(234,179,8,.35);
+  }
+  .src {
+    font-size: var(--src-size); font-weight: 400; color: #9aa7b8; line-height: 1.48;
+    word-break: break-word;
+  }
+  .seg.same-lang .src {
+    font-size: var(--dst-size); font-weight: 400; color: #e2e8f0; line-height: 1.48;
+  }
+  .dst {
+    font-size: var(--dst-size); font-weight: 500; color: #f1f5f9;
+    line-height: 1.5; word-break: break-word; min-height: 1.5em;
+  }
+  .dst.waiting { color: #64748b; font-weight: 400; font-style: italic; font-size: calc(var(--dst-size) * 0.85); }
+  #liveBar {
+    flex-shrink: 0;
+    height: 32px;
+    padding: 0 clamp(10px, 1.4vw, 20px);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #0e131d;
+    border-top: 1px solid #1c2433;
+    overflow: hidden;
+  }
+  #liveBar.empty { opacity: 0.55; }
+  #liveBarText {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--src-size);
+    color: #94a3b8;
+    font-style: italic;
+  }
+  .session-sep {
+    text-align:center; font-size:11px; color:#64748b;
+    border-top:1px dashed #232b3a; padding-top:6px; margin-top:2px;
+  }
+  .hint {
+    font-size:12px; color:#94a3b8; background:#141a24;
+    border: 1px solid #222b3a; border-left:3px solid #3b82f6;
+    padding:7px 11px; border-radius:6px; line-height:1.5;
+  }
+  #scrollBtn {
+    display:none; position:absolute; right:22px; bottom:14px;
+    background:#2563eb; color:#fff; border-radius:18px; padding:6px 14px;
+    box-shadow:0 4px 14px rgba(0,0,0,0.45); font-size:12px;
+  }
+  #scrollBtn.show { display:block; }
+  footer {
+    padding:5px 14px; border-top:1px solid #1f2633; font-size:11px;
+    color:#64748b; display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;
+    background:#0e121a;
+  }
+  #sharePreview { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>实时字幕1.0 · 双语字幕</h1>
+  <div class="controls">
+    <label class="ctl-label" for="source">音频</label>
+    <select id="source">
+      <option value="mic">麦克风（本机发言）</option>
+      <option value="tab">浏览器标签页（网页会议）</option>
+      <option value="mix">麦克风 + 标签页（双轨）</option>
+      <option value="agent">电脑声音（会议客户端）</option>
+    </select>
+    <label class="ctl-label" for="asrLang">识别</label>
+    <select id="asrLang" title="语音识别语言">
+      <option value="auto">中英自动识别</option>
+      <option value="zh">中文为主</option>
+      <option value="en">英文为主</option>
+    </select>
+    <label class="ctl-label" for="targetLang">译为</label>
+    <select id="targetLang" title="翻译目标语言">
+      <option value="英语">译为英语</option>
+      <option value="简体中文">译为简体中文</option>
+      <option value="双语互译">中英双语互译</option>
+      <option value="不翻译">仅识别润色（不翻译）</option>
+    </select>
+    <select id="fontSize" title="字幕字号">
+      <option value="sm">紧凑字号</option>
+      <option value="md" selected>标准字号</option>
+      <option value="lg">大号投屏</option>
+    </select>
+    <button id="denoiseBtn" class="toggle-on" type="button" title="自动过滤环境杂音">智能降噪: 开</button>
+    <button id="refineBtn" class="secondary" type="button" style="display:none;" title="使用内置模型修正口语断句与同音错字">润色: 关</button>
+    <button id="scrollLockBtn" class="secondary" type="button" title="锁定当前阅读位置，不被底部新字幕上推">锁定屏幕</button>
+    <button id="termsBtn" class="secondary" type="button">专属词表</button>
+    <button id="exportBtn" class="secondary" type="button">导出记录</button>
+    <button id="clearBtn" class="secondary" type="button">清屏</button>
+    <span><span class="dot" id="dot"></span><span id="status">未连接</span></span>
+    <button id="btn" type="button">开始字幕</button>
+  </div>
+</header>
+
+<div id="termsPanel">
+  <div class="terms-row">
+    <strong>自定义词汇对照（添加后立即生效）：</strong>
+    <input id="termSrc" type="text" placeholder="原文词汇（如：法力涌动）" />
+    <input id="termDst" type="text" placeholder="指定译法（如：Mana Surge）" />
+    <button id="termAddBtn" type="button">添加词汇</button>
+    <span id="termMsg" style="color:#94a3b8;"></span>
+  </div>
+  <div class="terms-list" id="termsList"></div>
+</div>
+
+<div id="exportPanel">
+  <div class="export-grid">
+    <strong>导出会议记录：</strong>
+    <label class="export-field">格式
+      <select id="exportFormat">
+        <option value="docx">Word 文档 (.docx)</option>
+        <option value="txt">纯文本 (.txt)</option>
+        <option value="md">Markdown 文档 (.md)</option>
+      </select>
+    </label>
+    <label class="export-field">文件名
+      <input id="exportFilename" type="text" placeholder="会议记录_YYYY-MM-DD_HH时" />
+    </label>
+    <label class="export-field">保存位置
+      <input id="exportDir" class="export-dir-input" type="text" placeholder="默认目录（载入中…）" />
+    </label>
+    <button id="exportPickBtn" class="secondary" type="button">选择位置…</button>
+    <button id="exportOpenDirBtn" class="secondary" type="button">打开目录</button>
+    <button id="exportDoBtn" type="button">确认导出</button>
+    <span id="exportMsg" style="color:#94a3b8;"></span>
+  </div>
+</div>
+
+<div id="stageWrap">
+  <div id="stage">
+    <div class="hint" id="hint">
+      提示：点击右上角「开始字幕」即可实时显示双语字幕；识别与翻译全程在本机运行，隐私安全不上传。
+    </div>
+  </div>
+  <button id="scrollBtn" type="button">有新字幕 · 回到底部 ↓</button>
+</div>
+
+<div id="liveBar" class="empty">
+  <span class="tag-pending">识别中</span>
+  <span id="liveBarText">等待语音输入…</span>
+</div>
+
+<footer>
+  <span>本地离线运行 · 隐私安全</span>
+  <span id="metaInfo"></span>
+</footer>
+<video id="sharePreview" autoplay muted playsinline></video>
+
+<script>
+const stage = document.getElementById('stage');
+const btn = document.getElementById('btn');
+const dot = document.getElementById('dot');
+const statusEl = document.getElementById('status');
+const sourceSel = document.getElementById('source');
+const asrLangSel = document.getElementById('asrLang');
+const targetLangSel = document.getElementById('targetLang');
+const fontSel = document.getElementById('fontSize');
+const denoiseBtn = document.getElementById('denoiseBtn');
+const refineBtn = document.getElementById('refineBtn');
+const scrollLockBtn = document.getElementById('scrollLockBtn');
+const liveBar = document.getElementById('liveBar');
+const liveBarText = document.getElementById('liveBarText');
+const hint = document.getElementById('hint');
+const preview = document.getElementById('sharePreview');
+const scrollBtn = document.getElementById('scrollBtn');
+const clearBtn = document.getElementById('clearBtn');
+const termsBtn = document.getElementById('termsBtn');
+const termsPanel = document.getElementById('termsPanel');
+const exportBtn = document.getElementById('exportBtn');
+const exportPanel = document.getElementById('exportPanel');
+const exportFormat = document.getElementById('exportFormat');
+const exportFilename = document.getElementById('exportFilename');
+const exportDir = document.getElementById('exportDir');
+const exportPickBtn = document.getElementById('exportPickBtn');
+const exportOpenDirBtn = document.getElementById('exportOpenDirBtn');
+const exportDoBtn = document.getElementById('exportDoBtn');
+const exportMsg = document.getElementById('exportMsg');
+const termSrc = document.getElementById('termSrc');
+const termDst = document.getElementById('termDst');
+const termAddBtn = document.getElementById('termAddBtn');
+const termMsg = document.getElementById('termMsg');
+const termsList = document.getElementById('termsList');
+const metaInfo = document.getElementById('metaInfo');
+
+const pageQuery = new URLSearchParams(location.search);
+const PAGE_TOKEN = pageQuery.get('token') || '';
+
+let ws = null, watchWs = null, audioCtx = null, streams = [], sources = [], processor = null, silentGain = null;
+let sessionNodes = new Map();
+let autoScroll = true;
+let scrollLocked = false;
+let stopping = false;
+let pendingSourceSwitch = false;
+let stopTimer = null;
+let mtDegraded = false;
+let hasAnySessionContent = false;
+let denoiseEnabled = true;
+let refineAvailable = false;
+let refineEnabled = false;
+const MAX_VISIBLE_CARDS = 120;
+
+const FONT_PRESETS = {
+  sm: ['12px', '13.5px'],
+  md: ['13px', '15px'],
+  lg: ['16px', '19px'],
+};
+
+function applyFontPreset(key) {
+  const pair = FONT_PRESETS[key] || FONT_PRESETS.md;
+  document.documentElement.style.setProperty('--src-size', pair[0]);
+  document.documentElement.style.setProperty('--dst-size', pair[1]);
+}
+
+const savedFont = localStorage.getItem('subtitleFontSize') || 'md';
+if (FONT_PRESETS[savedFont]) fontSel.value = savedFont;
+applyFontPreset(fontSel.value);
+fontSel.addEventListener('change', () => {
+  localStorage.setItem('subtitleFontSize', fontSel.value);
+  applyFontPreset(fontSel.value);
+});
+
+function setStatus(text, on, warn = false) {
+  statusEl.textContent = text;
+  dot.classList.toggle('on', !!on);
+  dot.classList.toggle('warn', !!warn);
+}
+
+function setMtDegraded(flag) {
+  const next = !!flag;
+  if (mtDegraded === next) return;
+  mtDegraded = next;
+  for (const entry of sessionNodes.values()) {
+    if (!entry.hasTrans) {
+      entry.d.className = 'dst waiting';
+      entry.d.textContent = mtDegraded ? '（翻译暂不可用，仅显示原文）' : '翻译中…';
+    }
+  }
+}
+
+function tokenQuery() {
+  return PAGE_TOKEN ? `?token=${encodeURIComponent(PAGE_TOKEN)}` : '';
+}
+
+let scrollRaf = null;
+function updateScrollUi() {
+  if (scrollLockBtn) {
+    scrollLockBtn.textContent = scrollLocked ? '已锁定屏' : '锁定屏幕';
+    scrollLockBtn.className = scrollLocked ? 'toggle-on' : 'secondary';
+  }
+  const nearBottom = (stage.scrollHeight - stage.scrollTop - stage.clientHeight) < 20;
+  scrollBtn.classList.toggle('show', scrollLocked || !nearBottom);
+}
+
+function scrollToBottom(force = false) {
+  if (scrollLocked && !force) return;
+  if (!force && !autoScroll) return;
+  if (scrollRaf) return;
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = null;
+    if (force || (!scrollLocked && autoScroll)) {
+      stage.scrollTop = stage.scrollHeight;
+      updateScrollUi();
+    }
+  });
+}
+
+stage.addEventListener('scroll', () => {
+  const nearBottom = stage.scrollHeight - stage.scrollTop - stage.clientHeight < 20;
+  if (!scrollLocked) autoScroll = nearBottom;
+  updateScrollUi();
+});
+
+if (scrollLockBtn) {
+  scrollLockBtn.addEventListener('click', () => {
+    scrollLocked = !scrollLocked;
+    if (!scrollLocked) {
+      autoScroll = true;
+      scrollToBottom(true);
+    }
+    updateScrollUi();
+  });
+}
+
+scrollBtn.addEventListener('click', () => {
+  scrollLocked = false;
+  autoScroll = true;
+  scrollToBottom(true);
+  updateScrollUi();
+});
+
+function buildWsUrl(path = '/asr') {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const params = new URLSearchParams();
+  if (path === '/asr') {
+    params.set('mode', 'full');
+    params.set('language', asrLangSel.value || 'zh');
+  }
+  if (PAGE_TOKEN) params.set('token', PAGE_TOKEN);
+  const q = params.toString();
+  return `${proto}://${location.host}${path}${q ? '?' + q : ''}`;
+}
+
+function downsampleTo16k(input, inputRate) {
+  if (inputRate === 16000 || inputRate <= 0) return input;
+  const ratio = inputRate / 16000;
+  const outLen = Math.max(1, Math.floor(input.length / ratio));
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const pos = i * ratio;
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const a = input[idx] || 0;
+    const b = idx + 1 < input.length ? input[idx + 1] : a;
+    out[i] = a + (b - a) * frac;
+  }
+  return out;
+}
+
+const SENTENCE_END_RE = /[。！？.!?…]$/;
+const CJK_CHAR_RE = /[\u4e00-\u9fff]/g;
+const MAX_BLOCK_LINES = 6;
+const MAX_BLOCK_WEIGHTED = 260;
+const HARD_BLOCK_WEIGHTED = 380;
+
+function speakerSlot(spkId) {
+  const n = Math.max(1, Number(spkId) || 1);
+  return ((n - 1) % 4) + 1;
+}
+
+function speakerClass(spkId) {
+  return `spk spk-${speakerSlot(spkId)}`;
+}
+
+function weightedLen(text) {
+  const s = String(text || '');
+  const cjk = (s.match(CJK_CHAR_RE) || []).length;
+  return cjk + (s.length - cjk) * 0.5;
+}
+
+function joinParagraph(parts) {
+  let out = '';
+  for (const raw of parts) {
+    const p = String(raw || '').trim();
+    if (!p) continue;
+    if (!out) {
+      out = p;
+      continue;
+    }
+    const prevCh = out[out.length - 1];
+    const nextCh = p[0];
+    const needSpace = /^[\x21-\x7e]$/.test(prevCh) && /^[\x21-\x7e]$/.test(nextCh);
+    out += (needSpace ? ' ' : '') + p;
+  }
+  return out;
+}
+
+function groupSpeechLines(speechLines) {
+  const groups = [];
+  for (const line of speechLines) {
+    const rawSrc = (line.text || '').trim();
+    const src = (line.refined_text || rawSrc).trim();
+    if (!src) continue;
+    const spk = line.speaker ?? 1;
+    const w = weightedLen(src);
+    const cur = groups.length ? groups[groups.length - 1] : null;
+    const prevEnded = cur ? SENTENCE_END_RE.test(cur.lastSrc) : true;
+    const canAppend = cur
+      && cur.speaker === spk
+      && (cur.weightedLen + w <= HARD_BLOCK_WEIGHTED)
+      && (
+        !prevEnded
+        || (cur.lines.length < MAX_BLOCK_LINES && cur.weightedLen + w <= MAX_BLOCK_WEIGHTED)
+      );
+    if (canAppend) {
+      cur.lines.push({ ...line, _src: src });
+      cur.weightedLen += w;
+      cur.lastSrc = src;
+    } else {
+      groups.push({
+        speaker: spk,
+        lines: [{ ...line, _src: src }],
+        weightedLen: w,
+        lastSrc: src,
+      });
+    }
+  }
+  return groups;
+}
+
+function removePending() {
+  if (liveBar) liveBar.classList.add('empty');
+  if (liveBarText) liveBarText.textContent = '等待语音输入…';
+}
+
+function renderLines(lines, pendingText = '') {
+  const speechLines = [];
+  for (const line of (lines || [])) {
+    if (line.speaker === -2) continue;
+    const rawSrc = (line.text || '').trim();
+    if (!rawSrc) continue;
+    speechLines.push(line);
+  }
+  const groups = groupSpeechLines(speechLines);
+  const totalGroups = groups.length;
+  const startVisibleIdx = Math.max(0, totalGroups - MAX_VISIBLE_CARDS);
+
+  for (const [k, existing] of Array.from(sessionNodes.entries())) {
+    if (k < startVisibleIdx || k >= totalGroups) {
+      existing.card.remove();
+      sessionNodes.delete(k);
+    }
+  }
+  let pruneBanner = document.getElementById('pruneBanner');
+  if (startVisibleIdx > 0) {
+    if (!pruneBanner) {
+      pruneBanner = document.createElement('div');
+      pruneBanner.id = 'pruneBanner';
+      pruneBanner.className = 'session-sep';
+      if (hint && hint.nextSibling) stage.insertBefore(pruneBanner, hint.nextSibling);
+      else stage.prepend(pruneBanner);
+    }
+    pruneBanner.textContent = `已自动折叠前 ${startVisibleIdx} 段较早字幕以保持画面流畅（完整内容已实时存盘，点击右上角「导出记录」可导出整场）`;
+  } else if (pruneBanner) {
+    pruneBanner.remove();
+  }
+
+  for (let idx = startVisibleIdx; idx < totalGroups; idx++) {
+    const grp = groups[idx];
+    const spkId = grp.speaker;
+    const srcText = joinParagraph(grp.lines.map(l => l._src));
+    const transParts = [];
+    let allSameLang = true;
+    let hasWaiting = false;
+    for (const l of grp.lines) {
+      const tr = (l.translation || '').trim();
+      const lineSame = !!l.same_lang && !tr;
+      if (!lineSame) allSameLang = false;
+      if (tr) transParts.push(tr);
+      else if (!lineSame) hasWaiting = true;
+    }
+    const dstText = joinParagraph(transParts);
+    const isSameLang = allSameLang && !dstText;
+    const hasTrans = !!dstText;
+    const cardCls = `seg seg-spk-${speakerSlot(spkId)}${isSameLang ? ' same-lang' : ''}`;
+
+    let entry = sessionNodes.get(idx);
+    if (!entry) {
+      const card = document.createElement('div');
+      card.className = cardCls;
+
+      const spkEl = document.createElement('span');
+      spkEl.className = speakerClass(spkId);
+      spkEl.textContent = `发言人 ${spkId}`;
+
+      const s = document.createElement('div');
+      s.className = 'src';
+      s.textContent = srcText;
+
+      const d = document.createElement('div');
+      if (isSameLang) {
+        d.style.display = 'none';
+        d.className = 'dst waiting';
+        d.textContent = '';
+      } else if (hasTrans) {
+        d.className = 'dst';
+        d.textContent = dstText;
+      } else {
+        d.className = 'dst waiting';
+        d.textContent = mtDegraded ? '（翻译暂不可用，仅显示原文）' : '翻译中…';
+      }
+
+      card.append(spkEl, s, d);
+      stage.appendChild(card);
+
+      entry = { card, spkEl, s, d, speaker: spkId, hasTrans, sameLang: isSameLang };
+      sessionNodes.set(idx, entry);
+      hasAnySessionContent = true;
+    } else {
+      if (entry.card.className !== cardCls) entry.card.className = cardCls;
+      if (entry.speaker !== spkId) {
+        entry.speaker = spkId;
+        entry.spkEl.className = speakerClass(spkId);
+        entry.spkEl.textContent = `发言人 ${spkId}`;
+      }
+      if (entry.s.textContent !== srcText) entry.s.textContent = srcText;
+      entry.sameLang = isSameLang;
+      if (isSameLang) {
+        entry.d.style.display = 'none';
+        entry.d.className = 'dst waiting';
+        entry.d.textContent = '';
+        entry.hasTrans = false;
+      } else {
+        entry.d.style.display = '';
+        if (hasTrans) {
+          entry.d.className = 'dst';
+          const displayDst = hasWaiting && !mtDegraded ? `${dstText} …` : dstText;
+          if (entry.d.textContent !== displayDst) entry.d.textContent = displayDst;
+          entry.hasTrans = true;
+        } else if (!entry.hasTrans) {
+          entry.d.className = 'dst waiting';
+          entry.d.textContent = mtDegraded ? '（翻译暂不可用，仅显示原文）' : '翻译中…';
+        }
+      }
+    }
+  }
+
+  if (pendingText) {
+    const cleanDraft = String(pendingText).replace(/\s+/g, ' ').trim();
+    const shownDraft = cleanDraft.length > 140 ? `…${cleanDraft.slice(-140)}` : cleanDraft;
+    if (liveBar) liveBar.classList.remove('empty');
+    if (liveBarText && liveBarText.textContent !== shownDraft) liveBarText.textContent = shownDraft;
+  } else {
+    removePending();
+  }
+  scrollToBottom();
+}
+
+async function acquireStreams(mode) {
+  const out = [];
+  if (mode === 'mic' || mode === 'mix') {
+    let mic;
+    try {
+      mic = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: false,
+          autoGainControl: false,
+          channelCount: 1,
+          sampleRate: 16000,
+        }
+      });
+    } catch (e) {
+      mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
+    out.push(mic);
+  }
+  if (mode === 'tab' || mode === 'mix') {
+    if (!navigator.mediaDevices.getDisplayMedia) {
+      throw new Error('当前浏览器不支持标签页音频采集，请使用 Chrome / Edge');
+    }
+    const display = await navigator.mediaDevices.getDisplayMedia({
+      video: true, audio: true, preferCurrentTab: false
+    });
+    const audioTracks = display.getAudioTracks();
+    if (!audioTracks.length) {
+      display.getTracks().forEach(t => t.stop());
+      throw new Error('未捕获到音频：共享时请勾选「分享标签页音频」，并选择浏览器标签页而非整个屏幕');
+    }
+    const vTrack = display.getVideoTracks()[0];
+    if (vTrack) {
+      preview.srcObject = new MediaStream([vTrack]);
+      await preview.play().catch(() => {});
+      vTrack.addEventListener('ended', () => {
+        if (ws && ws.readyState === WebSocket.OPEN && !stopping) stop();
+      }, { once: true });
+    }
+    out.push(new MediaStream(audioTracks));
+  }
+  return out;
+}
+
+function cleanupAudioCapture() {
+  if (processor) { processor.disconnect(); processor.onaudioprocess = null; processor = null; }
+  if (silentGain) { silentGain.disconnect(); silentGain = null; }
+  for (const s of sources) { try { s.disconnect(); } catch (e) {} }
+  sources = [];
+  for (const s of streams) { s.getTracks().forEach(t => t.stop()); }
+  streams = [];
+  if (preview.srcObject) { preview.srcObject = null; }
+  if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+}
+
+function finalizeWsClose() {
+  if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }
+  stopping = false;
+  const old = ws;
+  ws = null;
+  if (old) {
+    try {
+      if (old.readyState === WebSocket.OPEN || old.readyState === WebSocket.CONNECTING) {
+        old.close();
+      }
+    } catch (e) {}
+  }
+  btn.textContent = '开始字幕';
+  btn.disabled = false;
+  if (pendingSourceSwitch) {
+    pendingSourceSwitch = false;
+    start();
+  }
+}
+
+function stopWatch() {
+  if (watchWs) {
+    try { watchWs.close(); } catch (e) {}
+    watchWs = null;
+  }
+}
+
+function startWatch() {
+  stopWatch();
+  if (hasAnySessionContent) {
+    const sep = document.createElement('div');
+    sep.className = 'session-sep';
+    sep.textContent = `会议声音接收 · ${new Date().toLocaleTimeString()}`;
+    stage.appendChild(sep);
+  }
+  sessionNodes = new Map();
+  setStatus('正在连接桌面收音…', false);
+  watchWs = new WebSocket(buildWsUrl('/watch'));
+  watchWs.onopen = () => {
+    setStatus('正在接收会议声音', true);
+    btn.textContent = '停止字幕';
+    btn.disabled = false;
+  };
+  watchWs.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if ('mt_degraded' in msg) setMtDegraded(msg.mt_degraded);
+    if (msg.type === 'config' || msg.type === 'ready_to_stop') return;
+    renderLines(msg.lines || [], msg.buffer_transcription || '');
+  };
+  watchWs.onclose = () => {
+    watchWs = null;
+    if (sourceSel.value === 'agent') {
+      btn.textContent = '开始字幕';
+      btn.disabled = false;
+      setStatus('已断开', false);
+    }
+  };
+}
+
+async function start() {
+  btn.disabled = true;
+  stopping = false;
+  const mode = sourceSel.value;
+  if (mode === 'agent') {
+    hint.textContent = '正在接收电脑播放声音与麦克风音频；若暂未看到字幕，请确认会议或播放器正在发声。';
+    startWatch();
+    return;
+  }
+  stopWatch();
+  setStatus('连接中…', false);
+  try {
+    streams = await acquireStreams(mode);
+    if (hasAnySessionContent) {
+      const sep = document.createElement('div');
+      sep.className = 'session-sep';
+      sep.textContent = `新会话 · ${new Date().toLocaleTimeString()}`;
+      stage.appendChild(sep);
+    }
+    sessionNodes = new Map();
+
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+    processor = audioCtx.createScriptProcessor(4096, 1, 1);
+    silentGain = audioCtx.createGain();
+    silentGain.gain.value = 0;
+
+    // 浏览器侧前置高通滤波 (85Hz) + 柔和动态压缩，削减风噪/电流低频并稳定音量
+    let inputTail = processor;
+    if (denoiseEnabled && audioCtx.createBiquadFilter) {
+      const hp = audioCtx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 85;
+      hp.Q.value = 0.707;
+      const comp = audioCtx.createDynamicsCompressor();
+      comp.threshold.value = -24;
+      comp.knee.value = 18;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.005;
+      comp.release.value = 0.15;
+      hp.connect(comp);
+      comp.connect(processor);
+      inputTail = hp;
+    }
+
+    processor.connect(silentGain);
+    silentGain.connect(audioCtx.destination);
+    for (const s of streams) {
+      const src = audioCtx.createMediaStreamSource(s);
+      src.connect(inputTail);
+      sources.push(src);
+    }
+
+    const sock = new WebSocket(buildWsUrl('/asr'));
+    ws = sock;
+    sock.binaryType = 'arraybuffer';
+    sock.onopen = () => {
+      if (ws !== sock) return;
+      setStatus('采集中', true);
+      processor.onaudioprocess = (e) => {
+        if (ws !== sock || sock.readyState !== WebSocket.OPEN || stopping) return;
+        const raw = e.inputBuffer.getChannelData(0);
+        const f = audioCtx && audioCtx.sampleRate !== 16000
+          ? downsampleTo16k(raw, audioCtx.sampleRate)
+          : raw;
+        const pcm = new Int16Array(f.length);
+        for (let i = 0; i < f.length; i++) {
+          const v = Math.max(-1, Math.min(1, f[i]));
+          pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+        }
+        sock.send(pcm.buffer);
+      };
+      btn.textContent = '停止字幕';
+      btn.disabled = false;
+    };
+    sock.onmessage = (ev) => {
+      if (ws !== sock) return;
+      const msg = JSON.parse(ev.data);
+      if ('mt_degraded' in msg) setMtDegraded(msg.mt_degraded);
+      if (msg.type === 'config') return;
+      if (msg.type === 'ready_to_stop') {
+        removePending();
+        finalizeWsClose();
+        if (!pendingSourceSwitch) setStatus('已停止', false);
+        return;
+      }
+      if (msg.type === 'error') {
+        setStatus('错误: ' + msg.error, false, true);
+        return;
+      }
+      renderLines(msg.lines || [], msg.buffer_transcription || '');
+    };
+    sock.onclose = (ev) => {
+      if (ws !== sock) return;
+      cleanupAudioCapture();
+      const wasStopping = stopping;
+      if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }
+      stopping = false;
+      ws = null;
+      btn.textContent = '开始字幕';
+      btn.disabled = false;
+      if (pendingSourceSwitch) {
+        pendingSourceSwitch = false;
+        start();
+        return;
+      }
+      if (ev.code === 4401) setStatus('访问校验失效，请从桌面端重新打开窗口', false, true);
+      else if (ev.code === 4403) setStatus('页面访问受限，请从桌面端打开', false, true);
+      else if (ev.code === 1013) setStatus('同时打开的字幕窗口过多，请关闭多余窗口', false, true);
+      else setStatus(wasStopping ? '已停止' : '已断开', false);
+    };
+  } catch (e) {
+    setStatus('失败: ' + e.message, false, true);
+    hint.textContent = '采集失败：' + e.message;
+    stop(false);
+  }
+}
+
+function stop(closeWs = true) {
+  cleanupAudioCapture();
+  if (closeWs && ws && ws.readyState === WebSocket.OPEN) {
+    stopping = true;
+    btn.textContent = '收尾中…';
+    btn.disabled = true;
+    setStatus('正在完成末句翻译…', true);
+    try { ws.send(new Uint8Array(0)); } catch (e) {}
+    stopTimer = setTimeout(() => {
+      finalizeWsClose();
+      setStatus('已停止', false);
+    }, 3000);
+    return;
+  }
+  finalizeWsClose();
+}
+
+btn.addEventListener('click', () => {
+  pendingSourceSwitch = false;
+  if (watchWs) {
+    stopWatch();
+    btn.textContent = '开始字幕';
+    setStatus('已断开', false);
+    return;
+  }
+  if (ws && ws.readyState === WebSocket.OPEN && !stopping) stop();
+  else if (!stopping) start();
+});
+
+clearBtn.addEventListener('click', () => {
+  sessionNodes.clear();
+  hasAnySessionContent = false;
+  removePending();
+  for (const el of Array.from(stage.querySelectorAll('.seg, .session-sep'))) {
+    el.remove();
+  }
+  fetch('/journal/clear' + tokenQuery(), { method: 'POST' }).catch(() => {});
+});
+
+async function pushConfig(patch) {
+  try {
+    const r = await fetch('/config' + tokenQuery(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (r.ok) pollHealth();
+  } catch (e) {}
+}
+
+asrLangSel.addEventListener('change', () => {
+  const patch = { asr_lang: asrLangSel.value };
+  if (asrLangSel.value === 'en' && targetLangSel.value === '英语') {
+    targetLangSel.value = '简体中文';
+    patch.target_lang = '简体中文';
+  } else if (asrLangSel.value === 'auto' && targetLangSel.value === '英语') {
+    targetLangSel.value = '双语互译';
+    patch.target_lang = '双语互译';
+  }
+  pushConfig(patch);
+});
+
+targetLangSel.addEventListener('change', () => {
+  pushConfig({ target_lang: targetLangSel.value });
+});
+
+denoiseBtn.addEventListener('click', () => {
+  denoiseEnabled = !denoiseEnabled;
+  denoiseBtn.textContent = denoiseEnabled ? '智能降噪: 开' : '智能降噪: 关';
+  denoiseBtn.className = denoiseEnabled ? 'toggle-on' : 'secondary';
+  pushConfig({ denoise: denoiseEnabled, agc: denoiseEnabled });
+});
+
+refineBtn.addEventListener('click', () => {
+  if (!refineAvailable) return;
+  refineEnabled = !refineEnabled;
+  refineBtn.textContent = refineEnabled ? '润色: 开' : '润色: 关';
+  refineBtn.className = refineEnabled ? 'toggle-on' : 'secondary';
+  pushConfig({ asr_refine: refineEnabled });
+});
+
+sourceSel.addEventListener('change', () => {
+  const tips = {
+    mic: '当前收音：麦克风（适合面对面交流或本机发言）。',
+    tab: '当前收音：网页会议标签页（点击右上角「开始字幕」后，在弹窗中选择标签页并勾选「分享标签页音频」）。',
+    mix: '当前收音：麦克风 + 网页标签页（建议佩戴耳机避免回声）。',
+    agent: '当前收音：电脑会议声音（已连接桌面端音频捕获，点击「开始字幕」即可实时显示）。'
+  };
+  hint.textContent = tips[sourceSel.value] || '';
+  if (watchWs) {
+    stopWatch();
+    start();
+  } else if (ws && ws.readyState === WebSocket.OPEN && !stopping) {
+    pendingSourceSwitch = true;
+    stop(true);
+  } else if (ws && ws.readyState === WebSocket.OPEN && stopping) {
+    pendingSourceSwitch = true;
+  }
+});
+
+async function refreshTerms() {
+  try {
+    const r = await fetch('/terms');
+    if (!r.ok) return;
+    const data = await r.json();
+    termsList.textContent = '';
+    for (const item of (data.entries || [])) {
+      const chip = document.createElement('span');
+      chip.className = 'term-chip';
+      const label = document.createElement('span');
+      label.textContent = `${item.src} → ${item.dst}`;
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.title = '删除术语';
+      del.textContent = '×';
+      del.addEventListener('click', async () => {
+        const res = await fetch('/terms' + tokenQuery(), {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ src: item.src }),
+        });
+        if (res.ok) refreshTerms();
+        else termMsg.textContent = '删除失败，请从桌面端重新打开窗口后重试';
+      });
+      chip.append(label, del);
+      termsList.appendChild(chip);
+    }
+  } catch (e) {}
+}
+
+termsBtn.addEventListener('click', () => {
+  exportPanel.classList.remove('open');
+  const open = termsPanel.classList.toggle('open');
+  if (open) refreshTerms();
+});
+
+let exportFilenameDirty = false;
+function formatDefaultFilename() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `会议记录_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}时`;
+}
+
+try {
+  const savedFmt = localStorage.getItem('shishizimu_export_fmt');
+  if (savedFmt && ['docx', 'txt', 'md'].includes(savedFmt)) exportFormat.value = savedFmt;
+  const savedDir = localStorage.getItem('shishizimu_export_dir');
+  if (savedDir) exportDir.value = savedDir;
+} catch (e) {}
+
+exportFormat.addEventListener('change', () => {
+  try { localStorage.setItem('shishizimu_export_fmt', exportFormat.value); } catch (e) {}
+});
+exportDir.addEventListener('change', () => {
+  try { localStorage.setItem('shishizimu_export_dir', exportDir.value.trim()); } catch (e) {}
+});
+exportFilename.addEventListener('input', () => {
+  exportFilenameDirty = exportFilename.value.trim().length > 0;
+});
+
+async function refreshExportDefaults() {
+  if (!exportFilenameDirty || !exportFilename.value.trim()) {
+    exportFilename.value = formatDefaultFilename();
+  }
+  try {
+    const r = await fetch('/export/defaults');
+    if (!r.ok) return;
+    const d = await r.json();
+    if (!exportDir.value.trim() && d.directory) exportDir.value = d.directory;
+    if ((!exportFilenameDirty || !exportFilename.value.trim()) && d.filename) {
+      exportFilename.value = d.filename;
+    }
+  } catch (e) {}
+}
+
+function collectExportRecords() {
+  const items = [];
+  for (const el of stage.querySelectorAll('.seg')) {
+    if (el.id === 'pending' || el.classList.contains('pending-card')) continue;
+    const spkEl = el.querySelector('.spk');
+    const timeEl = el.querySelector('.time-range');
+    const srcEl = el.querySelector('.src');
+    const dstEl = el.querySelector('.dst');
+    const src = srcEl ? srcEl.textContent.trim() : '';
+    const dst = (dstEl && !dstEl.classList.contains('waiting')) ? dstEl.textContent.trim() : '';
+    if (!src && !dst) continue;
+    items.push({
+      speaker: spkEl ? spkEl.textContent.trim() : '',
+      time: timeEl ? timeEl.textContent.trim() : '',
+      src,
+      dst,
+    });
+  }
+  return items;
+}
+
+exportBtn.addEventListener('click', () => {
+  termsPanel.classList.remove('open');
+  const open = exportPanel.classList.toggle('open');
+  if (open) {
+    exportMsg.textContent = '';
+    refreshExportDefaults();
+  }
+});
+
+exportPickBtn.addEventListener('click', async () => {
+  exportPickBtn.disabled = true;
+  exportMsg.style.color = '#94a3b8';
+  exportMsg.textContent = '正在打开目录选择窗口…';
+  try {
+    const r = await fetch('/export/pick-dir' + tokenQuery(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ directory: exportDir.value.trim() || null }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok && data.directory) {
+      exportDir.value = data.directory;
+      try { localStorage.setItem('shishizimu_export_dir', data.directory); } catch (e) {}
+      exportMsg.textContent = `已选择目录：${data.directory}`;
+    } else if (r.ok && data.cancelled) {
+      exportMsg.textContent = '已取消选择目录';
+    } else {
+      exportMsg.style.color = '#f87171';
+      exportMsg.textContent = data.detail || data.error || '无法打开目录选择器';
+    }
+  } catch (e) {
+    exportMsg.style.color = '#f87171';
+    exportMsg.textContent = '网络错误';
+  } finally {
+    exportPickBtn.disabled = false;
+  }
+});
+
+exportOpenDirBtn.addEventListener('click', async () => {
+  exportOpenDirBtn.disabled = true;
+  try {
+    const r = await fetch('/export/open-dir' + tokenQuery(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ directory: exportDir.value.trim() || null }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok) {
+      if (!exportDir.value.trim() && data.directory) exportDir.value = data.directory;
+      exportMsg.style.color = '#94a3b8';
+      exportMsg.textContent = `已打开目录：${data.directory}`;
+    } else {
+      exportMsg.style.color = '#f87171';
+      exportMsg.textContent = data.detail || data.error || '无法打开目录';
+    }
+  } catch (e) {
+    exportMsg.style.color = '#f87171';
+    exportMsg.textContent = '网络错误';
+  } finally {
+    exportOpenDirBtn.disabled = false;
+  }
+});
+
+exportDoBtn.addEventListener('click', async () => {
+  const records = collectExportRecords();
+  exportDoBtn.disabled = true;
+  exportMsg.style.color = '#94a3b8';
+  exportMsg.textContent = '正在整合整场会议记录并导出…';
+  try {
+    const r = await fetch('/export' + tokenQuery(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        format: exportFormat.value,
+        directory: exportDir.value.trim() || null,
+        filename: exportFilename.value.trim() || null,
+        records,
+        use_journal: true,
+      }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok && data.ok) {
+      if (data.directory) {
+        exportDir.value = data.directory;
+        try { localStorage.setItem('shishizimu_export_dir', data.directory); } catch (e) {}
+      }
+      const totalCnt = data.count ?? records.length;
+      exportMsg.style.color = '#86efac';
+      exportMsg.textContent = `已保存（共 ${totalCnt} 条）：${data.path}`;
+    } else {
+      exportMsg.style.color = '#f87171';
+      exportMsg.textContent = data.detail || data.error || '导出失败';
+    }
+  } catch (e) {
+    exportMsg.style.color = '#f87171';
+    exportMsg.textContent = '网络错误';
+  } finally {
+    exportDoBtn.disabled = false;
+  }
+});
+
+termAddBtn.addEventListener('click', async () => {
+  const src = termSrc.value.trim();
+  const dst = termDst.value.trim();
+  if (!src || !dst) {
+    termMsg.textContent = '请输入原文词汇与指定译法';
+    return;
+  }
+  termAddBtn.disabled = true;
+  try {
+    const r = await fetch('/terms' + tokenQuery(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ src, dst }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok) {
+      termSrc.value = '';
+      termDst.value = '';
+      termMsg.textContent = `已添加「${src} → ${dst}」，立即生效`;
+      refreshTerms();
+    } else {
+      termMsg.textContent = data.error || '添加失败';
+    }
+  } catch (e) {
+    termMsg.textContent = '网络错误';
+  } finally {
+    termAddBtn.disabled = false;
+  }
+});
+
+async function pollHealth() {
+  try {
+    const r = await fetch('/health');
+    if (!r.ok) return;
+    const h = await r.json();
+    setMtDegraded(h.mt_degraded);
+    if (h.asr_lang && ['auto', 'zh', 'en'].includes(h.asr_lang)) {
+      asrLangSel.value = h.asr_lang;
+    }
+    if (h.target && ['英语', '简体中文', '双语互译', '不翻译'].includes(h.target)) {
+      targetLangSel.value = h.target;
+    }
+    if (typeof h.denoise === 'boolean') {
+      denoiseEnabled = h.denoise;
+      denoiseBtn.textContent = denoiseEnabled ? '智能降噪: 开' : '智能降噪: 关';
+      denoiseBtn.className = denoiseEnabled ? 'toggle-on' : 'secondary';
+    }
+    if (typeof h.refine_available === 'boolean') {
+      refineAvailable = h.refine_available;
+      refineBtn.style.display = refineAvailable ? '' : 'none';
+    }
+    if (typeof h.asr_refine === 'boolean') {
+      refineEnabled = h.asr_refine;
+      refineBtn.textContent = refineEnabled ? '润色: 开' : '润色: 关';
+      refineBtn.className = refineEnabled ? 'toggle-on' : 'secondary';
+    }
+    const langLabels = { auto: '中英自动识别', zh: '中文为主', en: '英文为主' };
+    const refTag = refineAvailable ? (refineEnabled ? ' · 内置润色:开' : ' · 内置润色:关') : '';
+    metaInfo.textContent = `当前模式：${langLabels[h.asr_lang] || '中英自动'} → ${h.target || '双语互译'}${refTag}`;
+  } catch (e) {}
+}
+
+(function applyLaunchQuery() {
+  try {
+    const params = new URLSearchParams(location.search);
+    const src = params.get('source');
+    if (src && ['mic', 'tab', 'mix', 'agent'].includes(src)) {
+      sourceSel.value = src;
+      sourceSel.dispatchEvent(new Event('change'));
+    }
+    pollHealth().finally(() => {
+      if (params.get('autostart') === '1' && ['agent', 'mic'].includes(sourceSel.value)) {
+        if (!btn.disabled && btn.textContent === '开始字幕') {
+          btn.click();
+        }
+      }
+    });
+  } catch (e) {
+    pollHealth();
+  }
+})();
+setInterval(pollHealth, 10000);
+</script>
+</body>
+</html>

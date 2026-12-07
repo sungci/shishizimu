@@ -1,0 +1,34 @@
+# Python / Caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Virtual environments & local binaries/models
+.venv/
+venv/
+runtime/
+bin/
+models/
+exports/
+live_journal.jsonl
+.running_pids.json
+
+# Environment secrets & local overrides
+.env
+.env.local
+
+# Build & release outputs (release binaries are attached to GitHub Releases)
+build/
+dist/
+
+# IDE / Agent scratch files
+.vscode/
+.idea/
+.workbuddy/
+*.log
+*.tmp
+*.part
+*.part.json
+*.bak
