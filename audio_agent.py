@@ -65,7 +65,8 @@ def list_devices():
         print(f"  [speaker] {s.name}")
     print("=== 录制设备（含环回设备，id 可用于 --speaker / --mic）===")
     for m in sc.all_microphones(include_loopback=True):
-        print(f"  [input]   {m.name}")
+        kind = "loopback" if getattr(m, "isloopback", False) else "mic"
+        print(f"  [{kind:<8}] {m.name}")
 
 
 def _match_device(items, name, kind_label):
@@ -99,16 +100,49 @@ def resolve_mic(name):
         raise RuntimeError(f"获取默认麦克风失败：{exc}") from exc
 
 
+def resolve_loopback(spk):
+    """按设备 ID 与 isloopback=True 解析播放设备对应的 WASAPI 环回输入。
+
+    不能仅传 spk.name 给 sc.get_microphone：蓝牙耳机/USB 耳麦的麦克风与扬声器常同名，
+    soundcard 按名称映射时会覆盖为物理麦克风（isloopback=False），导致完全收不到系统播放声。
+    """
+    spk_id = getattr(spk, "id", None)
+    if hasattr(sc, "all_microphones"):
+        try:
+            mics = list(sc.all_microphones(include_loopback=True))
+        except Exception:
+            mics = []
+        if spk_id:
+            by_id = [m for m in mics if getattr(m, "id", None) == spk_id]
+            if by_id:
+                lb = [m for m in by_id if getattr(m, "isloopback", False)]
+                return lb[0] if lb else by_id[0]
+        by_name_lb = [
+            m for m in mics
+            if getattr(m, "isloopback", False) and getattr(m, "name", None) == spk.name
+        ]
+        if by_name_lb:
+            return by_name_lb[0]
+    target = str(spk_id) if spk_id else str(spk.name)
+    return sc.get_microphone(id=target, include_loopback=True)
+
+
 def build_recorders(args):
     """返回 [(标签, recorder 对象, 增益), ...]，调用方负责 __enter__/__exit__。"""
     out = []
     if args.source in ("system", "mix"):
         spk = resolve_speaker(args.speaker)
-        loopback = sc.get_microphone(id=str(spk.name), include_loopback=True)
+        loopback = resolve_loopback(spk)
+        print(
+            f"[设备] 系统环回={getattr(loopback, 'name', spk.name)} "
+            f"(isloopback={getattr(loopback, 'isloopback', '?')})",
+            flush=True,
+        )
         out.append(("system", loopback.recorder(
             samplerate=args.rate, blocksize=args.frames), args.gain_system))
     if args.source in ("mic", "mix"):
         mic = resolve_mic(args.mic)
+        print(f"[设备] 麦克风={mic.name}", flush=True)
         out.append(("mic", mic.recorder(
             samplerate=args.rate, blocksize=args.frames), args.gain_mic))
     return out

@@ -63,6 +63,42 @@ class TestAudioAgent(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 audio_agent.resolve_speaker("Nonexistent")
 
+    def test_resolve_loopback_prefers_speaker_id_and_loopback_flag_over_same_name_mic(self):
+        # 蓝牙耳机（如 OpenFit 2+）的扬声器环回与免提麦克风往往同名，必须选中 isloopback=True 端点
+        lb_dev = SimpleNamespace(
+            id="{0.0.0.00000000}.{loopback}",
+            name="耳机 (OpenFit 2+ by Shokz)",
+            isloopback=True,
+        )
+        hf_mic = SimpleNamespace(
+            id="{0.0.1.00000000}.{handsfree}",
+            name="耳机 (OpenFit 2+ by Shokz)",
+            isloopback=False,
+        )
+        spk = SimpleNamespace(
+            id="{0.0.0.00000000}.{loopback}",
+            name="耳机 (OpenFit 2+ by Shokz)",
+        )
+        fake_sc = SimpleNamespace(
+            all_microphones=lambda include_loopback=False: [lb_dev, hf_mic] if include_loopback else [hf_mic],
+            get_microphone=mock.Mock(side_effect=AssertionError("should match via all_microphones id/isloopback")),
+        )
+        with mock.patch.object(audio_agent, "sc", fake_sc):
+            chosen = audio_agent.resolve_loopback(spk)
+        self.assertIs(chosen, lb_dev)
+        self.assertTrue(chosen.isloopback)
+
+    def test_resolve_loopback_matches_isloopback_by_name_when_speaker_id_missing(self):
+        hf_mic = SimpleNamespace(id="mic-1", name="USB Headset", isloopback=False)
+        lb_dev = SimpleNamespace(id="lb-1", name="USB Headset", isloopback=True)
+        spk = SimpleNamespace(name="USB Headset")
+        fake_sc = SimpleNamespace(
+            all_microphones=lambda include_loopback=False: [hf_mic, lb_dev] if include_loopback else [hf_mic],
+        )
+        with mock.patch.object(audio_agent, "sc", fake_sc):
+            chosen = audio_agent.resolve_loopback(spk)
+        self.assertIs(chosen, lb_dev)
+
     def test_receiver_prints_delayed_translation_when_backfilled(self):
         frames = [
             json.dumps({"type": "config"}),
