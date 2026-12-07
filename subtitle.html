@@ -303,6 +303,7 @@ const PAGE_TOKEN = pageQuery.get('token') || '';
 
 let ws = null, watchWs = null, audioCtx = null, streams = [], sources = [], processor = null, silentGain = null;
 let sessionNodes = new Map();
+let journalRevision = null;
 let autoScroll = true;
 let scrollLocked = false;
 let stopping = false;
@@ -508,6 +509,21 @@ function removePending() {
   if (liveBarText) liveBarText.textContent = '等待语音输入…';
 }
 
+function clearRenderedSubtitles() {
+  sessionNodes.clear();
+  hasAnySessionContent = false;
+  removePending();
+  for (const el of stage.querySelectorAll('.seg, .session-sep')) el.remove();
+}
+
+function applyJournalRevision(revision, clearOnFirst = false) {
+  if (!Number.isInteger(revision)) return true;
+  if (journalRevision !== null && revision < journalRevision) return false;
+  if (journalRevision === null ? clearOnFirst : revision > journalRevision) clearRenderedSubtitles();
+  journalRevision = revision;
+  return true;
+}
+
 function renderLines(lines, pendingText = '') {
   const speechLines = [];
   for (const line of (lines || [])) {
@@ -651,26 +667,29 @@ async function acquireStreams(mode) {
     out.push(mic);
   }
   if (mode === 'tab' || mode === 'mix') {
-    if (!navigator.mediaDevices.getDisplayMedia) {
-      throw new Error('当前浏览器不支持标签页音频采集，请使用 Chrome / Edge');
+    try {
+      if (!navigator.mediaDevices.getDisplayMedia) {
+        throw new Error('当前浏览器不支持标签页音频采集，请使用 Chrome / Edge');
+      }
+      const display = await navigator.mediaDevices.getDisplayMedia({
+        video: true, audio: true, preferCurrentTab: false
+      });
+      out.push(display);
+      if (!display.getAudioTracks().length) {
+        throw new Error('未捕获到音频：共享时请勾选「分享标签页音频」，并选择浏览器标签页而非整个屏幕');
+      }
+      const vTrack = display.getVideoTracks()[0];
+      if (vTrack) {
+        preview.srcObject = new MediaStream([vTrack]);
+        await preview.play().catch(() => {});
+        vTrack.addEventListener('ended', () => {
+          if (ws && ws.readyState === WebSocket.OPEN && !stopping) stop();
+        }, { once: true });
+      }
+    } catch (error) {
+      for (const stream of out) stream.getTracks().forEach(track => track.stop());
+      throw error;
     }
-    const display = await navigator.mediaDevices.getDisplayMedia({
-      video: true, audio: true, preferCurrentTab: false
-    });
-    const audioTracks = display.getAudioTracks();
-    if (!audioTracks.length) {
-      display.getTracks().forEach(t => t.stop());
-      throw new Error('未捕获到音频：共享时请勾选「分享标签页音频」，并选择浏览器标签页而非整个屏幕');
-    }
-    const vTrack = display.getVideoTracks()[0];
-    if (vTrack) {
-      preview.srcObject = new MediaStream([vTrack]);
-      await preview.play().catch(() => {});
-      vTrack.addEventListener('ended', () => {
-        if (ws && ws.readyState === WebSocket.OPEN && !stopping) stop();
-      }, { once: true });
-    }
-    out.push(new MediaStream(audioTracks));
   }
   return out;
 }
@@ -722,6 +741,7 @@ function startWatch() {
     stage.appendChild(sep);
   }
   sessionNodes = new Map();
+  journalRevision = null;
   setStatus('正在连接桌面收音…', false);
   watchWs = new WebSocket(buildWsUrl('/watch'));
   watchWs.onopen = () => {
@@ -731,6 +751,7 @@ function startWatch() {
   };
   watchWs.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
+    if (!applyJournalRevision(msg.journal_revision)) return;
     if ('mt_degraded' in msg) setMtDegraded(msg.mt_degraded);
     if (msg.type === 'config' || msg.type === 'ready_to_stop') return;
     renderLines(msg.lines || [], msg.buffer_transcription || '');
@@ -765,6 +786,7 @@ async function start() {
       stage.appendChild(sep);
     }
     sessionNodes = new Map();
+    journalRevision = null;
 
     audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
     processor = audioCtx.createScriptProcessor(4096, 1, 1);
@@ -822,6 +844,7 @@ async function start() {
     sock.onmessage = (ev) => {
       if (ws !== sock) return;
       const msg = JSON.parse(ev.data);
+      if (!applyJournalRevision(msg.journal_revision)) return;
       if ('mt_degraded' in msg) setMtDegraded(msg.mt_degraded);
       if (msg.type === 'config') return;
       if (msg.type === 'ready_to_stop') {
@@ -891,14 +914,18 @@ btn.addEventListener('click', () => {
   else if (!stopping) start();
 });
 
-clearBtn.addEventListener('click', () => {
-  sessionNodes.clear();
-  hasAnySessionContent = false;
-  removePending();
-  for (const el of Array.from(stage.querySelectorAll('.seg, .session-sep'))) {
-    el.remove();
+clearBtn.addEventListener('click', async () => {
+  clearBtn.disabled = true;
+  try {
+    const response = await fetch('/journal/clear' + tokenQuery(), { method: 'POST' });
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw new Error(result.error || '请求未完成');
+    applyJournalRevision(result.journal_revision, true);
+  } catch (error) {
+    setStatus('清屏失败，' + error.message, false, true);
+  } finally {
+    clearBtn.disabled = false;
   }
-  fetch('/journal/clear' + tokenQuery(), { method: 'POST' }).catch(() => {});
 });
 
 async function pushConfig(patch) {
@@ -1037,27 +1064,6 @@ async function refreshExportDefaults() {
   } catch (e) {}
 }
 
-function collectExportRecords() {
-  const items = [];
-  for (const el of stage.querySelectorAll('.seg')) {
-    if (el.id === 'pending' || el.classList.contains('pending-card')) continue;
-    const spkEl = el.querySelector('.spk');
-    const timeEl = el.querySelector('.time-range');
-    const srcEl = el.querySelector('.src');
-    const dstEl = el.querySelector('.dst');
-    const src = srcEl ? srcEl.textContent.trim() : '';
-    const dst = (dstEl && !dstEl.classList.contains('waiting')) ? dstEl.textContent.trim() : '';
-    if (!src && !dst) continue;
-    items.push({
-      speaker: spkEl ? spkEl.textContent.trim() : '',
-      time: timeEl ? timeEl.textContent.trim() : '',
-      src,
-      dst,
-    });
-  }
-  return items;
-}
-
 exportBtn.addEventListener('click', () => {
   termsPanel.classList.remove('open');
   const open = exportPanel.classList.toggle('open');
@@ -1122,7 +1128,6 @@ exportOpenDirBtn.addEventListener('click', async () => {
 });
 
 exportDoBtn.addEventListener('click', async () => {
-  const records = collectExportRecords();
   exportDoBtn.disabled = true;
   exportMsg.style.color = '#94a3b8';
   exportMsg.textContent = '正在整合整场会议记录并导出…';
@@ -1134,7 +1139,7 @@ exportDoBtn.addEventListener('click', async () => {
         format: exportFormat.value,
         directory: exportDir.value.trim() || null,
         filename: exportFilename.value.trim() || null,
-        records,
+        records: [],
         use_journal: true,
       }),
     });

@@ -1304,7 +1304,7 @@ class DesktopApp:
             return
         env = self._service_env()
         ws_url = f"ws://127.0.0.1:{self._sub_port}/asr?mode=full"
-        cmd = [py_exe, "-u", str(self.install_dir / "audio_agent.py"), "--server", ws_url]
+        cmd = [py_exe, "-u", str(self.install_dir / "audio_agent.py"), "--url", ws_url]
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if is_windows() else 0
         self._agent_proc = subprocess.Popen(
             cmd,

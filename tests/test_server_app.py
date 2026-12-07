@@ -118,7 +118,7 @@ class TestServerApp(unittest.TestCase):
         self.addCleanup(p_engine.stop)
         self.addCleanup(p_proc.stop)
         self.addCleanup(p_httpx.stop)
-        return self.TestClient(srv.app), mock_client
+        return self.TestClient(srv.app, base_url="http://localhost:8000"), mock_client
 
     def test_health_metrics_and_subtitle(self):
         client, _ = self._make_client()
@@ -136,6 +136,70 @@ class TestServerApp(unittest.TestCase):
             sub = client.get("/subtitle")
             self.assertEqual(sub.status_code, 200)
             self.assertIn("实时字幕1.0", sub.text)
+
+    def test_local_subtitle_page_establishes_write_session(self):
+        client, _ = self._make_client()
+        with client:
+            self.assertEqual(client.post("/config", json={}).status_code, 401)
+            page = client.get("/subtitle")
+            cookie = page.headers.get("set-cookie", "").lower()
+            self.assertIn("httponly", cookie)
+            self.assertIn("samesite=strict", cookie)
+            response = client.post(
+                "/config",
+                headers={"Origin": "http://localhost:8000", "Sec-Fetch-Site": "same-origin"},
+                json={"denoise": False},
+            )
+            self.assertEqual(response.status_code, 200)
+
+    def test_clear_during_capture_only_journals_subsequent_lines(self):
+        import asyncio
+
+        old = {"speaker": 1, "start": "0:00:01", "end": "0:00:02", "text": "First item."}
+        new = {"speaker": 1, "start": "0:00:03", "end": "0:00:04", "text": "Second item."}
+
+        class Capture(_FakeAudioProcessor):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.frames = asyncio.Queue()
+                self.lines = []
+
+            async def process_audio(self, data):
+                if data:
+                    self.lines.append((old, new)[len(self.lines)])
+                    await self.frames.put(_FakeResponse({"lines": [dict(line) for line in self.lines]}))
+                else:
+                    await self.frames.put(None)
+
+            async def create_tasks(self):
+                async def frames():
+                    while (frame := await self.frames.get()) is not None:
+                        yield frame
+                return frames()
+
+        client, _ = self._make_client()
+        with mock.patch.object(self.srv, "AudioProcessor", Capture), client:
+            client.get("/subtitle")
+            with client.websocket_connect("/asr") as ws:
+                self.assertEqual(ws.receive_json()["type"], "config")
+                ws.send_bytes(b"\x00\x00")
+                self.assertEqual(ws.receive_json()["lines"][0]["text"], old["text"])
+                self.assertEqual(client.post("/journal/clear").status_code, 200)
+                ws.send_bytes(b"\x00\x00")
+                ws.send_bytes(b"")
+                while (frame := ws.receive_json()).get("type") != "ready_to_stop":
+                    if any(line.get("text") == new["text"] for line in frame.get("lines", [])):
+                        self.assertEqual([line["text"] for line in frame["lines"]], [new["text"]])
+            self.assertEqual([row["src"] for row in self.srv.journal.all_records()], [new["text"]])
+
+    def test_export_does_not_append_subtitle_display_groups(self):
+        journal = self.srv.journal
+        journal.upsert_payload_lines(journal.next_session_epoch(), [
+            {"speaker": 1, "start": 1, "end": 2, "text": "First item."},
+            {"speaker": 1, "start": 3, "end": 4, "text": "Second item."},
+        ])
+        rows = journal.resolve_export_records([{"src": "First item. Second item.", "time": ""}])
+        self.assertEqual([row["src"] for row in rows], ["First item.", "Second item."])
 
     def test_terms_get_post_delete_and_auth(self):
         self.srv.ACCESS_TOKEN = "secret123"
@@ -391,6 +455,7 @@ class TestServerApp(unittest.TestCase):
             }
         ]
         with client:
+            client.get("/subtitle")
             d_resp = client.get("/export/defaults")
             self.assertEqual(d_resp.status_code, 200)
             d_json = d_resp.json()
@@ -774,6 +839,7 @@ class TestServerApp(unittest.TestCase):
         self.srv.journal = j
         client, _ = self._make_client()
         with client:
+            client.get("/subtitle")
             resp = client.post(
                 "/export",
                 json={
@@ -836,7 +902,8 @@ class TestServerApp(unittest.TestCase):
         with mock.patch.object(self.srv, "REFINE_URL", "http://127.0.0.1:8081/v1/chat/completions"), \
              mock.patch.object(self.srv, "ASR_REFINE", True), \
              mock.patch.object(self.srv, "ACCESS_TOKEN", ""):
-            with self.TestClient(self.srv.app) as client:
+            with self.TestClient(self.srv.app, base_url="http://localhost:8000") as client:
+                client.get("/subtitle")
                 h1 = client.get("/health").json()
                 self.assertTrue(h1["refine_available"])
                 self.assertTrue(h1["asr_refine"])

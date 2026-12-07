@@ -11,6 +11,7 @@ Usage:
 import argparse
 import io
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -135,6 +136,19 @@ def _load_part_state(state_file: Path, total: int, chunk_size: int) -> set[int] 
     return None
 
 
+class _RangeMismatch(Exception):
+    """The download source did not return the requested byte range."""
+
+
+def _content_range(header: str) -> tuple[int, int, int] | None:
+    match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", header.strip(), re.IGNORECASE)
+    if match:
+        start, end, total = map(int, match.groups())
+        if 0 <= start <= end < total:
+            return start, end, total
+    return None
+
+
 def _run_range_workers(
     *,
     label: str,
@@ -194,8 +208,9 @@ def _run_range_workers(
                         },
                     )
                     with urllib.request.urlopen(req, timeout=timeout) as resp:
-                        if getattr(resp, "status", 200) not in (200, 206):
-                            raise OSError(f"HTTP {getattr(resp, 'status', 0)}")
+                        interval = _content_range(resp.headers.get("Content-Range", ""))
+                        if getattr(resp, "status", 0) != 206 or interval != (start, end, total):
+                            raise _RangeMismatch(f"unexpected response for bytes {start}-{end}/{total}")
                         while len(buf) < expected:
                             piece = resp.read(min(256 * 1024, expected - len(buf)))
                             if not piece:
@@ -210,6 +225,7 @@ def _run_range_workers(
                         if idx >= 0:
                             done_indices.add(idx)
                             if len(done_indices) % 4 == 0:
+                                fh.flush()
                                 _save_part_state(state_file, total, chunk_size, done_indices)
                     return
                 except (urllib.error.URLError, OSError, TimeoutError, ValueError):
@@ -244,6 +260,8 @@ def _run_range_workers(
                 _save_part_state(state_file, total, chunk_size, done_indices)
             _emit_progress(filename, total, total, time.monotonic() - t0)
             return True
+        except _RangeMismatch:
+            raise
         except Exception as exc:
             fh.flush()
             with file_lock:
@@ -263,61 +281,71 @@ def download_from_url(
     workers: int = _DEFAULT_WORKERS,
 ) -> Path | None:
     """直链断点续传下载 GGUF 模型（大文件且支持 Range 时自动开启多线程并发）并按行输出进度。"""
+    try:
+        return _download_from_url(label, url, out_dir, filename, timeout, interval_sec, workers)
+    except _RangeMismatch:
+        print(f"[提示] {label}未返回请求的分片，改用完整下载...", flush=True)
+        try:
+            return _download_from_url(label, url, out_dir, filename, timeout, interval_sec, 1, restart=True)
+        except _RangeMismatch:
+            return None
+
+
+def _download_from_url(
+    label: str, url: str, out_dir: Path, filename: str,
+    timeout: int, interval_sec: float, workers: int, *, restart: bool = False,
+) -> Path | None:
     dest = out_dir / filename
     part = out_dir / f"{filename}.part"
     state_file = out_dir / f"{filename}.part.json"
     print(f"[*] 尝试{label}直链下载：{url}", flush=True)
 
     # 若存在上次多线程断点元数据，直接并发补全剩余分片
-    if part.is_file() and state_file.is_file():
+    if not restart and part.is_file() and state_file.is_file():
         try:
             probe_req = urllib.request.Request(
                 url,
                 headers={"User-Agent": "RealtimeSubtitle-Downloader/1.0", "Range": "bytes=0-0"},
             )
             with urllib.request.urlopen(probe_req, timeout=timeout) as pr:
-                cr = str(pr.headers.get("Content-Range", ""))
+                interval = _content_range(pr.headers.get("Content-Range", ""))
+                if getattr(pr, "status", 0) != 206 or not interval or interval[:2] != (0, 0):
+                    raise _RangeMismatch("unexpected response for range probe")
                 cdn_url = getattr(pr, "geturl", lambda: url)()
-                if getattr(pr, "status", 0) == 206 and "/" in cr:
-                    total_str = cr.rsplit("/", 1)[-1].strip()
-                    if total_str.isdigit():
-                        total = int(total_str)
-                        done_set = _load_part_state(state_file, total, _CHUNK_SIZE)
-                        if done_set is not None and part.stat().st_size == total:
-                            ranges = []
-                            idx = 0
-                            for start in range(0, total, _CHUNK_SIZE):
-                                end = min(total - 1, start + _CHUNK_SIZE - 1)
-                                if idx not in done_set:
-                                    ranges.append((idx, start, end))
-                                idx += 1
-                            completed_bytes = total - sum((e - s + 1) for _, s, e in ranges)
-                            t0 = time.monotonic()
-                            if _run_range_workers(
-                                label=label,
-                                origin_url=url,
-                                cdn_url=cdn_url,
-                                part=part,
-                                state_file=state_file,
-                                filename=filename,
-                                total=total,
-                                chunk_size=_CHUNK_SIZE,
-                                ranges=ranges,
-                                done_indices=done_set,
-                                initial_bytes=completed_bytes,
-                                workers=workers,
-                                timeout=timeout,
-                                interval_sec=interval_sec,
-                                t0=t0,
-                            ):
-                                if part.stat().st_size >= total:
-                                    part.replace(dest)
-                                    state_file.unlink(missing_ok=True)
-                                    return dest
+            total = interval[2]
+            done_set = _load_part_state(state_file, total, _CHUNK_SIZE)
+            if done_set is not None and part.stat().st_size == total:
+                ranges = [
+                    (idx, start, min(total - 1, start + _CHUNK_SIZE - 1))
+                    for idx, start in enumerate(range(0, total, _CHUNK_SIZE))
+                    if idx not in done_set
+                ]
+                completed_bytes = total - sum(end - start + 1 for _, start, end in ranges)
+                if _run_range_workers(
+                    label=label,
+                    origin_url=url,
+                    cdn_url=cdn_url,
+                    part=part,
+                    state_file=state_file,
+                    filename=filename,
+                    total=total,
+                    chunk_size=_CHUNK_SIZE,
+                    ranges=ranges,
+                    done_indices=done_set,
+                    initial_bytes=completed_bytes,
+                    workers=workers,
+                    timeout=timeout,
+                    interval_sec=interval_sec,
+                    t0=time.monotonic(),
+                ) and part.stat().st_size == total:
+                    part.replace(dest)
+                    state_file.unlink(missing_ok=True)
+                    return dest
+                return None
         except (urllib.error.URLError, OSError, TimeoutError, ValueError):
             pass
 
-    existing = part.stat().st_size if part.is_file() else 0
+    existing = part.stat().st_size if not restart and part.is_file() and not state_file.is_file() else 0
     headers = {"User-Agent": "RealtimeSubtitle-Downloader/1.0"}
     if existing > 0:
         headers["Range"] = f"bytes={existing}-"
@@ -326,18 +354,20 @@ def download_from_url(
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             status = getattr(resp, "status", 200)
-            if existing > 0 and status == 200:
+            if status == 200:
                 existing = 0
                 mode = "wb"
-            elif existing > 0 and status == 206:
+                content_len = resp.headers.get("Content-Length")
+                total = int(content_len) if content_len and content_len.isdigit() else None
+            elif status == 206:
+                interval = _content_range(resp.headers.get("Content-Range", ""))
+                if not existing or not interval or interval[0] != existing or interval[1] != interval[2] - 1:
+                    raise _RangeMismatch("unexpected response for resumed download")
                 mode = "ab"
-            elif status in (200, 206):
-                mode = "wb"
+                total = interval[2]
             else:
                 return None
 
-            content_len = resp.headers.get("Content-Length")
-            total = (int(content_len) + existing) if (content_len and str(content_len).isdigit()) else None
             accept_ranges = str(resp.headers.get("Accept-Ranges", "")).strip().lower()
             cdn_url = getattr(resp, "geturl", lambda: url)()
             t0 = time.monotonic()
@@ -392,7 +422,7 @@ def download_from_url(
                         interval_sec=interval_sec,
                         t0=t0,
                     ):
-                        if part.stat().st_size >= total:
+                        if part.stat().st_size == total:
                             part.replace(dest)
                             state_file.unlink(missing_ok=True)
                             return dest
@@ -400,6 +430,8 @@ def download_from_url(
 
             done = existing
             last_emit = 0.0
+            if mode == "wb":
+                state_file.unlink(missing_ok=True)
             with open(part, mode) as fh:
                 while True:
                     chunk = resp.read(256 * 1024)
@@ -412,7 +444,7 @@ def download_from_url(
                         last_emit = now
                         _emit_progress(filename, done, total, now - t0)
             _emit_progress(filename, done, total, time.monotonic() - t0)
-        if part.is_file() and part.stat().st_size > 0 and (total is None or part.stat().st_size >= total):
+        if part.is_file() and part.stat().st_size > 0 and (total is None or part.stat().st_size == total):
             part.replace(dest)
             state_file.unlink(missing_ok=True)
             return dest

@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from tests._bootstrap import ROOT
@@ -169,6 +170,23 @@ class TestDesktopAppHelpers(unittest.TestCase):
         self.assertEqual(desktop_app.subtitle_page_url(8000, "agent_mix"), "http://localhost:8000/subtitle?source=agent&autostart=1")
         self.assertEqual(desktop_app.subtitle_page_url(8000, "mic"), "http://localhost:8000/subtitle?source=mic&autostart=1")
         self.assertEqual(desktop_app.subtitle_page_url(8000, "tab"), "http://localhost:8000/subtitle?source=tab&autostart=0")
+
+    def test_desktop_agent_command_is_accepted_by_audio_agent(self):
+        from audio_agent import parse_args
+
+        app = SimpleNamespace(
+            _audio_source="agent_mix", _agent_proc=None, _sub_port=18000,
+            install_dir=ROOT, _resolve_target_python=lambda: sys.executable,
+            _service_env=lambda: {},
+        )
+        with mock.patch.object(desktop_app.subprocess, "Popen") as launch, \
+             mock.patch.object(desktop_app.threading, "Thread"):
+            desktop_app.DesktopApp._start_agent_if_needed(app)
+        command = launch.call_args.args[0]
+        with mock.patch.object(sys, "argv", command[2:]):
+            args = parse_args()
+        self.assertEqual(args.url.split("?")[0], "ws://127.0.0.1:18000/asr")
+        self.assertEqual(args.source, "mix")
 
     def test_resolve_quality_preset_and_save_preferences(self):
         from core.hardware import Hardware
@@ -551,7 +569,8 @@ class TestBundledBinPortableMode(unittest.TestCase):
         from core.hardware import Hardware
 
         hw = Hardware(ram_gb=32.0, gpu_name="RTX 4060", vram_gb=8.0, cpu_cores=16, platform="win32")
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(desktop_app.DesktopApp, "_trigger_setup_probe"):
             app = desktop_app.DesktopApp(force_setup=True)
             try:
                 app.existing_cfg = {
