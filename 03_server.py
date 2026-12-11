@@ -939,7 +939,7 @@ class SessionState:
     debounce_task: asyncio.Task | None = None
     debounce_key: str = ""
     debounce_src: str = ""
-    debounce_start: str = ""
+    debounce_line: tuple[int, dict] | None = None
     diarizer: Any = None
 
 
@@ -1181,7 +1181,7 @@ def _cancel_debounce(state: SessionState) -> None:
     state.debounce_task = None
     state.debounce_key = ""
     state.debounce_src = ""
-    state.debounce_start = ""
+    state.debounce_line = None
 
 
 async def _debounced_translate(
@@ -1196,7 +1196,7 @@ async def _debounced_translate(
         state.debounce_task = None
         state.debounce_key = ""
         state.debounce_src = ""
-        state.debounce_start = ""
+        state.debounce_line = None
         _launch_translation(src, state, ctx=ctx)
     except asyncio.CancelledError:
         return
@@ -1204,18 +1204,12 @@ async def _debounced_translate(
 
 def flush_pending_debounce(state: SessionState) -> None:
     """Immediately promote any pending debounced active line to inflight translation."""
-    key, src, start_key = state.debounce_key, state.debounce_src, state.debounce_start
+    pending_line, src = state.debounce_line, state.debounce_src
     _cancel_debounce(state)
-    if key and src:
-        snap = _get_glossary_snapshot()
-        tgt = TARGET_LANG_FULL
-        ctx = TranslationTaskContext(
-            snapshot=snap,
-            target_lang=tgt,
-            key=key,
-            text_key=_text_cache_key(src, target_lang=tgt, version=snap.cache_version),
-            start_key=start_key,
-            stable_key=(tgt, f"debounce:{start_key}"),
+    if pending_line is not None and src:
+        speech_idx, line = pending_line
+        ctx = _build_task_context(
+            line, speech_idx, src, _get_glossary_snapshot(), TARGET_LANG_FULL,
             is_committed=False,
         )
         _launch_translation(src, state, ctx=ctx)
@@ -1308,7 +1302,7 @@ def schedule_translations(payload: dict, state: SessionState) -> None:
         _cancel_debounce(state)
         state.debounce_key = tail_ctx.key
         state.debounce_src = tail_src
-        state.debounce_start = tail_ctx.start_key
+        state.debounce_line = (last_idx, tail_line)
         # 未落句的长快语音适当拉长防抖，避免半句话高频重复送翻抢占算力；落句标点仍 0 延迟触发
         debounce_sec = max(MT_DEBOUNCE, 0.85)
         state.debounce_task = asyncio.create_task(

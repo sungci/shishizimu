@@ -353,6 +353,36 @@ class TestServerApp(unittest.TestCase):
                 __import__("time").sleep(0.05)
             self.assertEqual(len(self.srv._get_glossary_snapshot().entries), 2)
 
+    def test_stop_flush_uses_active_glossary_after_switch(self):
+        import asyncio
+
+        async def scenario():
+            srv = self.srv
+            srv._reload_glossary_if_needed(force=True)
+            state = srv.SessionState()
+            src = "还在讲话"
+            line = {"speaker": 1, "start": "0:00:00", "text": src}
+            old_key = srv._cache_key(line, src)
+            response = mock.Mock()
+            response.json.return_value = {"choices": [{"message": {"content": "Still speaking"}}]}
+
+            with mock.patch.object(srv, "MT_DEBOUNCE", 1.0), \
+                 mock.patch.object(srv, "ASR_REFINE", False), \
+                 mock.patch.object(srv, "_mt_client", mock.AsyncMock()) as client:
+                client.post.return_value = response
+                srv.schedule_translations({"lines": [line]}, state)
+                self.assertIsNotNone(state.debounce_task)
+
+                switched, _ = srv._apply_glossary_switch_sync("none")
+                self.assertTrue(switched)
+                srv.flush_pending_debounce(state)
+                await asyncio.gather(*state.inflight)
+
+                self.assertEqual(state.translations.get(srv._cache_key(line, src)), "Still speaking")
+                self.assertNotIn(old_key, state.translations)
+
+        asyncio.run(scenario())
+
     def test_preserves_finalized_translations_past_cache_max_and_freezes_task_context(self):
         import asyncio
 
