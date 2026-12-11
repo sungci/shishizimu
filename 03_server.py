@@ -53,12 +53,15 @@ from core.glossary import (
     DEFAULT_GLOSSARY_ID,
     NONE_GLOSSARY_ID,
     NONE_GLOSSARY_LABEL,
+    GlossarySnapshot,
+    append_glossary_entry,
     format_refine_glossary_hint,
     format_terms_prompt,
     list_glossaries,
     load_glossary_file,
     match_terms_for_text,
     normalize_glossary_id,
+    remove_glossary_entry,
     resolve_glossary_path,
 )
 from core.paths import (
@@ -120,6 +123,8 @@ ACTIVE_GLOSSARY = normalize_glossary_id(
     fallback=DEFAULT_GLOSSARY_ID,
 )
 CACHE_MAX = int(os.getenv("CACHE_MAX", "300"))
+FINALIZED_CACHE_MAX = int(os.getenv("FINALIZED_CACHE_MAX", "20000"))
+GLOSSARY_WATCH_INTERVAL = float(os.getenv("GLOSSARY_WATCH_INTERVAL", "2.0"))
 MAX_SESSIONS = int(os.getenv("MAX_SESSIONS", "2"))
 FRAME_THRESHOLD = int(os.getenv("FRAME_THRESHOLD", "18"))
 PAUSE_SEG = float(os.getenv("PAUSE_SEGMENTATION_SECONDS", "1.2"))
@@ -216,7 +221,7 @@ wlk_config = build_wlk_config(WhisperLiveKitConfig, WLK_DESIRED_CONFIG, warn=log
 
 
 # ---------------------------------------------------------------------------
-# Glossary (hot reloadable & selectable folder)
+# Glossary (immutable memory snapshot + background/write-triggered reload)
 # ---------------------------------------------------------------------------
 _terms_mtime = 0.0
 _terms_prompt = ""
@@ -225,7 +230,39 @@ _terms_asr_hints: list[str] = []
 _terms_name = DEFAULT_GLOSSARY_ID
 _terms_source_key: tuple[str, bool, str, str] | None = None
 _glossary_override = False
+_glossary_rev_seq = 0
 _terms_lock = threading.Lock()
+
+
+def _make_empty_snapshot(
+    glossary_id: str,
+    name: str,
+    *,
+    path: str = "",
+    revision: int = 0,
+    cache_version: str | None = None,
+) -> GlossarySnapshot:
+    ver = cache_version or (NONE_GLOSSARY_ID if glossary_id == NONE_GLOSSARY_ID else f"{glossary_id}:empty")
+    return GlossarySnapshot(
+        glossary_id=glossary_id,
+        name=name,
+        path=path,
+        mtime=0.0,
+        revision=revision,
+        cache_version=ver,
+        entries=(),
+        asr_hints=(),
+        full_prompt="",
+    )
+
+
+_glossary_snapshot: GlossarySnapshot = _make_empty_snapshot(DEFAULT_GLOSSARY_ID, DEFAULT_GLOSSARY_ID)
+_cached_glossaries_list: list[dict[str, Any]] = []
+
+
+def _get_glossary_snapshot() -> GlossarySnapshot:
+    """字幕回填与调度路径专用的纯内存只读快照入口（零文件/元数据查询）。"""
+    return _glossary_snapshot
 
 
 def _current_glossary_path() -> Path | None:
@@ -241,76 +278,219 @@ def _available_glossaries() -> list[dict[str, Any]]:
     return list_glossaries(GLOSSARIES_DIR, include_none=True, extra_file=extra)
 
 
-def _glossary_stamp() -> str:
-    if ACTIVE_GLOSSARY == NONE_GLOSSARY_ID:
-        return NONE_GLOSSARY_ID
-    _reload_glossary_if_needed()
-    if not _glossary_override and TERMS_FILE != _DEFAULT_TERMS_FILE:
-        return f"custom:{Path(TERMS_FILE).name}:{_terms_mtime}"
-    return f"{ACTIVE_GLOSSARY}:{_terms_mtime}"
+def _refresh_glossaries_cache_unlocked() -> list[dict[str, Any]]:
+    global _cached_glossaries_list
+    _cached_glossaries_list = _available_glossaries()
+    return list(_cached_glossaries_list)
 
 
-def _reload_glossary_if_needed() -> None:
-    """Re-read active glossary when selection or file mtime changes."""
-    global _terms_mtime, _terms_prompt, _terms_entries, _terms_asr_hints, _terms_name, _terms_source_key
-    src_key = (ACTIVE_GLOSSARY, _glossary_override, TERMS_FILE, GLOSSARIES_DIR)
-    if ACTIVE_GLOSSARY == NONE_GLOSSARY_ID:
-        if _terms_source_key != src_key:
-            _terms_mtime = 0.0
-            _terms_prompt = ""
-            _terms_entries = []
-            _terms_asr_hints = []
-            _terms_name = NONE_GLOSSARY_LABEL
-            _terms_source_key = src_key
-        return
-
-    path = _current_glossary_path()
-    if path is None or not path.is_file():
-        if _terms_source_key != src_key or _terms_entries:
-            _terms_mtime = 0.0
-            _terms_prompt = ""
-            _terms_entries = []
-            _terms_asr_hints = []
-            _terms_name = ACTIVE_GLOSSARY
-            _terms_source_key = src_key
-        return
-
+def _compute_file_cache_version(gid: str, path: Path, mtime: float) -> str:
     try:
-        mtime = os.path.getmtime(path)
+        digest = hashlib.sha1(path.read_bytes()).hexdigest()[:12]
     except OSError:
-        return
-    if _terms_source_key == src_key and mtime == _terms_mtime and _terms_mtime != 0.0:
-        return
+        digest = f"{mtime:.6f}"
+    prefix = f"custom:{path.name}" if (not _glossary_override and TERMS_FILE != _DEFAULT_TERMS_FILE) else gid
+    return f"{prefix}:{digest}"
 
-    info = load_glossary_file(path)
-    _terms_entries = list(info["entries"])
-    _terms_asr_hints = list(info["asr_hints"])
-    _terms_name = str(info["name"])
-    _terms_prompt = format_terms_prompt(_terms_entries, "英语")
-    _terms_mtime = mtime
-    _terms_source_key = src_key
-    log.info("Glossary reloaded (%s): %d entries", _terms_name, len(_terms_entries))
+
+def _reload_glossary_if_needed(*, force: bool = False) -> GlossarySnapshot:
+    """检测激活词表选择或磁盘文件变更并原子替换不可变内存快照。"""
+    global _terms_mtime, _terms_prompt, _terms_entries, _terms_asr_hints, _terms_name
+    global _terms_source_key, _glossary_snapshot, _glossary_rev_seq
+
+    with _terms_lock:
+        src_key = (ACTIVE_GLOSSARY, _glossary_override, TERMS_FILE, GLOSSARIES_DIR)
+        if ACTIVE_GLOSSARY == NONE_GLOSSARY_ID:
+            if force or _terms_source_key != src_key or _glossary_snapshot.glossary_id != NONE_GLOSSARY_ID:
+                _glossary_rev_seq += 1
+                _terms_mtime = 0.0
+                _terms_prompt = ""
+                _terms_entries = []
+                _terms_asr_hints = []
+                _terms_name = NONE_GLOSSARY_LABEL
+                _terms_source_key = src_key
+                _glossary_snapshot = _make_empty_snapshot(
+                    NONE_GLOSSARY_ID,
+                    NONE_GLOSSARY_LABEL,
+                    revision=_glossary_rev_seq,
+                    cache_version=NONE_GLOSSARY_ID,
+                )
+                _refresh_glossaries_cache_unlocked()
+            return _glossary_snapshot
+
+        path = _current_glossary_path()
+        if path is None or not path.is_file():
+            if force or _terms_source_key != src_key or _terms_entries or _glossary_snapshot.path:
+                _glossary_rev_seq += 1
+                _terms_mtime = 0.0
+                _terms_prompt = ""
+                _terms_entries = []
+                _terms_asr_hints = []
+                _terms_name = ACTIVE_GLOSSARY
+                _terms_source_key = src_key
+                _glossary_snapshot = _make_empty_snapshot(
+                    ACTIVE_GLOSSARY,
+                    ACTIVE_GLOSSARY,
+                    path=str(path or ""),
+                    revision=_glossary_rev_seq,
+                )
+                _refresh_glossaries_cache_unlocked()
+            return _glossary_snapshot
+
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            return _glossary_snapshot
+
+        same_file = (_glossary_snapshot.path == str(path))
+        if (
+            not force
+            and _terms_source_key == src_key
+            and same_file
+            and mtime == _terms_mtime
+            and _terms_mtime != 0.0
+        ):
+            return _glossary_snapshot
+
+        info = load_glossary_file(path)
+        entries = tuple(dict(e) for e in info["entries"])
+        asr_hints = tuple(str(h) for h in info["asr_hints"])
+        name = str(info["name"])
+        full_prompt = format_terms_prompt(entries, "英语")
+        cache_ver = _compute_file_cache_version(ACTIVE_GLOSSARY, path, mtime)
+
+        _glossary_rev_seq += 1
+        _terms_entries = [dict(e) for e in entries]
+        _terms_asr_hints = list(asr_hints)
+        _terms_name = name
+        _terms_prompt = full_prompt
+        _terms_mtime = mtime
+        _terms_source_key = src_key
+        _glossary_snapshot = GlossarySnapshot(
+            glossary_id=ACTIVE_GLOSSARY,
+            name=name,
+            path=str(path),
+            mtime=mtime,
+            revision=_glossary_rev_seq,
+            cache_version=cache_ver,
+            entries=entries,
+            asr_hints=asr_hints,
+            full_prompt=full_prompt,
+        )
+        _refresh_glossaries_cache_unlocked()
+        log.info("Glossary reloaded (%s): %d entries", name, len(entries))
+        return _glossary_snapshot
+
+
+def _apply_glossary_switch_sync(req_glossary: str) -> tuple[bool, GlossarySnapshot]:
+    global ACTIVE_GLOSSARY, _glossary_override, _terms_source_key, _terms_mtime
+    prev_ver = _get_glossary_snapshot().cache_version
+    with _terms_lock:
+        if req_glossary == NONE_GLOSSARY_ID:
+            ACTIVE_GLOSSARY = NONE_GLOSSARY_ID
+            _glossary_override = True
+            _terms_source_key = None
+            _terms_mtime = 0.0
+        else:
+            extra = TERMS_FILE if TERMS_FILE != _DEFAULT_TERMS_FILE else None
+            resolved = resolve_glossary_path(req_glossary, GLOSSARIES_DIR, legacy_file=extra)
+            if resolved is None:
+                return False, _glossary_snapshot
+            ACTIVE_GLOSSARY = resolved.stem
+            _glossary_override = True
+            _terms_source_key = None
+            _terms_mtime = 0.0
+    snap = _reload_glossary_if_needed(force=True)
+    return snap.cache_version != prev_ver, snap
+
+
+def _append_term_and_reload_sync(src: str, dst: str, note: str) -> tuple[str, GlossarySnapshot]:
+    with _terms_lock:
+        target_path = str(_current_glossary_path() or TERMS_FILE)
+        append_glossary_entry(target_path, src, dst, note)
+        global _terms_mtime, _terms_source_key
+        _terms_mtime = 0.0
+        _terms_source_key = None
+    snap = _reload_glossary_if_needed(force=True)
+    return target_path, snap
+
+
+def _remove_term_and_reload_sync(src: str) -> tuple[int, GlossarySnapshot]:
+    with _terms_lock:
+        target_path = str(_current_glossary_path() or TERMS_FILE)
+        removed = remove_glossary_entry(target_path, src)
+        if removed:
+            global _terms_mtime, _terms_source_key
+            _terms_mtime = 0.0
+            _terms_source_key = None
+    snap = _reload_glossary_if_needed(force=bool(removed))
+    return removed, snap
+
+
+def _get_terms_snapshot_payload() -> dict[str, Any]:
+    snap = _reload_glossary_if_needed()
+    target_path = snap.path or str(_current_glossary_path() or TERMS_FILE)
+    return {
+        "file": target_path,
+        "glossary": snap.glossary_id,
+        "prompt_prefix": snap.full_prompt,
+        "entries": [dict(e) for e in snap.entries],
+    }
+
+
+def _notify_active_sessions() -> None:
+    for st in list(_active_sessions.values()):
+        st.dirty.set()
+
+
+async def _glossary_watch_loop(stop_event: asyncio.Event) -> None:
+    """后台低频检查外部术语表文件修改，在工作线程解析后原子更新内存快照。"""
+    interval = max(0.05, float(GLOSSARY_WATCH_INTERVAL))
+    while not stop_event.is_set():
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=interval)
+            return
+        except asyncio.TimeoutError:
+            pass
+        prev_ver = _get_glossary_snapshot().cache_version
+        try:
+            snap = await asyncio.to_thread(_reload_glossary_if_needed)
+        except Exception as exc:
+            log.debug("Background glossary check skipped: %s", exc)
+            continue
+        if snap.cache_version != prev_ver:
+            _notify_active_sessions()
 
 
 def parse_terms_entries() -> list[dict[str, str]]:
     """Return structured glossary entries from active glossary."""
-    _reload_glossary_if_needed()
-    return list(_terms_entries)
+    snap = _reload_glossary_if_needed()
+    return [dict(e) for e in snap.entries]
 
 
-def get_terms_prompt(source_text: str | None = None, target_lang: str | None = None) -> str:
+def get_terms_prompt(
+    source_text: str | None = None,
+    target_lang: str | None = None,
+    *,
+    snapshot: GlossarySnapshot | None = None,
+) -> str:
     """Return full glossary prompt or dynamic per-sentence matched terms prompt."""
-    _reload_glossary_if_needed()
-    if not _terms_entries:
+    if snapshot is not None:
+        snap = snapshot
+    elif source_text is None:
+        snap = _reload_glossary_if_needed()
+    else:
+        snap = _get_glossary_snapshot()
+    if not snap.entries:
         return ""
     if source_text is None:
-        return _terms_prompt
+        return snap.full_prompt
     tgt = target_lang or TARGET_LANG_FULL
-    matched = match_terms_for_text(source_text, _terms_entries, tgt, max_terms=12)
+    matched = match_terms_for_text(source_text, snap.entries, tgt, max_terms=12)
     return format_terms_prompt(matched, tgt)
 
 
-_reload_glossary_if_needed()
+_reload_glossary_if_needed(force=True)
 
 
 # ---------------------------------------------------------------------------
@@ -392,16 +572,24 @@ def _already_in_target_language(source_text: str, target_lang: str) -> bool:
     return False
 
 
-def build_prompt(source_text: str, target_lang: str | None = None) -> str:
+def build_prompt(
+    source_text: str,
+    target_lang: str | None = None,
+    *,
+    snapshot: GlossarySnapshot | None = None,
+) -> str:
     tgt = target_lang or TARGET_LANG_FULL
     if tgt in ("简体中文", "中文"):
         tgt_desc = "简体中文"
     else:
         tgt_desc = tgt
     try:
-        prefix = get_terms_prompt(source_text, tgt)
+        prefix = get_terms_prompt(source_text, tgt, snapshot=snapshot)
     except TypeError:
-        prefix = get_terms_prompt()
+        try:
+            prefix = get_terms_prompt(source_text, tgt)
+        except TypeError:
+            prefix = get_terms_prompt()
     return (f"{prefix}"
             f"将以下文本翻译为{tgt_desc}，注意只需要输出翻译后的结果，不要额外解释：\n"
             f"{source_text}")
@@ -435,23 +623,23 @@ def should_skip_llm_refine(
     return False
 
 
-async def refine_asr_text(text: str) -> str:
+async def refine_asr_text(text: str, *, snapshot: GlossarySnapshot | None = None) -> str:
     """Optional built-in LLM sentence refinement before MT when ASR_REFINE=1 and REFINE_URL is set."""
     if not (ASR_REFINE and REFINE_URL and _mt_client is not None):
         return text
     raw = text.strip()
     if should_skip_llm_refine(raw):
         return text
-    stamp = _glossary_stamp()
-    cache_key = f"{stamp}|{raw}"
+    snap = snapshot or _get_glossary_snapshot()
+    cache_key = f"{snap.cache_version}|{raw}"
     cached = _refine_cache.get(cache_key)
     if cached is not None:
         _refine_cache.move_to_end(cache_key)
         return cached
     glossary_hint = ""
-    if ACTIVE_GLOSSARY != NONE_GLOSSARY_ID and _terms_entries:
+    if snap.glossary_id != NONE_GLOSSARY_ID and snap.entries:
         glossary_hint = format_refine_glossary_hint(
-            raw, _terms_entries, _terms_asr_hints, _terms_name, max_terms=24
+            raw, snap.entries, snap.asr_hints, snap.name, max_terms=24
         )
     try:
         payload = {
@@ -489,7 +677,12 @@ async def refine_asr_text(text: str) -> str:
     return text
 
 
-async def translate_one(text: str, target_lang: str | None = None) -> str:
+async def translate_one(
+    text: str,
+    target_lang: str | None = None,
+    *,
+    snapshot: GlossarySnapshot | None = None,
+) -> str:
     """Translate one committed sentence. Never raises; reports via mt_state."""
     global _mt_client
     if not text or not text.strip():
@@ -499,13 +692,14 @@ async def translate_one(text: str, target_lang: str | None = None) -> str:
         return text.strip()
     if _mt_client is None or mt_state.degraded:
         return ""
+    snap = snapshot or _get_glossary_snapshot()
     mt_state.requests += 1
     t0 = time.monotonic()
     for attempt in range(MT_RETRIES + 1):
         try:
             payload = {
                 "model": MT_MODEL,
-                "messages": [{"role": "user", "content": build_prompt(text, effective_target)}],
+                "messages": [{"role": "user", "content": build_prompt(text, effective_target, snapshot=snap)}],
                 "temperature": 0.7,
                 "top_p": 0.6,
                 "max_tokens": MT_MAX_TOKENS,
@@ -709,10 +903,24 @@ def split_long_lines(
     return out
 
 
+@dataclass(frozen=True)
+class TranslationTaskContext:
+    """固定单个异步翻译/润色任务全生命周期的词表快照、目标语言与缓存键。"""
+
+    snapshot: GlossarySnapshot
+    target_lang: str
+    key: str
+    text_key: str
+    start_key: str
+    stable_key: tuple[str, str]
+    is_committed: bool = False
+
+
 @dataclass
 class SessionState:
     translations: OrderedDict = field(default_factory=OrderedDict)
     text_translations: OrderedDict = field(default_factory=OrderedDict)
+    finalized_results: OrderedDict = field(default_factory=OrderedDict)
     prefix_translations: dict = field(default_factory=dict)
     refined_texts: dict = field(default_factory=dict)
     text_refined: dict = field(default_factory=dict)
@@ -739,12 +947,95 @@ def line_key(line: dict, src: str) -> str:
     return f"{line.get('start', '')}|{src}"
 
 
-def _cache_key(line: dict, src: str) -> str:
-    return f"{TARGET_LANG_FULL}|{_glossary_stamp()}|{line_key(line, src)}"
+def _stable_line_id(line: dict, speech_idx: int) -> str:
+    start = line.get("start")
+    if start not in (None, ""):
+        return f"s:{start}"
+    return f"i:{speech_idx}"
 
 
-def _text_cache_key(src: str) -> str:
-    return f"{TARGET_LANG_FULL}|{_glossary_stamp()}|{src}"
+def _cache_key(
+    line: dict,
+    src: str,
+    *,
+    target_lang: str | None = None,
+    version: str | None = None,
+) -> str:
+    tgt = TARGET_LANG_FULL if target_lang is None else target_lang
+    ver = _get_glossary_snapshot().cache_version if version is None else version
+    return f"{tgt}|{ver}|{line_key(line, src)}"
+
+
+def _text_cache_key(
+    src: str,
+    *,
+    target_lang: str | None = None,
+    version: str | None = None,
+) -> str:
+    tgt = TARGET_LANG_FULL if target_lang is None else target_lang
+    ver = _get_glossary_snapshot().cache_version if version is None else version
+    return f"{tgt}|{ver}|{src}"
+
+
+def _build_task_context(
+    line: dict,
+    speech_idx: int,
+    src: str,
+    snapshot: GlossarySnapshot,
+    target_lang: str,
+    *,
+    is_committed: bool,
+) -> TranslationTaskContext:
+    ver = snapshot.cache_version
+    return TranslationTaskContext(
+        snapshot=snapshot,
+        target_lang=target_lang,
+        key=_cache_key(line, src, target_lang=target_lang, version=ver),
+        text_key=_text_cache_key(src, target_lang=target_lang, version=ver),
+        start_key=f"{target_lang}|{ver}|{line.get('start', '')}",
+        stable_key=(target_lang, _stable_line_id(line, speech_idx)),
+        is_committed=is_committed,
+    )
+
+
+def _lookup_finalized(state: SessionState, stable_key: tuple[str, str], src: str) -> dict[str, Any] | None:
+    saved = state.finalized_results.get(stable_key)
+    if saved is not None and saved.get("src") == src:
+        return saved
+    return None
+
+
+def _store_finalized(
+    state: SessionState,
+    stable_key: tuple[str, str],
+    *,
+    src: str,
+    translation: str,
+    same_lang: bool,
+    refined_text: str = "",
+) -> None:
+    state.finalized_results[stable_key] = {
+        "src": src,
+        "translation": translation,
+        "same_lang": bool(same_lang),
+        "refined_text": refined_text,
+    }
+    while len(state.finalized_results) > FINALIZED_CACHE_MAX:
+        state.finalized_results.popitem(last=False)
+
+
+def _apply_result_to_line(line: dict, rec: dict[str, Any]) -> None:
+    refined = rec.get("refined_text") or ""
+    if refined:
+        line["refined_text"] = refined
+    else:
+        line.pop("refined_text", None)
+    if rec.get("same_lang"):
+        line["translation"] = ""
+        line["same_lang"] = True
+    else:
+        line.pop("same_lang", None)
+        line["translation"] = rec.get("translation") or ""
 
 
 def _payload_signature(payload: dict) -> str:
@@ -808,16 +1099,29 @@ def postprocess_payload(payload: dict, *, diarizer: Any = None) -> None:
 
 
 def fill_translations(payload: dict, state: SessionState) -> None:
-    """Fill translation from cache into every line of a full snapshot."""
-    for line in payload.get("lines") or []:
-        if line.get("speaker") == -2:
-            continue
+    """Fill translation from memory (finalized history first, then active snapshot cache)."""
+    snap = _get_glossary_snapshot()
+    tgt = TARGET_LANG_FULL
+    ver = snap.cache_version
+    speech_lines = [
+        ln for ln in (payload.get("lines") or [])
+        if ln.get("speaker") != -2 and (ln.get("text") or "").strip()
+    ]
+    last_idx = len(speech_lines) - 1
+
+    for speech_idx, line in enumerate(speech_lines):
         src = (line.get("text") or "").strip()
-        if not src:
+        is_committed = speech_idx < last_idx
+        stable_key = (tgt, _stable_line_id(line, speech_idx))
+
+        fin = _lookup_finalized(state, stable_key, src)
+        if fin is not None:
+            _apply_result_to_line(line, fin)
             continue
-        ckey = _cache_key(line, src)
-        tkey = _text_cache_key(src)
-        refined = state.refined_texts.get(ckey) or state.text_refined.get(tkey)
+
+        ckey = _cache_key(line, src, target_lang=tgt, version=ver)
+        tkey = _text_cache_key(src, target_lang=tgt, version=ver)
+        refined = state.refined_texts.get(ckey) or state.text_refined.get(tkey) or ""
         if refined:
             line["refined_text"] = refined
         else:
@@ -825,40 +1129,48 @@ def fill_translations(payload: dict, state: SessionState) -> None:
         if ckey in state.same_lang_keys or tkey in state.text_same_lang:
             line["translation"] = ""
             line["same_lang"] = True
+            if is_committed:
+                _store_finalized(
+                    state, stable_key, src=src,
+                    translation="", same_lang=True, refined_text=refined,
+                )
             continue
         line.pop("same_lang", None)
         cached = state.translations.get(ckey) or state.text_translations.get(tkey)
         if cached:
             line["translation"] = cached
+            if is_committed:
+                _store_finalized(
+                    state, stable_key, src=src,
+                    translation=cached, same_lang=False, refined_text=refined,
+                )
             continue
-        start_key = f"{TARGET_LANG_FULL}|{_glossary_stamp()}|{line.get('start', '')}"
+        start_key = f"{tgt}|{ver}|{line.get('start', '')}"
         prev = state.prefix_translations.get(start_key)
         if prev and src.startswith(prev[0]):
             line["translation"] = prev[1]
     payload["buffer_translation"] = ""
     payload["mt_degraded"] = mt_state.degraded
-    payload["target_lang"] = TARGET_LANG_FULL
+    payload["target_lang"] = tgt
     payload["asr_lang"] = ASR_LANG
 
 
 def _launch_translation(
-    key: str,
     src: str,
-    start_key: str,
     state: SessionState,
     *,
+    ctx: TranslationTaskContext,
     allow_refine: bool = True,
 ) -> None:
-    tkey = _text_cache_key(src)
     if (
-        key in state.translations
-        or key in state.scheduled
-        or tkey in state.text_translations
-        or tkey in state.text_same_lang
+        ctx.key in state.translations
+        or ctx.key in state.scheduled
+        or ctx.text_key in state.text_translations
+        or ctx.text_key in state.text_same_lang
     ):
         return
-    state.scheduled.add(key)
-    task = asyncio.create_task(_translate_task(key, src, start_key, state, allow_refine=allow_refine))
+    state.scheduled.add(ctx.key)
+    task = asyncio.create_task(_translate_task(src, state, ctx=ctx, allow_refine=allow_refine))
     state.inflight.add(task)
     task.add_done_callback(state.inflight.discard)
 
@@ -873,7 +1185,11 @@ def _cancel_debounce(state: SessionState) -> None:
 
 
 async def _debounced_translate(
-    key: str, src: str, start_key: str, state: SessionState, *, delay: float | None = None
+    src: str,
+    state: SessionState,
+    *,
+    ctx: TranslationTaskContext,
+    delay: float | None = None,
 ) -> None:
     try:
         await asyncio.sleep(MT_DEBOUNCE if delay is None else delay)
@@ -881,7 +1197,7 @@ async def _debounced_translate(
         state.debounce_key = ""
         state.debounce_src = ""
         state.debounce_start = ""
-        _launch_translation(key, src, start_key, state)
+        _launch_translation(src, state, ctx=ctx)
     except asyncio.CancelledError:
         return
 
@@ -891,21 +1207,39 @@ def flush_pending_debounce(state: SessionState) -> None:
     key, src, start_key = state.debounce_key, state.debounce_src, state.debounce_start
     _cancel_debounce(state)
     if key and src:
-        _launch_translation(key, src, start_key, state)
+        snap = _get_glossary_snapshot()
+        tgt = TARGET_LANG_FULL
+        ctx = TranslationTaskContext(
+            snapshot=snap,
+            target_lang=tgt,
+            key=key,
+            text_key=_text_cache_key(src, target_lang=tgt, version=snap.cache_version),
+            start_key=start_key,
+            stable_key=(tgt, f"debounce:{start_key}"),
+            is_committed=False,
+        )
+        _launch_translation(src, state, ctx=ctx)
 
 
 def _has_unscheduled_work(payload: dict, state: SessionState, *, include_tail: bool) -> bool:
+    snap = _get_glossary_snapshot()
+    tgt = TARGET_LANG_FULL
+    ver = snap.cache_version
     speech_lines = [
         ln for ln in (payload.get("lines") or [])
         if ln.get("speaker") != -2 and (ln.get("text") or "").strip()
     ]
     if not speech_lines:
         return False
-    check = speech_lines if include_tail else speech_lines[:-1]
-    for ln in check:
+    last_idx = len(speech_lines) - 1
+    limit = len(speech_lines) if include_tail else last_idx
+    for speech_idx in range(limit):
+        ln = speech_lines[speech_idx]
         src = (ln.get("text") or "").strip()
-        k = _cache_key(ln, src)
-        tk = _text_cache_key(src)
+        if speech_idx < last_idx and _lookup_finalized(state, (tgt, _stable_line_id(ln, speech_idx)), src) is not None:
+            continue
+        k = _cache_key(ln, src, target_lang=tgt, version=ver)
+        tk = _text_cache_key(src, target_lang=tgt, version=ver)
         if (
             k not in state.translations
             and tk not in state.text_translations
@@ -918,97 +1252,133 @@ def _has_unscheduled_work(payload: dict, state: SessionState, *, include_tail: b
 
 
 def schedule_translations(payload: dict, state: SessionState) -> None:
-    """ASR-first adaptive scheduler: prioritize recording, defer tail under congestion, backfill when idle."""
-    speech_lines: list[tuple[str, str, str]] = []
-    for line in payload.get("lines") or []:
-        if line.get("speaker") == -2:
-            continue
-        src = (line.get("text") or "").strip()
-        if not src:
-            continue
-        speech_lines.append((_cache_key(line, src), src, f"{TARGET_LANG_FULL}|{_glossary_stamp()}|{line.get('start', '')}"))
-
+    """ASR-first adaptive scheduler: preserve finalized history, schedule unfinalized & tail with frozen context."""
+    snap = _get_glossary_snapshot()
+    tgt = TARGET_LANG_FULL
+    speech_lines = [
+        ln for ln in (payload.get("lines") or [])
+        if ln.get("speaker") != -2 and (ln.get("text") or "").strip()
+    ]
     if not speech_lines:
         return
+
+    last_idx = len(speech_lines) - 1
+    committed_pending: list[tuple[str, TranslationTaskContext]] = []
+    for speech_idx in range(last_idx):
+        ln = speech_lines[speech_idx]
+        src = (ln.get("text") or "").strip()
+        stable_key = (tgt, _stable_line_id(ln, speech_idx))
+        if _lookup_finalized(state, stable_key, src) is not None:
+            continue
+        ctx = _build_task_context(ln, speech_idx, src, snap, tgt, is_committed=True)
+        committed_pending.append((src, ctx))
 
     busy = mt_state.is_compute_congested(len(state.inflight))
     max_backlog = max(MT_MAX_CONCURRENCY * 2, 4)
 
-    # Committed segments (followed by another segment) translate first, skipping refine under heavy load.
-    for key, src, start_key in speech_lines[:-1]:
-        if state.debounce_key == key:
+    # Committed segments without finalized result translate first, skipping refine under heavy load.
+    for src, ctx in committed_pending:
+        if state.debounce_key == ctx.key:
             _cancel_debounce(state)
         if len(state.inflight) >= max_backlog:
             break
-        _launch_translation(key, src, start_key, state, allow_refine=not busy)
+        _launch_translation(src, state, ctx=ctx, allow_refine=not busy)
 
     # Under compute congestion, yield GPU to ASR & committed lines; flusher() backfills tail once free.
     if busy:
         return
 
-    tail_key, tail_src, tail_start = speech_lines[-1]
-    tail_tkey = _text_cache_key(tail_src)
+    tail_line = speech_lines[last_idx]
+    tail_src = (tail_line.get("text") or "").strip()
+    tail_ctx = _build_task_context(tail_line, last_idx, tail_src, snap, tgt, is_committed=False)
     if (
-        tail_key in state.translations
-        or tail_tkey in state.text_translations
-        or tail_tkey in state.text_same_lang
-        or tail_key in state.scheduled
+        tail_ctx.key in state.translations
+        or tail_ctx.text_key in state.text_translations
+        or tail_ctx.text_key in state.text_same_lang
+        or tail_ctx.key in state.scheduled
     ):
-        if state.debounce_key == tail_key:
+        if state.debounce_key == tail_ctx.key:
             _cancel_debounce(state)
         return
     if MT_DEBOUNCE <= 0 or tail_src.endswith(_SENTENCE_END_CHARS):
         _cancel_debounce(state)
-        _launch_translation(tail_key, tail_src, tail_start, state, allow_refine=True)
+        _launch_translation(tail_src, state, ctx=tail_ctx, allow_refine=True)
         return
-    if state.debounce_key != tail_key:
+    if state.debounce_key != tail_ctx.key:
         _cancel_debounce(state)
-        state.debounce_key = tail_key
+        state.debounce_key = tail_ctx.key
         state.debounce_src = tail_src
-        state.debounce_start = tail_start
+        state.debounce_start = tail_ctx.start_key
         # 未落句的长快语音适当拉长防抖，避免半句话高频重复送翻抢占算力；落句标点仍 0 延迟触发
         debounce_sec = max(MT_DEBOUNCE, 0.85)
         state.debounce_task = asyncio.create_task(
-            _debounced_translate(tail_key, tail_src, tail_start, state, delay=debounce_sec)
+            _debounced_translate(tail_src, state, ctx=tail_ctx, delay=debounce_sec)
         )
 
 
 async def _translate_task(
-    key: str,
     src: str,
-    start_key: str,
     state: SessionState,
     *,
+    ctx: TranslationTaskContext,
     allow_refine: bool = True,
 ) -> None:
-    tkey = _text_cache_key(src)
+    key = ctx.key
+    tkey = ctx.text_key
+    snap = ctx.snapshot
+    tgt = ctx.target_lang
     try:
-        effective_src = await refine_asr_text(src) if allow_refine else src
-        if effective_src and effective_src != src:
-            state.refined_texts[key] = effective_src
-            state.text_refined[tkey] = effective_src
-        effective_target = resolve_target_lang(effective_src)
+        if not allow_refine:
+            effective_src = src
+        else:
+            try:
+                effective_src = await refine_asr_text(src, snapshot=snap)
+            except TypeError:
+                effective_src = await refine_asr_text(src)
+        refined_val = effective_src if (effective_src and effective_src != src) else ""
+        if refined_val:
+            state.refined_texts[key] = refined_val
+            state.text_refined[tkey] = refined_val
+        effective_target = resolve_target_lang(effective_src, tgt)
         if _already_in_target_language(effective_src, effective_target):
             state.same_lang_keys.add(key)
             state.text_same_lang.add(tkey)
             state.translations[key] = ""
+            if (
+                ctx.is_committed
+                and _get_glossary_snapshot().cache_version == snap.cache_version
+                and TARGET_LANG_FULL == tgt
+            ):
+                _store_finalized(
+                    state, ctx.stable_key, src=src,
+                    translation="", same_lang=True, refined_text=refined_val,
+                )
             while len(state.translations) > CACHE_MAX:
                 old_k, _ = state.translations.popitem(last=False)
                 state.refined_texts.pop(old_k, None)
                 state.same_lang_keys.discard(old_k)
             state.dirty.set()
             return
-        result = await translate_one(effective_src)
+        result = await translate_one(effective_src, tgt, snapshot=snap)
         if result:
             state.same_lang_keys.discard(key)
             state.text_same_lang.discard(tkey)
             state.translations[key] = result
             state.text_translations[tkey] = result
+            if (
+                ctx.is_committed
+                and _get_glossary_snapshot().cache_version == snap.cache_version
+                and TARGET_LANG_FULL == tgt
+            ):
+                _store_finalized(
+                    state, ctx.stable_key, src=src,
+                    translation=result, same_lang=False, refined_text=refined_val,
+                )
             while len(state.text_translations) > CACHE_MAX:
                 old_tk, _ = state.text_translations.popitem(last=False)
                 state.text_refined.pop(old_tk, None)
                 state.text_same_lang.discard(old_tk)
-            state.prefix_translations[start_key] = (src, result)
+            state.prefix_translations[ctx.start_key] = (src, result)
             if len(state.prefix_translations) > CACHE_MAX:
                 oldest = next(iter(state.prefix_translations))
                 state.prefix_translations.pop(oldest, None)
@@ -1025,18 +1395,18 @@ async def _translate_task(
 
 
 def _build_dynamic_initial_prompt(lang: str | None) -> str:
-    """构造动态上下文提示词：保留简化字规范 + 术语表高频词 + 上一句末尾语境。"""
+    """构造动态上下文提示词：保留简化字规范 + 术语表高频词 + 上一句末尾语境（纯内存读取）。"""
     parts: list[str] = []
     if lang in (None, "zh"):
         parts.append(_SIMPLIFIED_ZH_PROMPT)
-    _reload_glossary_if_needed()
-    if ACTIVE_GLOSSARY != NONE_GLOSSARY_ID and _terms_entries:
+    snap = _get_glossary_snapshot()
+    if snap.glossary_id != NONE_GLOSSARY_ID and snap.entries:
         if lang == "en":
-            en_words = [item["dst"].split(";")[0].strip() for item in _terms_entries[:10] if item.get("dst")]
+            en_words = [item["dst"].split(";")[0].strip() for item in snap.entries[:10] if item.get("dst")]
             if en_words:
                 parts.append("Key terms: " + ", ".join(en_words) + ".")
         else:
-            term_words = list(_terms_asr_hints or [item["src"] for item in _terms_entries])[:16]
+            term_words = list(snap.asr_hints or [item["src"] for item in snap.entries])[:16]
             if term_words:
                 parts.append("常用专业词汇：" + "、".join(term_words) + "。")
     if _recent_context_tail:
@@ -1228,9 +1598,18 @@ async def lifespan(app: FastAPI):
              wlk_config.backend, wlk_config.model_size, _asr_policy, wlk_config.lan,
              AUDIO_DENOISE, AUDIO_AGC)
     log.info("MT endpoint: %s target=%s token_auth=%s", MT_URL, TARGET_LANG_FULL, bool(ACCESS_TOKEN))
-    yield
-    if _mt_client is not None:
-        await _mt_client.aclose()
+    await asyncio.to_thread(_reload_glossary_if_needed, force=True)
+    watch_stop = asyncio.Event()
+    watch_task = asyncio.create_task(_glossary_watch_loop(watch_stop)) if GLOSSARY_WATCH_INTERVAL > 0 else None
+    try:
+        yield
+    finally:
+        watch_stop.set()
+        if watch_task is not None:
+            watch_task.cancel()
+            await asyncio.gather(watch_task, return_exceptions=True)
+        if _mt_client is not None:
+            await _mt_client.aclose()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -1317,7 +1696,7 @@ async def index():
 
 @app.get("/health")
 async def health():
-    _reload_glossary_if_needed()
+    snap = _get_glossary_snapshot()
     return JSONResponse({
         "status": "ok",
         "engine": engine is not None,
@@ -1327,10 +1706,10 @@ async def health():
         "asr_lang": ASR_LANG,
         "source": SOURCE_LANG_FULL,
         "target": TARGET_LANG_FULL,
-        "glossary": ACTIVE_GLOSSARY,
-        "glossary_name": _terms_name,
-        "glossary_count": len(_terms_entries),
-        "glossaries": _available_glossaries(),
+        "glossary": snap.glossary_id,
+        "glossary_name": snap.name,
+        "glossary_count": len(snap.entries),
+        "glossaries": list(_cached_glossaries_list),
         "denoise": AUDIO_DENOISE,
         "agc": AUDIO_AGC,
         "simplify_zh": SIMPLIFY_ZH,
@@ -1348,14 +1727,14 @@ async def health():
 
 @app.get("/config")
 async def get_config():
-    _reload_glossary_if_needed()
+    snap = _get_glossary_snapshot()
     return JSONResponse({
         "asr_lang": ASR_LANG,
         "target_lang": TARGET_LANG_FULL,
-        "glossary": ACTIVE_GLOSSARY,
-        "glossary_name": _terms_name,
-        "glossary_count": len(_terms_entries),
-        "glossaries": _available_glossaries(),
+        "glossary": snap.glossary_id,
+        "glossary_name": snap.name,
+        "glossary_count": len(snap.entries),
+        "glossaries": list(_cached_glossaries_list),
         "asr_model": wlk_config.model_size,
         "policy": _asr_policy,
         "denoise": AUDIO_DENOISE,
@@ -1380,7 +1759,7 @@ async def update_config(request: Request):
         return JSONResponse({"error": "invalid json"}, status_code=400)
 
     global ASR_LANG, TARGET_LANG_FULL, AUDIO_DENOISE, AUDIO_AGC, ASR_REFINE
-    global ACTIVE_GLOSSARY, _glossary_override, _terms_source_key, _terms_mtime
+    changed_mt_view = False
     if "asr_lang" in data and isinstance(data["asr_lang"], str):
         new_lang = data["asr_lang"].strip().lower()
         if new_lang in ("auto", "zh", "en", "ja", "ko"):
@@ -1393,42 +1772,35 @@ async def update_config(request: Request):
                 asr.cfg.language = new_lang
     if "target_lang" in data and isinstance(data["target_lang"], str):
         tgt = data["target_lang"].strip()
-        if tgt:
+        if tgt and tgt != TARGET_LANG_FULL:
             TARGET_LANG_FULL = tgt
+            changed_mt_view = True
+    snap = _get_glossary_snapshot()
     if "glossary" in data and isinstance(data["glossary"], str):
         req_glossary = normalize_glossary_id(data["glossary"], fallback=DEFAULT_GLOSSARY_ID)
-        if req_glossary == NONE_GLOSSARY_ID:
-            ACTIVE_GLOSSARY = NONE_GLOSSARY_ID
-            _glossary_override = True
-            _terms_source_key = None
-            _terms_mtime = 0.0
-        else:
-            extra = TERMS_FILE if TERMS_FILE != _DEFAULT_TERMS_FILE else None
-            resolved = resolve_glossary_path(req_glossary, GLOSSARIES_DIR, legacy_file=extra)
-            if resolved is not None:
-                ACTIVE_GLOSSARY = resolved.stem
-                _glossary_override = True
-                _terms_source_key = None
-                _terms_mtime = 0.0
-        _reload_glossary_if_needed()
+        switched, snap = await asyncio.to_thread(_apply_glossary_switch_sync, req_glossary)
+        if switched:
+            changed_mt_view = True
     if "denoise" in data:
         AUDIO_DENOISE = bool(data["denoise"])
     if "agc" in data:
         AUDIO_AGC = bool(data["agc"])
     if "asr_refine" in data:
         ASR_REFINE = bool(data["asr_refine"]) and bool(REFINE_URL)
+    if changed_mt_view:
+        _notify_active_sessions()
     log.info(
         "Config updated: asr_lang=%s target_lang=%s glossary=%s denoise=%s agc=%s asr_refine=%s",
-        ASR_LANG, TARGET_LANG_FULL, ACTIVE_GLOSSARY, AUDIO_DENOISE, AUDIO_AGC, ASR_REFINE,
+        ASR_LANG, TARGET_LANG_FULL, snap.glossary_id, AUDIO_DENOISE, AUDIO_AGC, ASR_REFINE,
     )
     return JSONResponse({
         "ok": True,
         "asr_lang": ASR_LANG,
         "target_lang": TARGET_LANG_FULL,
-        "glossary": ACTIVE_GLOSSARY,
-        "glossary_name": _terms_name,
-        "glossary_count": len(_terms_entries),
-        "glossaries": _available_glossaries(),
+        "glossary": snap.glossary_id,
+        "glossary_name": snap.name,
+        "glossary_count": len(snap.entries),
+        "glossaries": list(_cached_glossaries_list),
         "denoise": AUDIO_DENOISE,
         "agc": AUDIO_AGC,
         "asr_refine": bool(ASR_REFINE and REFINE_URL),
@@ -1454,24 +1826,18 @@ async def metrics():
 
 @app.get("/glossaries")
 async def get_glossaries():
-    _reload_glossary_if_needed()
+    snap = await asyncio.to_thread(_reload_glossary_if_needed)
     return JSONResponse({
-        "active": ACTIVE_GLOSSARY,
-        "active_name": _terms_name,
+        "active": snap.glossary_id,
+        "active_name": snap.name,
         "dir": GLOSSARIES_DIR,
-        "glossaries": _available_glossaries(),
+        "glossaries": list(_cached_glossaries_list),
     })
 
 
 @app.get("/terms")
 async def get_terms():
-    target_path = str(_current_glossary_path() or TERMS_FILE)
-    return JSONResponse({
-        "file": target_path,
-        "glossary": ACTIVE_GLOSSARY,
-        "prompt_prefix": get_terms_prompt(),
-        "entries": parse_terms_entries(),
-    })
+    return JSONResponse(await asyncio.to_thread(_get_terms_snapshot_payload))
 
 
 @app.post("/terms")
@@ -1490,23 +1856,9 @@ async def update_terms(request: Request):
         return JSONResponse({"error": "src and dst required"}, status_code=400)
     if any(ch in val for val in (src, dst, note) for ch in ("\t", "\r", "\n")):
         return JSONResponse({"error": "tab/newline characters are not allowed"}, status_code=400)
-    target_path = str(_current_glossary_path() or TERMS_FILE)
-    with _terms_lock:
-        needs_nl = False
-        if os.path.exists(target_path) and os.path.getsize(target_path) > 0:
-            with open(target_path, "rb") as rf:
-                rf.seek(-1, os.SEEK_END)
-                needs_nl = rf.read(1) != b"\n"
-        with open(target_path, "a", encoding="utf-8") as f:
-            if needs_nl:
-                f.write("\n")
-            f.write(f"{src}\t{dst}\t{note}\n")
-        global _terms_mtime, _terms_source_key
-        _terms_mtime = 0.0
-        _terms_source_key = None
-        _reload_glossary_if_needed()
-        entries = parse_terms_entries()
-    return JSONResponse({"ok": True, "src": src, "dst": dst, "count": len(entries)})
+    _, snap = await asyncio.to_thread(_append_term_and_reload_sync, src, dst, note)
+    _notify_active_sessions()
+    return JSONResponse({"ok": True, "src": src, "dst": dst, "count": len(snap.entries)})
 
 
 @app.delete("/terms")
@@ -1521,31 +1873,10 @@ async def delete_term(request: Request):
     src = (data.get("src") or "").strip()
     if not src:
         return JSONResponse({"error": "src required"}, status_code=400)
-    target_path = str(_current_glossary_path() or TERMS_FILE)
-    with _terms_lock:
-        if not os.path.exists(target_path):
-            return JSONResponse({"ok": True, "removed": 0, "count": 0})
-        with open(target_path, encoding="utf-8") as f:
-            raw_lines = f.readlines()
-        kept_lines = []
-        removed = 0
-        for raw in raw_lines:
-            stripped = raw.strip()
-            if stripped and not stripped.startswith("#"):
-                cols = [c.strip() for c in stripped.split("\t") if c.strip()]
-                if cols and cols[0] == src:
-                    removed += 1
-                    continue
-            kept_lines.append(raw)
-        if removed:
-            with open(target_path, "w", encoding="utf-8") as f:
-                f.writelines(kept_lines)
-            global _terms_mtime, _terms_source_key
-            _terms_mtime = 0.0
-            _terms_source_key = None
-            _reload_glossary_if_needed()
-        entries = parse_terms_entries()
-    return JSONResponse({"ok": True, "removed": removed, "count": len(entries)})
+    removed, snap = await asyncio.to_thread(_remove_term_and_reload_sync, src)
+    if removed:
+        _notify_active_sessions()
+    return JSONResponse({"ok": True, "removed": removed, "count": len(snap.entries)})
 
 
 @app.get("/export/defaults")
@@ -1574,6 +1905,14 @@ async def clear_live_journal(request: Request):
         state.cleared_buffer = state.latest_payload.get("buffer_transcription") or state.cleared_buffer
         state.latest_payload = {}
         state.last_sent_sig = ""
+        state.finalized_results.clear()
+        state.translations.clear()
+        state.text_translations.clear()
+        state.prefix_translations.clear()
+        state.refined_texts.clear()
+        state.text_refined.clear()
+        state.same_lang_keys.clear()
+        state.text_same_lang.clear()
     await _broadcast_watchers({"lines": [], "journal_revision": revision})
     return JSONResponse({"ok": True, "journal_revision": revision})
 

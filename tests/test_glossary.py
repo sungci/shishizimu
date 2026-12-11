@@ -72,3 +72,44 @@ class TestGlossaryModule(unittest.TestCase):
         self.assertIn("交通工程", hint)
         self.assertIn("隧道", hint)
         self.assertIn("简支梁", hint)
+
+    def test_append_and_remove_entries_csv_and_tsv_formats(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            # CSV without trailing newline, with BOM, metadata comments, header, and quoted comma
+            csv_file = tdir / "custom.csv"
+            csv_file.write_bytes(
+                '\ufeff# @name: 定制工程词表\n中文术语,英文译名,备注\n高架桥,"Viaduct, elevated",桥梁'.encode("utf-8")
+            )
+            glossary.append_glossary_entry(
+                csv_file, "连续梁, 钢箱", 'Continuous, "box" girder', "结构"
+            )
+            loaded = glossary.load_glossary_file(csv_file)
+            self.assertEqual(loaded["name"], "定制工程词表")
+            self.assertEqual(loaded["count"], 2)
+            self.assertEqual(loaded["entries"][1]["src"], "连续梁, 钢箱")
+            self.assertEqual(loaded["entries"][1]["dst"], 'Continuous, "box" girder')
+
+            # Remove original quoted-comma row; keep header, metadata comment, BOM, and newly appended row
+            removed = glossary.remove_glossary_entry(csv_file, "高架桥")
+            self.assertEqual(removed, 1)
+            raw_after = csv_file.read_bytes()
+            self.assertTrue(raw_after.startswith(b"\xef\xbb\xbf"))
+            text_after = raw_after.decode("utf-8-sig")
+            self.assertIn("# @name: 定制工程词表", text_after)
+            self.assertIn("中文术语,英文译名,备注", text_after)
+            # Trying to delete header should match data only (0 removed)
+            self.assertEqual(glossary.remove_glossary_entry(csv_file, "中文术语"), 0)
+            loaded_after = glossary.load_glossary_file(csv_file)
+            self.assertEqual(loaded_after["count"], 1)
+            self.assertEqual(loaded_after["entries"][0]["src"], "连续梁, 钢箱")
+
+            # TSV without trailing newline and commas inside translation
+            tsv_file = tdir / "rail.txt"
+            tsv_file.write_text("# 注释\n纵断面\tLongitudinal profile, alignment\t线路", encoding="utf-8")
+            glossary.append_glossary_entry(tsv_file, "仰拱", "Tunnel invert", "隧道")
+            self.assertEqual(glossary.load_glossary_file(tsv_file)["count"], 2)
+            self.assertEqual(glossary.remove_glossary_entry(tsv_file, "纵断面"), 1)
+            tsv_after = tsv_file.read_text(encoding="utf-8")
+            self.assertIn("# 注释", tsv_after)
+            self.assertEqual(glossary.load_glossary_file(tsv_file)["count"], 1)

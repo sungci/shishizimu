@@ -622,64 +622,119 @@ function renderLines(lines, pendingText = '') {
   scrollToBottom();
 }
 
-async function acquireStreams(mode) {
+async function acquireStreams(mode, opts = {}) {
+  const myToken = (globalThis.__captureToken = (globalThis.__captureToken || 0) + 1);
   const out = [];
   let micFallback = false;
-  if (mode === 'mic' || mode === 'mix') {
-    let mic = null;
-    try {
-      try {
-        mic = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: false,
-            autoGainControl: false,
-            channelCount: 1,
-            sampleRate: 16000,
-          }
-        });
-      } catch (e) {
-        mic = await navigator.mediaDevices.getUserMedia({ audio: true });
-      }
-      out.push(mic);
-    } catch (micErr) {
-      if (mode === 'mic') throw micErr;
-      // 浏览器标签页+麦克风模式下，无可用麦克风或未授权时降级为仅采标签页音频
-      micFallback = true;
-    }
-  }
+
   if (mode === 'tab' || mode === 'mix') {
-    try {
-      if (!navigator.mediaDevices.getDisplayMedia) {
-        throw new Error('当前浏览器不支持标签页音频采集，请使用 Chrome / Edge');
-      }
-      const display = await navigator.mediaDevices.getDisplayMedia({
-        video: true, audio: true, preferCurrentTab: false
-      });
-      out.push(display);
-      if (!display.getAudioTracks().length) {
-        throw new Error('未捕获到音频：共享时请勾选「分享标签页音频」，并选择浏览器标签页而非整个屏幕');
-      }
-      const vTrack = display.getVideoTracks()[0];
-      if (vTrack) {
-        preview.srcObject = new MediaStream([vTrack]);
-        await preview.play().catch(() => {});
-        vTrack.addEventListener('ended', () => {
-          if (ws && ws.readyState === WebSocket.OPEN && !stopping) stop();
-        }, { once: true });
-      }
-    } catch (error) {
-      for (const stream of out) stream.getTracks().forEach(track => track.stop());
-      throw error;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      throw new Error('当前浏览器不支持标签页音频采集，请使用 Chrome / Edge');
     }
+    // 必须从点击事件同步链直接发起 getDisplayMedia()，避免先等待麦克风导致临时激活过期
+    const display = await navigator.mediaDevices.getDisplayMedia({
+      video: true, audio: true, preferCurrentTab: false
+    });
+    if (_isCaptureStale(myToken)) {
+      _stopMediaStream(display);
+      const cancelledErr = new Error('采集已取消');
+      cancelledErr.name = 'AbortError';
+      throw cancelledErr;
+    }
+    out.push(display);
+    if (!display.getAudioTracks().length) {
+      _stopMediaStream(display);
+      throw new Error('未捕获到音频：共享时请勾选「分享标签页音频」，并选择浏览器标签页而非整个屏幕');
+    }
+    const vTrack = display.getVideoTracks()[0];
+    if (vTrack) {
+      preview.srcObject = new MediaStream([vTrack]);
+      await preview.play().catch(() => {});
+      vTrack.addEventListener('ended', () => {
+        if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN && !stopping) stop();
+      }, { once: true });
+    }
+    if (mode === 'mix' && navigator.mediaDevices.getUserMedia) {
+      const micTask = _acquireMicStream(myToken)
+        .then((mic) => {
+          if (!mic) return null;
+          if (_isCaptureStale(myToken)) {
+            _stopMediaStream(mic);
+            return null;
+          }
+          if (typeof opts.onMicStream === 'function') {
+            opts.onMicStream(mic, myToken);
+          } else {
+            out.push(mic);
+          }
+          return mic;
+        })
+        .catch(() => {
+          micFallback = true;
+          if (!_isCaptureStale(myToken)) {
+            if (typeof opts.onMicDenied === 'function') {
+              opts.onMicDenied();
+            } else if (typeof hint !== 'undefined' && hint) {
+              hint.textContent = '未检测到可用麦克风或未授权，已自动切换为仅采集浏览器标签页声音。';
+            }
+          }
+          return null;
+        });
+      if (opts.deferMic) {
+        out._micPromise = micTask;
+        return out;
+      }
+      await micTask;
+    }
+    return out;
   }
-  if (micFallback && typeof hint !== 'undefined' && hint) {
-    hint.textContent = '未检测到可用麦克风或未授权，已自动切换为仅采集浏览器标签页声音。';
+
+  if (mode === 'mic') {
+    const mic = await _acquireMicStream(myToken);
+    if (!mic) {
+      const cancelledErr = new Error('采集已取消');
+      cancelledErr.name = 'AbortError';
+      throw cancelledErr;
+    }
+    out.push(mic);
   }
   return out;
 }
 
+function _stopMediaStream(stream) {
+  if (!stream) return;
+  try { stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+}
+
+function _isCaptureStale(token) {
+  return (globalThis.__captureToken !== token) || (typeof stopping !== 'undefined' && stopping);
+}
+
+async function _acquireMicStream(token) {
+  let mic;
+  try {
+    mic = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: 1,
+        sampleRate: 16000,
+      }
+    });
+  } catch (e) {
+    mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+  }
+  if (_isCaptureStale(token)) {
+    _stopMediaStream(mic);
+    return null;
+  }
+  return mic;
+}
+
 function cleanupAudioCapture() {
+  globalThis.__captureToken = (globalThis.__captureToken || 0) + 1;
+  globalThis.__captureInputTail = null;
   if (processor) { processor.disconnect(); processor.onaudioprocess = null; processor = null; }
   if (silentGain) { silentGain.disconnect(); silentGain = null; }
   for (const s of sources) { try { s.disconnect(); } catch (e) {} }
@@ -763,7 +818,25 @@ async function start() {
   stopWatch();
   setStatus('连接中…', false);
   try {
-    streams = await acquireStreams(mode);
+    let inputTail = null;
+    streams = await acquireStreams(mode, {
+      deferMic: true,
+      onMicStream: (mic, token) => {
+        if (globalThis.__captureToken !== token || stopping || !audioCtx || !globalThis.__captureInputTail) {
+          _stopMediaStream(mic);
+          return;
+        }
+        streams.push(mic);
+        const micSrc = audioCtx.createMediaStreamSource(mic);
+        micSrc.connect(globalThis.__captureInputTail);
+        sources.push(micSrc);
+      },
+      onMicDenied: () => {
+        if (!stopping && sourceSel.value === 'mix') {
+          hint.textContent = '未检测到可用麦克风或未授权，已自动继续采集浏览器标签页声音。';
+        }
+      },
+    });
     if (hasAnySessionContent) {
       const sep = document.createElement('div');
       sep.className = 'session-sep';
@@ -779,7 +852,7 @@ async function start() {
     silentGain.gain.value = 0;
 
     // 浏览器侧前置高通滤波 (85Hz) + 柔和动态压缩，削减风噪/电流低频并稳定音量
-    let inputTail = processor;
+    inputTail = processor;
     if (denoiseEnabled && audioCtx.createBiquadFilter) {
       const hp = audioCtx.createBiquadFilter();
       hp.type = 'highpass';
@@ -795,6 +868,7 @@ async function start() {
       comp.connect(processor);
       inputTail = hp;
     }
+    globalThis.__captureInputTail = inputTail;
 
     processor.connect(silentGain);
     silentGain.connect(audioCtx.destination);
@@ -864,6 +938,14 @@ async function start() {
       else setStatus(wasStopping ? '已停止' : '已断开', false);
     };
   } catch (e) {
+    if (e && e.name === 'AbortError') {
+      cleanupAudioCapture();
+      if (!watchWs && (!ws || ws.readyState !== WebSocket.OPEN)) {
+        btn.textContent = '开始字幕';
+        btn.disabled = false;
+      }
+      return;
+    }
     setStatus('失败: ' + e.message, false, true);
     hint.textContent = '采集失败：' + e.message;
     stop(false);
@@ -956,20 +1038,37 @@ refineBtn.addEventListener('click', () => {
 });
 
 sourceSel.addEventListener('change', () => {
+  const nextMode = sourceSel.value;
   const tips = {
     agent: '当前收音：电脑声音+麦克风（已连接桌面端双轨捕获，点击「开始字幕」即可实时显示）。',
     mic: '当前收音：麦克风（适合面对面交流或本地会议发言）。',
-    mix: '当前收音：浏览器标签页+麦克风（在弹窗中选择标签页并勾选「分享标签页音频」；无麦克风时自动仅采标签页）。'
+    mix: '当前收音：浏览器标签页+麦克风（点击「开始字幕」后在弹窗中选择标签页并勾选「分享标签页音频」；无麦克风时自动仅采标签页）。'
   };
-  hint.textContent = tips[sourceSel.value] || '';
+  hint.textContent = tips[nextMode] || '';
+  const needsUserClick = nextMode === 'mix';
+  // 若正在等待浏览器授权弹窗期间切换音源，立即使旧采集令牌失效以释放在途音轨
+  globalThis.__captureToken = (globalThis.__captureToken || 0) + 1;
   if (watchWs) {
     stopWatch();
-    start();
+    if (needsUserClick) {
+      btn.textContent = '开始字幕';
+      btn.disabled = false;
+      setStatus('已停止（待点击开始）', false);
+    } else {
+      start();
+    }
   } else if (ws && ws.readyState === WebSocket.OPEN && !stopping) {
-    pendingSourceSwitch = true;
+    pendingSourceSwitch = !needsUserClick;
     stop(true);
+    if (needsUserClick) {
+      setStatus('已停止（需点击开始字幕）', false);
+    }
   } else if (ws && ws.readyState === WebSocket.OPEN && stopping) {
-    pendingSourceSwitch = true;
+    pendingSourceSwitch = !needsUserClick;
+  } else if (!ws || ws.readyState !== WebSocket.OPEN) {
+    cleanupAudioCapture();
+    btn.textContent = '开始字幕';
+    btn.disabled = false;
   }
 });
 

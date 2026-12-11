@@ -8,6 +8,7 @@ import csv
 import io
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -21,6 +22,36 @@ _EN_HEADER_TOKENS = frozenset({"dst", "target", "en", "译文", "英文", "目�
 _ASCII_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s\-./+()]*$")
 _PAREN_ACRONYM_RE = re.compile(r"\(([A-Z][A-Z0-9\-]{1,10})\)")
 _CLEAN_ZH_TGT = frozenset({"简体中文", "中文"})
+
+
+@dataclass(frozen=True)
+class GlossarySnapshot:
+    """不可变词表内存快照：供字幕回填、调度与异步翻译零 I/O 复用。"""
+
+    glossary_id: str
+    name: str
+    path: str
+    mtime: float
+    revision: int
+    cache_version: str
+    entries: tuple[dict[str, str], ...]
+    asr_hints: tuple[str, ...]
+    full_prompt: str
+
+
+def _is_header_pair(src: str, dst: str) -> bool:
+    return src.strip().lower() in _ZH_HEADER_TOKENS and dst.strip().lower() in _EN_HEADER_TOKENS
+
+
+def _parse_data_cols(stripped_line: str, *, prefer_csv: bool = False) -> list[str]:
+    """按文件格式解析单行术语记录（TSV 优先制表符，CSV 使用 csv.reader）。"""
+    if prefer_csv:
+        return [c.strip() for c in next(csv.reader(io.StringIO(stripped_line)), [])]
+    if "\t" in stripped_line:
+        return [c.strip() for c in stripped_line.split("\t")]
+    if "," in stripped_line:
+        return [c.strip() for c in next(csv.reader(io.StringIO(stripped_line)), [])]
+    return []
 
 
 def normalize_glossary_id(raw: str | None, fallback: str = DEFAULT_GLOSSARY_ID) -> str:
@@ -41,7 +72,12 @@ def normalize_glossary_id(raw: str | None, fallback: str = DEFAULT_GLOSSARY_ID) 
     return val
 
 
-def parse_glossary_text(raw_text: str, default_name: str = "") -> tuple[dict[str, Any], list[dict[str, str]]]:
+def parse_glossary_text(
+    raw_text: str,
+    default_name: str = "",
+    *,
+    prefer_csv: bool = False,
+) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """解析术语表文本（支持 `# @name:`、`# @asr_hints:` 元信息，TSV 与 CSV）。"""
     meta: dict[str, Any] = {"name": default_name, "asr_hints": []}
     entries: list[dict[str, str]] = []
@@ -65,20 +101,14 @@ def parse_glossary_text(raw_text: str, default_name: str = "") -> tuple[dict[str
                     meta["asr_hints"].extend(hints)
             continue
 
-        if "\t" in line:
-            cols = [c.strip() for c in line.split("\t")]
-        elif "," in line:
-            cols = [c.strip() for c in next(csv.reader(io.StringIO(line)))]
-        else:
-            continue
-
+        cols = _parse_data_cols(line, prefer_csv=prefer_csv)
         if len(cols) < 2:
             continue
         src, dst = cols[0], cols[1]
         note = cols[2] if len(cols) >= 3 else ""
         if not src or not dst:
             continue
-        if not entries and src.lower() in _ZH_HEADER_TOKENS and dst.lower() in _EN_HEADER_TOKENS:
+        if not entries and _is_header_pair(src, dst):
             continue
 
         dedup_key = (src.lower(), dst.lower())
@@ -105,7 +135,7 @@ def load_glossary_file(path: Path | str) -> dict[str, Any]:
         }
     mtime = os.path.getmtime(p)
     raw_text = p.read_text(encoding="utf-8-sig", errors="replace")
-    meta, entries = parse_glossary_text(raw_text, default_name=p.stem)
+    meta, entries = parse_glossary_text(raw_text, default_name=p.stem, prefer_csv=(p.suffix.lower() == ".csv"))
     hints = list(dict.fromkeys(meta.get("asr_hints") or [e["src"] for e in entries[:16]]))
     return {
         "id": p.stem,
@@ -116,6 +146,76 @@ def load_glossary_file(path: Path | str) -> dict[str, Any]:
         "entries": entries,
         "count": len(entries),
     }
+
+
+def append_glossary_entry(path: Path | str, src: str, dst: str, note: str = "") -> None:
+    """按目标文件格式（`.csv` 使用 `csv.writer`，其他按 TSV）追加一条术语，保留已有表头与末尾换行规范。"""
+    for val in (src, dst, note):
+        if any(ch in val for ch in ("\t", "\r", "\n")):
+            raise ValueError("tab/newline characters are not allowed")
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    is_csv = p.suffix.lower() == ".csv"
+    needs_nl = False
+    if p.exists() and p.stat().st_size > 0:
+        with p.open("rb") as rf:
+            rf.seek(-1, os.SEEK_END)
+            needs_nl = rf.read(1) not in (b"\n", b"\r")
+
+    if is_csv:
+        buf = io.StringIO()
+        writer = csv.writer(buf, lineterminator="\n")
+        row = [src, dst, note] if note else [src, dst]
+        writer.writerow(row)
+        payload = ("\n" if needs_nl else "") + buf.getvalue()
+    else:
+        line = f"{src}\t{dst}\t{note}\n" if note else f"{src}\t{dst}\n"
+        payload = ("\n" if needs_nl else "") + line
+
+    with p.open("a", encoding="utf-8", newline="") as wf:
+        wf.write(payload)
+
+
+def remove_glossary_entry(path: Path | str, src: str) -> int:
+    """按文件实际格式解析源词并删除匹配记录，保留其余记录、表头、注释与元数据。"""
+    p = Path(path)
+    target_src = (src or "").strip()
+    if not target_src or not p.is_file():
+        return 0
+
+    raw_bytes = p.read_bytes()
+    had_bom = raw_bytes.startswith(b"\xef\xbb\xbf")
+    text = raw_bytes.decode("utf-8-sig", errors="replace")
+    is_csv = p.suffix.lower() == ".csv"
+
+    kept_lines: list[str] = []
+    removed = 0
+    seen_data = False
+    for raw_line in text.splitlines(keepends=True):
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            kept_lines.append(raw_line)
+            continue
+        cols = _parse_data_cols(stripped, prefer_csv=is_csv)
+        if len(cols) >= 2 and not seen_data and _is_header_pair(cols[0], cols[1]):
+            kept_lines.append(raw_line)
+            continue
+        if len(cols) >= 2 and cols[0] and cols[1]:
+            seen_data = True
+            if cols[0] == target_src:
+                removed += 1
+                continue
+        elif cols and cols[0] == target_src:
+            removed += 1
+            continue
+        kept_lines.append(raw_line)
+
+    if removed:
+        out_bytes = "".join(kept_lines).encode("utf-8")
+        if had_bom:
+            out_bytes = b"\xef\xbb\xbf" + out_bytes
+        p.write_bytes(out_bytes)
+    return removed
 
 
 def list_glossaries(

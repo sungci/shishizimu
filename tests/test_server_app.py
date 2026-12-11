@@ -287,6 +287,197 @@ class TestServerApp(unittest.TestCase):
             self.assertEqual(sw2.json()["glossary_name"], "自定义电力")
             self.assertIn("Traction substation", self.srv.build_prompt("牵引变电所投运", "英语"))
 
+            # Unified CSV CRUD via /terms (append + parse + remove preserving comments/header)
+            r_add_csv = client.post(
+                "/terms",
+                json={"src": "连续梁, 钢箱", "dst": 'Continuous, "box" girder', "note": "结构"},
+            )
+            self.assertEqual(r_add_csv.status_code, 200)
+            self.assertEqual(r_add_csv.json()["count"], 2)
+            r_get_csv = client.get("/terms").json()
+            self.assertTrue(any(e["src"] == "连续梁, 钢箱" and e["dst"] == 'Continuous, "box" girder' for e in r_get_csv["entries"]))
+            r_del_csv = client.request("DELETE", "/terms", json={"src": "牵引变电所"})
+            self.assertEqual(r_del_csv.status_code, 200)
+            self.assertEqual(r_del_csv.json()["removed"], 1)
+            csv_raw = (gdir / "custom.csv").read_text(encoding="utf-8")
+            self.assertIn("# @name: 自定义电力", csv_raw)
+            self.assertIn("中文,英文", csv_raw)
+
+    def test_hot_path_zero_file_io_over_320_lines_and_background_reload(self):
+        import asyncio
+
+        gdir = Path(self._tmp.name) / "glossaries_bg"
+        gdir.mkdir()
+        gfile = gdir / "交通工程.txt"
+        gfile.write_text("# @name: 交通工程\n隧道\tTunnel\n", encoding="utf-8")
+        self.srv.GLOSSARIES_DIR = str(gdir)
+        self.srv.TERMS_FILE = self.srv._DEFAULT_TERMS_FILE
+        self.srv.ACTIVE_GLOSSARY = "交通工程"
+        self.srv._glossary_override = False
+        self.srv._terms_source_key = None
+        self.srv._terms_mtime = 0.0
+        old_interval = self.srv.GLOSSARY_WATCH_INTERVAL
+        self.srv.GLOSSARY_WATCH_INTERVAL = 0.05
+        self.addCleanup(setattr, self.srv, "GLOSSARY_WATCH_INTERVAL", old_interval)
+
+        client, _ = self._make_client()
+        with client:
+            state = self.srv.SessionState()
+            lines = [{"speaker": 1, "start": f"0:00:{i:02d}", "text": f"第{i}句 隧道贯通"} for i in range(320)]
+            payload = {"lines": lines}
+
+            with mock.patch.object(self.srv.os.path, "getmtime", side_effect=AssertionError("unexpected stat on hot path")), \
+                 mock.patch.object(self.srv, "load_glossary_file", side_effect=AssertionError("unexpected file read on hot path")):
+                self.srv.fill_translations(payload, state)
+                snap = self.srv._get_glossary_snapshot()
+                self.assertEqual(snap.glossary_id, "交通工程")
+                async def _check_sched():
+                    # Verify schedule_translations runs cleanly with 0 stat/open calls
+                    def _discard_task(coro):
+                        coro.close()
+                        return mock.MagicMock()
+
+                    with mock.patch.object(self.srv.asyncio, "create_task", side_effect=_discard_task) as m_task:
+                        self.srv.schedule_translations(payload, state)
+                        self.assertGreater(m_task.call_count, 0)
+                asyncio.run(_check_sched())
+
+            # External edit should be picked up in background worker thread
+            old_m = self.srv.os.path.getmtime(gfile)
+            gfile.write_text("# @name: 交通工程\n隧道\tTunnel\n仰拱\tTunnel invert\n", encoding="utf-8")
+            self.srv.os.utime(gfile, (old_m + 5, old_m + 5))
+            deadline = __import__("time").monotonic() + 1.5
+            while __import__("time").monotonic() < deadline:
+                if len(self.srv._get_glossary_snapshot().entries) == 2:
+                    break
+                __import__("time").sleep(0.05)
+            self.assertEqual(len(self.srv._get_glossary_snapshot().entries), 2)
+
+    def test_preserves_finalized_translations_past_cache_max_and_freezes_task_context(self):
+        import asyncio
+
+        gdir = Path(self._tmp.name) / "glossaries_fin"
+        gdir.mkdir()
+        (gdir / "交通工程.txt").write_text("# @name: 交通工程\n隧道\tTunnel\n", encoding="utf-8")
+        (gdir / "b.txt").write_text("# @name: 乙词表\n隧道\tUnderpass\n", encoding="utf-8")
+        self.srv.GLOSSARIES_DIR = str(gdir)
+        self.srv.TERMS_FILE = self.srv._DEFAULT_TERMS_FILE
+        self.srv.ACTIVE_GLOSSARY = "交通工程"
+        self.srv._glossary_override = False
+        self.srv._terms_source_key = None
+        self.srv._terms_mtime = 0.0
+        old_cache_max = self.srv.CACHE_MAX
+        self.srv.CACHE_MAX = 3
+        self.addCleanup(setattr, self.srv, "CACHE_MAX", old_cache_max)
+
+        async def _scenario():
+            prompts_sent = []
+            gate = asyncio.Event()
+            block_refine = False
+
+            async def fake_post(url, json=None, timeout=None):
+                prompts_sent.append((url, json["messages"][0]["content"]))
+                if "后处理助手" in json["messages"][0]["content"]:
+                    if block_refine:
+                        await gate.wait()
+                    content = json["messages"][0]["content"].splitlines()[-1]
+                else:
+                    content = "TX:" + json["messages"][0]["content"].splitlines()[-1]
+                r = mock.MagicMock()
+                r.raise_for_status.return_value = None
+                r.json.return_value = {"choices": [{"message": {"content": content}}]}
+                return r
+
+            old_client = self.srv._mt_client
+            old_refine = self.srv.ASR_REFINE
+            old_ref_url = self.srv.REFINE_URL
+            self.srv._mt_client = mock.AsyncMock()
+            self.srv._mt_client.post.side_effect = fake_post
+            self.srv.ASR_REFINE = True
+            self.srv.REFINE_URL = "http://127.0.0.1:8081/v1/chat/completions"
+            self.addCleanup(setattr, self.srv, "_mt_client", old_client)
+            self.addCleanup(setattr, self.srv, "ASR_REFINE", old_refine)
+            self.addCleanup(setattr, self.srv, "REFINE_URL", old_ref_url)
+
+            self.srv._reload_glossary_if_needed(force=True)
+            state = self.srv.SessionState()
+            journal = self.srv.LiveSessionJournal(self.tmp_dir / "fin.jsonl")
+            epoch = journal.next_session_epoch()
+
+            # 1) Translate 6 committed lines (> CACHE_MAX=3) under glossary A, keeping a 7th as tail
+            snap_a = self.srv._get_glossary_snapshot()
+            hist_lines = [{"speaker": 1, "start": f"0:0{i}:00", "text": f"第{i}句 隧道施工"} for i in range(6)]
+            for i, ln in enumerate(hist_lines):
+                ctx = self.srv._build_task_context(ln, i, ln["text"], snap_a, self.srv.TARGET_LANG_FULL, is_committed=True)
+                await self.srv._translate_task(ln["text"], state, ctx=ctx, allow_refine=False)
+            self.assertLessEqual(len(state.translations), 3)  # oldest evicted from bounded cache
+
+            tail_pending = {"speaker": 1, "start": "0:06:00", "text": "正在讲的隧道问题"}
+            payload_before = {"lines": [*hist_lines, tail_pending]}
+            self.srv.fill_translations(payload_before, state)
+            journal.upsert_payload_lines(epoch, payload_before["lines"])
+
+            # 2) Start an async task on uncommitted tail under A and suspend during refine
+            block_refine = True
+            inflight_ctx = self.srv._build_task_context(
+                tail_pending, 6, tail_pending["text"], snap_a, self.srv.TARGET_LANG_FULL, is_committed=False
+            )
+            inflight_task = asyncio.create_task(
+                self.srv._translate_task(tail_pending["text"], state, ctx=inflight_ctx, allow_refine=True)
+            )
+            await asyncio.sleep(0.02)
+
+            # 3) Switch active glossary to B mid-flight, plus add new line & revise line 0
+            self.srv._apply_glossary_switch_sync("b")
+            prompts_sent.clear()
+            gate.set()
+            await inflight_task
+
+            # In-flight task must still have prompted MT using snapshot A ("Tunnel"), not B ("Underpass")
+            mt_calls = [p for u, p in prompts_sent if u == self.srv.MT_URL]
+            self.assertEqual(len(mt_calls), 1)
+            self.assertIn("隧道 翻译成 Tunnel", mt_calls[0])
+            self.assertNotIn("Underpass", mt_calls[0])
+
+            # Current display under B must NOT show A's stale tail result in B's view,
+            # while finalized history [0..5] IS preserved without new MT requests!
+            new_tail = {"speaker": 1, "start": "0:07:00", "text": "新隧道断面"}
+            payload_after = {"lines": [*hist_lines, tail_pending, new_tail]}
+            self.srv.fill_translations(payload_after, state)
+            for i in range(6):
+                self.assertTrue(payload_after["lines"][i]["translation"].startswith("TX:"))
+            # Export must retain all 6 finalized old translations immediately
+            exported = journal.resolve_export_records([])
+            self.assertEqual(sum(1 for r in exported[:6] if r["dst"].startswith("TX:")), 6)
+
+            # Scheduling under B must issue 0 new requests for finalized [0..5], and schedule pending+new under B
+            block_refine = False
+            prompts_sent.clear()
+            launched_tasks = []
+            real_create_task = asyncio.create_task
+            def _capture_task(coro):
+                t = real_create_task(coro)
+                launched_tasks.append(t)
+                return t
+            with mock.patch.object(self.srv.asyncio, "create_task", side_effect=_capture_task):
+                self.srv.schedule_translations(payload_after, state)
+            if launched_tasks:
+                await asyncio.gather(*launched_tasks)
+            mt_after_switch = [p for u, p in prompts_sent if u == self.srv.MT_URL]
+            # Only tail_pending (was uncommitted) + new_tail (ends without period? wait DEBOUNCE=0 in setUp -> launched!)
+            self.assertLessEqual(len(mt_after_switch), 2)
+            for p in mt_after_switch:
+                self.assertIn("Underpass", p)
+                self.assertNotIn("第0句", p)
+
+            # Revising a committed line's text must invalidate finalized match and re-translate
+            revised_line0 = {"speaker": 1, "start": "0:00:00", "text": "第0句 已修订隧道方案"}
+            payload_rev = {"lines": [revised_line0, *hist_lines[1:], tail_pending]}
+            self.srv.fill_translations(payload_rev, state)
+            self.assertEqual(payload_rev["lines"][0].get("translation", ""), "")
+
+        asyncio.run(_scenario())
+
     def test_ws_rejects_non_full_mode_bad_origin_bad_token_and_session_limit(self):
         from starlette.websockets import WebSocketDisconnect
 

@@ -5,10 +5,12 @@
 既不修改源文件，也不需要安装任何第三方包。
 """
 import ast
+import hashlib
 import logging
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -17,7 +19,9 @@ from core.glossary import (
     DEFAULT_GLOSSARY_ID,
     NONE_GLOSSARY_ID,
     NONE_GLOSSARY_LABEL,
+    GlossarySnapshot,
     format_terms_prompt,
+    list_glossaries,
     load_glossary_file,
     match_terms_for_text,
     resolve_glossary_path,
@@ -27,7 +31,12 @@ from tests._bootstrap import ROOT
 sys.path.insert(0, str(ROOT))
 
 WANTED = (
+    "_make_empty_snapshot",
+    "_get_glossary_snapshot",
     "_current_glossary_path",
+    "_available_glossaries",
+    "_refresh_glossaries_cache_unlocked",
+    "_compute_file_cache_version",
     "_reload_glossary_if_needed",
     "get_terms_prompt",
     "build_prompt",
@@ -48,7 +57,11 @@ def load_pure_functions() -> dict:
     namespace = {
         "os": os,
         "time": time,
+        "hashlib": hashlib,
+        "threading": threading,
         "Path": Path,
+        "Any": object,
+        "GlossarySnapshot": GlossarySnapshot,
         "log": logging.getLogger("test-server-logic"),
         "TARGET_LANG_FULL": "英语",
         "DEFAULT_GLOSSARY_ID": DEFAULT_GLOSSARY_ID,
@@ -59,12 +72,16 @@ def load_pure_functions() -> dict:
         "TERMS_FILE": default_file,
         "ACTIVE_GLOSSARY": DEFAULT_GLOSSARY_ID,
         "_glossary_override": False,
+        "_glossary_rev_seq": 0,
+        "_terms_lock": threading.Lock(),
         "_terms_mtime": 0.0,
         "_terms_prompt": "",
         "_terms_entries": [],
         "_terms_asr_hints": [],
         "_terms_name": DEFAULT_GLOSSARY_ID,
         "_terms_source_key": None,
+        "_cached_glossaries_list": [],
+        "list_glossaries": list_glossaries,
         "load_glossary_file": load_glossary_file,
         "resolve_glossary_path": resolve_glossary_path,
         "match_terms_for_text": match_terms_for_text,
@@ -72,6 +89,10 @@ def load_pure_functions() -> dict:
     }
     code = compile(ast.Module(body=nodes, type_ignores=[]), "03_server.py", "exec")
     exec(code, namespace)  # noqa: S102 - 只执行从本地源码抽取的纯函数
+    namespace["_glossary_snapshot"] = namespace["_make_empty_snapshot"](
+        DEFAULT_GLOSSARY_ID, DEFAULT_GLOSSARY_ID
+    )
+    namespace["_reload_glossary_if_needed"](force=True)
     return namespace
 
 
