@@ -1,0 +1,489 @@
+# @name: 交通工程
+# @asr_hints: 隧道,路基,无砟轨道,双块式无砟轨道,简支梁,连续梁,曲线半径,缓和曲线,夹直线,纵断面,横断面,仰拱,贯通误差,接触网,交点,超高,限界,围岩,初期支护,二次衬砌,桥墩,桥台,道岔,扣件,轨枕,动车组
+# 来源：《铁路工程基本术语标准》GB/T 50262-2013、《铁路运输词汇 旅客运输》GB/T 13317-2024、《工程英语专业术语及常见问题汇编》
+# 格式：中文术语<Tab>英文译名<Tab>分类/说明
+
+# --- 一、综合、限界与验收 ---
+高速铁路	High-speed railway (HSR)	综合
+客运专线	Passenger dedicated line (PDL)	综合
+货运专线	Freight dedicated line (FDL)	综合
+重载铁路	Heavy-haul railway	综合
+城际铁路	Intercity railway	综合
+客货共线铁路	Mixed passenger and freight railway	综合
+电气化铁路	Electrified railway	综合
+国家铁路	National railway	综合
+地方铁路	Local railway	综合
+铁路专用线	Industrial siding	综合
+标准轨距铁路	Standard-gauge railway	综合
+既有铁路	Existing railway	综合
+铁路便线	Temporary railway	综合
+动车组	Electric multiple unit (EMU)	运输装备
+设计速度	Design speed	设计参数
+轨距	Track gauge	轨道参数
+轴重	Axle load	荷载
+中-活载	CS-live load	荷载
+ZK活载	ZK-live load	荷载
+铁路限界	Railway clearance	限界
+机车车辆限界	Rolling stock clearance	限界
+建筑限界	Structure clearance	限界
+桥梁建筑限界	Structure clearance on bridge	限界
+线路运营长度	Operating length	线路长度
+线路建筑长度	Construction length of railway line	线路长度
+工后沉降	Settlement after civil works	沉降控制
+沉降评估	Settlement evaluation	沉降控制
+抗震设计	Seismic design	结构设计
+综合接地系统	Integrated earthing system	接地防雷
+共用接地	Common earthing	接地防雷
+分设接地	Separated earthing	接地防雷
+贯通地线	Run-through earthing cable	接地防雷
+等电位联接	Equipotential bonding (EB)	接地防雷
+电磁兼容性	Electromagnetic compatibility (EMC)	电磁
+联调联试	Integrated testing and commissioning	验收测试
+动态检测	Dynamic inspection	验收测试
+静态验收	Static acceptance	验收测试
+动态验收	Dynamic acceptance	验收测试
+竣工验收	Completion acceptance	验收测试
+天窗	Maintenance window	运维
+综合维修天窗	Comprehensive maintenance window	运维
+
+# --- 二、工程勘察与测绘 ---
+精密工程测量	Precise engineering survey	勘察测绘
+实时动态定位	Real time kinematic (RTK)	勘察测绘
+两化改正	Distance correction in height and Gauss projection	勘察测绘
+框架平面控制网	Frame horizontal control network (CP0)	勘察测绘
+基础平面控制网	Basic horizontal control network (CPI)	勘察测绘
+线路平面控制网	Route horizontal control network (CPII)	勘察测绘
+轨道控制网	Track control network (CPIII)	勘察测绘
+线路水准基点	Benchmark along route	勘察测绘
+横断面	Cross section; Transverse section	勘察测绘
+横断面测量	Cross-sectional survey	勘察测绘
+纵断面	Longitudinal profile	勘察测绘
+平纵断面图	Plan and profile drawing	勘察测绘
+工点地形图	Topographic map of construction site	勘察测绘
+中线测量	Center-line survey	勘察测绘
+中平测量	Center-line stake leveling	勘察测绘
+放线	Setting out of route	勘察测绘
+曲线测量	Curve survey	勘察测绘
+曲线控制点	Curve controlling point	勘察测绘
+直缓点	Tangent to spiral point (ZH)	曲线主点
+缓圆点	Spiral to curve point (HY)	曲线主点
+曲中点	Midpoint of curve (QZ)	曲线主点
+圆缓点	Curve to spiral point (YH)	曲线主点
+缓直点	Spiral to tangent point (HZ)	曲线主点
+交点	Intersection point (JD)	曲线测量
+副交点	Auxiliary intersection point	曲线测量
+中桩	Centre-line stake	勘察测绘
+公里标	Kilometer post	里程
+百米标	100-meter post	里程
+小里程端	Downchainage end	里程
+大里程端	Upchainage end	里程
+转向角	Deflection angle	曲线测量
+断链	Broken chainage	里程
+长链	Overlapped chainage	里程
+短链	Interrupted chainage	里程
+断高	Differential elevation datum	高程
+洞外控制测量	Control survey outside tunnel	隧道测量
+洞内控制测量	Control survey inside tunnel	隧道测量
+洞口投点	Setting horizontal point at portal	隧道测量
+竖井联系测量	Shaft connection survey	隧道测量
+贯通误差	Breakthrough error	隧道测量
+变形测量	Deformation survey	监测
+拱顶下沉	Crown settlement	监控量测
+铁路航测	Aerial photogrammetry of railway	勘察测绘
+冲刷系数	Coefficient of scour	水文
+局部冲刷	Partial scour	水文
+壅水	Back water	水文
+
+# --- 三、工程地质与原位测试 ---
+不良地质	Unfavorable geological conditions	地质
+滑坡	Landslide	地质
+泥石流	Debris flow	地质
+岩溶	Karst	地质
+地震动峰值加速度	Earthquake peak ground acceleration	地震
+湿陷系数	Coefficient of collapsibility	土工参数
+原位测试	In-situ test (IST)	地质测试
+平板载荷试验	Plate load test (PLT)	地质测试
+标准贯入试验	Standard penetration test (SPT)	地质测试
+动力触探试验	Dynamic penetration test (DPT)	地质测试
+静力触探试验	Static cone penetration test (CPT)	地质测试
+孔隙率	Porosity	土工参数
+孔隙比	Void ratio	土工参数
+黏聚力	Cohesion	土工参数
+突水	Water gushing out	隧道水文
+涌水量	Water inflow	隧道水文
+物探	Geophysical prospecting	勘察
+超前地质预报	Geology forecast	隧道勘察
+
+# --- 四、线路与线形 ---
+线路	Permanent way; Railway alignment	线路
+线形	Railway alignment	线路
+干线	Trunk line	线路
+支线	Branch line	线路
+正线	Main line	线路
+预留第二线	Reserved second line	线路
+区间	Section	线路
+区段	District	线路
+选线	Route selection	线路
+紧坡地段	Section of sufficient grade	线路
+展线	Railway line extension	线路
+圆曲线	Circular curve	平面线形
+曲线半径	Radius of curve	平面线形
+最小曲线半径	Minimum radius of curve	平面线形
+最大曲线半径	Maximum radius of curve	平面线形
+缓和曲线	Transition curve	平面线形
+单曲线	Simple curve	平面线形
+复曲线	Compound curve	平面线形
+反向曲线	Reverse curve	平面线形
+夹直线	Intermediate straight line	平面线形
+线间距	Distance between centers of tracks	线路
+坡段	Grade section	纵断面
+限制坡度	Ruling gradient	纵断面
+加力牵引坡度	Helper gradient	纵断面
+最大坡度	Maximum gradient	纵断面
+坡度差	Algebraic difference between adjacent gradients	纵断面
+变坡点	Point of gradient change	纵断面
+竖曲线	Vertical curve	纵断面
+曲线阻力	Curve resistance	纵断面
+坡度折减	Reduction of gradient	纵断面
+分坡平段	Level grade between opposite gradients	纵断面
+缓和坡段	Transitional grade	纵断面
+曲线超高	Curve superelevation	轨道几何
+过超高	Superelevation excess	轨道几何
+欠超高	Superelevation deficiency	轨道几何
+平面交叉	Level crossing	交叉
+立体交叉	Grade separation	交叉
+道口	Crossing	交叉
+
+# --- 五、轨道与道岔 ---
+轨道	Track	轨道
+有砟轨道	Ballasted track	轨道
+无砟轨道	Ballastless track	轨道
+CRTSⅠ型板式无砟轨道	CRTS I slab track	无砟轨道
+CRTSⅡ型板式无砟轨道	CRTS II slab track	无砟轨道
+CRTSⅢ型板式无砟轨道	CRTS III slab track	无砟轨道
+双块式无砟轨道	Bi-block ballastless track	无砟轨道
+弹性支承块式无砟轨道	Low vibration track (LVT)	无砟轨道
+水泥乳化沥青砂浆	Cement asphalt mortar (CA mortar)	无砟轨道
+轨道板	Track slab	无砟轨道
+双块式轨枕	Bi-block sleeper	无砟轨道
+混凝土道床板	Concrete track bed	无砟轨道
+混凝土底座	Concrete base	无砟轨道
+混凝土支承层	Concrete supporting layer	无砟轨道
+凸形挡台	Concrete stopper	无砟轨道
+滑动层	Sliding layer	无砟轨道
+侧向挡块	Side resisting block	无砟轨道
+剪力齿槽	Anti-shear groove	无砟轨道
+弹性限位板	Elastic locating plate	无砟轨道
+摩擦板	Friction plate	无砟轨道
+端刺	End spur	无砟轨道
+钢轨	Rail	轨道结构
+扣件	Fastening	轨道结构
+弹条	Clip	轨道结构
+轨枕	Sleeper	轨道结构
+护轨	Guard rail	轨道结构
+辅助轨	Auxiliary rail	轨道结构
+轨排	Track panel	轨道结构
+接头夹板	Joint bar	轨道结构
+绝缘接头	Insulated joint	轨道结构
+胶结绝缘接头	Glued insulated joint	轨道结构
+小阻力扣件	Low resistance fastening	轨道结构
+钢轨伸缩调节器	Rail expansion joint	轨道结构
+道床	Ballast bed	有砟轨道
+道砟	Ballast	有砟轨道
+底砟	Sub-ballast	有砟轨道
+轨道不平顺	Track irregularity	轨道平顺性
+三角坑	Twist of track	轨道平顺性
+胀轨跑道	Track buckling	病害
+脱轨系数	Derailment factor	动力学
+钢轨爬行	Rail creeping	病害
+无缝线路	Continuously welded rail (CWR) track	无缝线路
+长轨条	Long rail string	无缝线路
+设计锁定轨温	Design rail fastening down temperature	无缝线路
+铝热焊	Thermit welding	焊接
+闪光焊	Flash butt welding	焊接
+道岔	Turnout	道岔
+无缝道岔	Gapless turnout	道岔
+可动心轨道岔	Movable-point frog (MPF)	道岔
+单开道岔	Single turnout	道岔
+交分道岔	Slip turnout	道岔
+渡线	Crossover	道岔
+交叉渡线	Scissors crossing	道岔
+辙叉号数	Frog number	道岔
+警冲标	Fouling post	站场设备
+车挡	Stop buffer	站场设备
+
+# --- 六、路基、地基处理与支挡 ---
+路基	Subgrade	路基
+路堤	Embankment	路基
+路堑	Cutting	路基
+半堤半堑	Cut-fill section	路基
+路基面	Formation surface	路基
+路拱	Crown	路基
+路肩	Subgrade shoulder	路基
+路基横断面	Subgrade cross-section	路基
+基床	Subgrade bed	路基
+基床表层	Surface layer of subgrade	路基
+基床底层	Bottom layer of subgrade	路基
+过渡段	Transition section	路基
+反滤层	Inverted filter	路基
+路基病害	Subgrade defect	路基
+固结沉降	Consolidation settlement	路基
+差异沉降	Differential settlement	路基
+填料	Fill material	路基
+渗水土	Permeable soil	路基
+级配碎石	Graded crushed stone	路基
+改良土	Improved soil	路基
+土工合成材料	Geosynthetics	路基
+最优含水率	Optimum moisture content	压实试验
+最大干密度	Maximum dry density	压实试验
+压实系数	Compacting factor	压实试验
+地基系数K30	Foundation deformation coefficient K30	压实试验
+动态变形模量Evd	Dynamic deformation modulus Evd	压实试验
+变形模量Ev2	Deformation modulus Ev2	压实试验
+连续压实控制	Continuous compaction control	压实试验
+地基处理	Ground treatment; Foundation treatment	地基处理
+复合地基	Composite ground	地基处理
+排水固结	Drainage consolidation	地基处理
+换填	Replacement	地基处理
+强夯	Dynamic compaction	地基处理
+钻孔灌注桩	Bored cast-in-situ pile	桩基
+碎石桩	Crushed stone pile	地基处理
+水泥土搅拌桩	Cement-soil mixing pile	地基处理
+旋喷桩	Jet grouting pile	地基处理
+CFG桩	Cement-flyash-gravel (CFG) pile	地基处理
+桩板结构	Pile-sheet structure	地基处理
+桩筏结构	Pile-raft structure	地基处理
+注浆	Grouting	地基处理
+挡土墙	Retaining wall	支挡结构
+重力式挡土墙	Gravity retaining wall	支挡结构
+衡重式挡土墙	Balance weight retaining wall	支挡结构
+悬臂式挡土墙	Cantilever retaining wall	支挡结构
+扶壁式挡土墙	Counterfort retaining wall	支挡结构
+锚杆挡土墙	Anchored retaining wall	支挡结构
+加筋土挡土墙	Reinforced soil retaining wall	支挡结构
+土钉墙	Soil nailing retaining wall	支挡结构
+抗滑桩	Anti-slide pile; Slide-resistant pile	支挡结构
+桩板式挡土墙	Pile-sheet retaining wall	支挡结构
+预应力锚索	Prestressed anchorage cable	支挡结构
+边坡防护	Slope protection	防护
+护道	Berm	路基
+骨架护坡	Framework revetment	防护
+柔性防护网	Flexible protection network	防护
+侧沟	Side drain	排水
+天沟	Overhead ditch; Gutter	排水
+排水沟	Drainage ditch	排水
+截水沟	Intercepting ditch	排水
+急流槽	Chute	排水
+仰斜排水孔	Inclined drainage hole	排水
+渗沟	Blind drain	排水
+渗井	Seepage well	排水
+渗水隧洞	Drainage tunnel	排水
+
+# --- 七、桥涵工程 ---
+桥跨结构	Bridge superstructure	桥梁
+桥梁跨度	Bridge span	桥梁
+桥长	Length of bridge	桥梁
+特大桥	Super major bridge	桥梁
+大桥	Major bridge	桥梁
+中桥	Medium bridge	桥梁
+小桥	Minor bridge	桥梁
+高架桥	Viaduct; Elevated bridge	桥梁
+跨线桥	Fly-over bridge	桥梁
+公铁两用桥	Combined bridge; Multipurpose bridge	桥梁
+正交桥	Orthogonal bridge	桥梁
+斜交桥	Skew bridge	桥梁
+车桥耦合振动	Coupled vibration of train and bridge	桥梁力学
+挠度	Deflection	桥梁力学
+预拱度	Camber	桥梁力学
+桥下净空	Clearance under bridge	桥梁
+限高防护架	Warning portal	桥梁
+锥体护坡	Conic pitching	桥梁
+简支梁	Simply supported beam	梁部结构
+简支梁桥	Simply supported beam bridge	桥梁
+连续梁	Continuous beam	梁部结构
+连续梁桥	Continuous beam bridge	桥梁
+框架桥	Frame bridge	桥梁
+刚构桥	Rigid frame bridge	桥梁
+斜拉桥	Cable-stayed bridge	桥梁
+拱桥	Arch bridge	桥梁
+预应力混凝土梁	Prestressed concrete girder	梁部结构
+钢箱梁	Steel box girder	梁部结构
+钢桁梁	Steel truss girder	梁部结构
+结合梁	Composite girder	梁部结构
+箱梁	Box girder	梁部结构
+T梁	T-beam	梁部结构
+槽形梁	Trough girder	梁部结构
+支座	Bearing	桥梁构件
+固定支座	Fixed bearing	桥梁构件
+活动支座	Movable bearing	桥梁构件
+橡胶支座	Rubber bearing	桥梁构件
+盆式橡胶支座	Pot rubber bearing	桥梁构件
+桥面	Bridge deck	桥面系
+桥面铺装	Bridge deck pavement	桥面系
+桥面系	Bridge floor system	桥面系
+挡砟墙	Ballast wall	桥面系
+防护墙	Protection wall	桥面系
+桥梁护轨	Bridge guard rail	桥面系
+避车台	Refuge	桥面系
+桥墩	Pier	下部结构
+桥台	Abutment	下部结构
+明挖基础	Open cut foundation	基础
+桩基础	Pile foundation	基础
+沉井基础	Open caisson foundation	基础
+沉箱基础	Caisson foundation	基础
+围堰	Cofferdam	基础施工
+基坑护壁	Protection wall of foundation pit	基础施工
+铁路涵洞	Railway culvert	涵洞
+盖板涵	Slab culvert	涵洞
+框架箱涵	Frame box culvert	涵洞
+顶进桥涵	Jacked-in bridge or culvert	涵洞
+倒虹吸管	Inverted siphon pipe	涵洞
+制梁场	Beam fabrication yard	桥梁施工
+架桥机	Beam-erecting machine; Girder-erecting machine	桥梁施工
+悬臂灌筑法	Cantilevered concreting method	桥梁施工
+节段拼装法	Cantilevered assembling method	桥梁施工
+移动模架法	Movable scaffolding method	桥梁施工
+
+# --- 八、隧道与地下工程 ---
+隧道	Tunnel	隧道
+明洞	Open-cut tunnel	隧道
+隧道围岩	Tunnel surrounding rock	隧道
+围岩	Surrounding rock	隧道
+围岩分级	Tunnel surrounding rock classification	隧道
+围岩压力	Pressure of surrounding rock	隧道
+仰坡	Heading slope	隧道洞口
+隧道洞门	Tunnel portal	隧道洞口
+隧道拱部	Tunnel arch	隧道结构
+隧道边墙	Tunnel sidewall	隧道结构
+隧道仰拱	Tunnel invert	隧道结构
+仰拱	Tunnel invert	隧道结构
+隧道底板	Base slab of tunnel	隧道结构
+辅助坑道	Service gallery (adit)	辅助坑道
+横洞	Horizontal adit	辅助坑道
+平行导坑	Parallel heading	辅助坑道
+斜井	Inclined shaft	辅助坑道
+竖井	Vertical shaft	辅助坑道
+避车洞	Refuge	隧道附属
+监控量测	Monitoring	隧道监测
+空气动力学效应	Aerodynamic effect	隧道运营
+微压波	Micro-pressure wave	隧道运营
+洞口缓冲结构	Buffer structure of tunnel portal	隧道洞口
+瓦斯隧道	Tunnel in gas-bearing ground	特殊隧道
+喷射混凝土	Shotcrete	支护
+衬砌	Tunnel lining	支护衬砌
+喷锚衬砌	Shotcrete and bolt lining	支护衬砌
+复合式衬砌	Composite lining	支护衬砌
+初期支护	Primary support	支护衬砌
+二次衬砌	Secondary lining	支护衬砌
+超前支护	Advance support	支护衬砌
+超前锚杆	Advance anchor bolt	支护衬砌
+系统锚杆	Systematic bolt	支护衬砌
+超前小导管	Advance forepoling	支护衬砌
+管棚	Pipe-roof support	支护衬砌
+钢架	Steel arch	支护衬砌
+预留变形量	Deformation allowance	支护衬砌
+矿山法	Mining method	隧道工法
+喷锚构筑法	Shotcrete-bolt construction method	隧道工法
+盾构法	Shield method	隧道工法
+掘进机法	Tunnel boring machine (TBM) method	隧道工法
+TBM法	Tunnel boring machine (TBM) method	隧道工法
+沉埋法	Immersed tunnel method	隧道工法
+盾构工作井	Shield shaft	隧道施工
+管片	Segment	隧道结构
+导坑	Heading	隧道施工
+开挖面	Excavation face	隧道施工
+全断面法	Full face method	隧道工法
+分部开挖法	Sequential excavation method	隧道工法
+正台阶法	Top heading and bench method; Bench cut method	隧道工法
+预注浆	Pre-grouting	防排水及注浆
+径向注浆	Radial grouting	防排水及注浆
+回填注浆	Backfill grouting	防排水及注浆
+防水层	Waterproofing layer	防排水
+变形缝	Deformation joint	防排水
+施工缝	Construction joint	防排水
+止水条	Water stop strip	防排水
+止水带	Water stop tie	防排水
+盲管	French drain	防排水
+服务隧道	Service tunnel	防灾救援
+救援通道	Rescue gallery	防灾救援
+横通道	Connection gallery	防灾救援
+紧急救援站	Emergency rescue station	防灾救援
+
+# --- 九、站场与客运运输 ---
+编组站	Marshalling station	站场
+调车场	Shunting yard	站场
+咽喉区	Throat area	站场
+到发线	Receiving-departure track	站场
+牵出线	Shunting neck	站场
+安全线	Safety siding	站场
+避难线	Refuge siding	站场
+铁路旅客车站	Railway passenger station	客运
+集散厅	Concourse	客运站房
+候车室	Waiting room	客运站房
+检票口	Ticket check gate	客运站房
+高站台	Raised platform	站台
+低站台	Low platform	站台
+站台安全门	Platform safety door	站台
+雨棚	Platform awning	站台
+无障碍设施	Accessible facility	客运服务
+盲道	Tactile ground surface indicator	客运服务
+旅客引导系统	Passenger guidance system	客运服务
+综控平台	Integrated control platform	客运服务
+铁路口岸	Railway port	口岸联检
+一地两检	Juxtaposed border inspection	口岸联检
+两地两检	Border inspection respectively	口岸联检
+重点旅客	Passenger who needs care	客运运输
+公布票价	Announced fare	票务
+电子车票	Electronic ticket	票务
+旅行速度	Traveling speed	运营指标
+正点率	Punctuality rate	运营指标
+上座率	Occupancy rate	运营指标
+旅客周转量	Passenger-kilometer	运营指标
+
+# --- 十、通信、信号与牵引供电 ---
+铁路通信系统	Railway communication system	通信
+调度集中系统	Centralized traffic control system (CTC)	信号
+CTC	Centralized traffic control (CTC)	信号
+列车调度指挥系统	Train dispatching and command system (TDCS)	信号
+列控系统	Chinese train control system (CTCS)	列控
+CTCS	Chinese train control system (CTCS)	列控
+列车超速防护	Automatic train protection (ATP)	列控
+列车自动运行	Automatic train operation (ATO)	列控
+无线闭塞中心	Radio block center (RBC)	列控
+列控中心	Train control center (TCC)	列控
+应答器	Balise	列控
+计算机联锁	Computer based interlocking (CBI)	信号
+轨道电路	Track circuit	信号
+闭塞分区	Block section	信号
+移动闭塞	Moving block	信号
+进路	Route	行车信号
+牵引变电所	Traction substation	牵引供电
+自耦变压器	Autotransformer (AT)	牵引供电
+接触网	Overhead contact system (OCS)	接触网
+承力索	Messenger wire	接触网
+接触线	Contact wire	接触网
+吊弦	Dropper	接触网
+弹性吊索	Stitch wire	接触网
+定位器	Steady arm	接触网
+腕臂	Cantilever	接触网
+硬横跨	Portal structure	接触网
+软横跨	Head-span	接触网
+拉出值	Stagger	接触网
+电分相	Phase break	接触网
+电分段	Electrical sectioning	接触网
+受电弓	Pantograph	弓网
+弓网关系	Interaction of pantograph and contact lines	弓网
+
+# --- 十一、养路机械、施工验收与工经 ---
+综合检测车	Comprehensive inspecting train	检测装备
+捣固车	Tamping machine	养路机械
+动力稳定车	Dynamic track stabilizer	养路机械
+钢轨打磨列车	Rail grinding train	养路机械
+旁站	On-site supervision	施工监理
+见证取样	Witnessed sampling and testing	质量检测
+检验批	Inspection lot	质量验收
+主控项目	Critical item	质量验收
+工程量清单	Bill of Quantities (BOQ)	工程经济
+单价报价	Unit rate pricing	工程经济
+变更指令	Variation Order (VO)	合同管理
+质保金	Retention money	合同管理

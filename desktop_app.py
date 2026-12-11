@@ -26,6 +26,7 @@ from core.hardware import detect
 from core.portable import (
     APP_DISPLAY_NAME,
     AUDIO_SOURCE_CHOICES,
+    normalize_audio_source,
     DOWNLOAD_SOURCE_CHOICES,
     QUALITY_PRESETS,
     REFINE_CHOICES,
@@ -268,9 +269,8 @@ def find_app_browser() -> str | None:
 
 def subtitle_page_url(port: str | int, audio_source: str = "agent_mix") -> str:
     """构造带前置收音参数与自动进入标识的字幕页地址。"""
-    src_param = "agent" if audio_source == "agent_mix" else audio_source
-    if src_param not in ("mic", "tab", "mix", "agent"):
-        src_param = "mic"
+    norm = normalize_audio_source(audio_source)
+    src_param = "agent" if norm == "agent_mix" else norm
     autostart = "1" if src_param in ("agent", "mic") else "0"
     return f"http://localhost:{port}/subtitle?source={src_param}&autostart={autostart}"
 
@@ -514,7 +514,7 @@ class DesktopApp:
         cur_target = str(cfg.get("target_lang") or env_vals["TARGET_LANG"])
         raw_preset = str(cfg.get("quality_preset") or "balanced")
         cur_preset = "balanced" if raw_preset == "auto" else raw_preset
-        cur_audio = str(cfg.get("audio_source") or "agent_mix")
+        cur_audio = normalize_audio_source(cfg.get("audio_source"))
         cur_denoise = bool(cfg.get("denoise", env_vals.get("AUDIO_DENOISE", "1") != "0"))
         cur_autolaunch = bool(cfg.get("auto_launch_subtitle", False))
         cur_refine_tier = _resolve_cfg_refine_tier(cfg, env_vals)
@@ -985,7 +985,7 @@ class DesktopApp:
         raw_preset = str(cfg.get("quality_preset") or "balanced")
         preset = "balanced" if raw_preset == "auto" else raw_preset
         denoise = bool(cfg.get("denoise", settings.get("AUDIO_DENOISE", "1") != "0"))
-        self._audio_source = str(cfg.get("audio_source") or "agent_mix")
+        self._audio_source = normalize_audio_source(cfg.get("audio_source"))
         auto_launch = bool(cfg.get("auto_launch_subtitle", False))
         refine_tier = _resolve_cfg_refine_tier(cfg, settings)
 
@@ -1061,7 +1061,7 @@ class DesktopApp:
             ("识别与翻译方向：", f"{_ASR_LANG_TO_ZH.get(asr_lang, asr_lang)}  →  {_TARGET_TO_ZH.get(target_lang, target_lang)}"),
             ("方案与辅助开关：", f"{_PRESET_TO_ZH.get(preset, _PRESET_TO_ZH['balanced'])} | 智能降噪：{'开' if denoise else '关'} | {_REFINE_TO_ZH.get(refine_tier, REFINE_CHOICES[0][1])}"),
             *spec_rows,
-            ("默认收音：", _AUDIO_TO_ZH.get(self._audio_source, "电脑声音 + 麦克风")),
+            ("默认收音：", _AUDIO_TO_ZH.get(self._audio_source, AUDIO_SOURCE_CHOICES[0][1])),
             ("保存与导出位置：", str(self.data_dir / "exports")),
         ]
         s_grid = tk.Frame(summary, bg=CARD)

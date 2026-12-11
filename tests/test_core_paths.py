@@ -10,7 +10,7 @@ from tests._bootstrap import ROOT
 
 sys.path.insert(0, str(ROOT))
 import core.paths as core_paths  # noqa: E402
-from core.paths import (APP_DIR, default_terms_path, find_gguf, find_llama_server,  # noqa: E402
+from core.paths import (APP_DIR, default_glossaries_dir, default_terms_path, find_gguf, find_llama_server,  # noqa: E402
                         find_refine_gguf, install_hint, is_windows, model_dir)
 
 
@@ -32,7 +32,8 @@ class TestPaths(unittest.TestCase):
         self.assertEqual(is_windows(), sys.platform.startswith("win"))
 
     def test_default_terms_path(self):
-        self.assertEqual(default_terms_path(), str(APP_DIR / "terms.txt"))
+        self.assertEqual(default_glossaries_dir(), str(APP_DIR / "glossaries"))
+        self.assertEqual(default_terms_path(), str(APP_DIR / "glossaries" / "交通工程.txt"))
 
     def test_model_dir_honours_env_override(self):
         self.assertEqual(model_dir(), self.dir.resolve())

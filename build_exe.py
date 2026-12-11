@@ -207,7 +207,7 @@ def build_exe(
         "audio_agent.py",
         "menu.py",
         "subtitle.html",
-        "terms.txt",
+        "glossaries",
         ".env.example",
         "使用说明.md",
     ]
@@ -227,7 +227,7 @@ def build_exe(
         src = ROOT / f
         if src.is_file():
             cmd.extend(["--add-data", f"{src}{add_data_sep}."])
-    for d in ("core", "assets"):
+    for d in ("core", "assets", "glossaries"):
         src_d = ROOT / d
         if src_d.is_dir():
             cmd.extend(["--add-data", f"{src_d}{add_data_sep}{d}"])
@@ -258,7 +258,7 @@ def build_exe(
         shutil.rmtree(PORTABLE_DIR)
     PORTABLE_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copy2(built_exe, PORTABLE_DIR / APP_EXE_NAME)
-    for extra in ("使用说明.md", "terms.txt", ".env.example"):
+    for extra in ("使用说明.md", ".env.example"):
         p = ROOT / extra
         if p.is_file():
             shutil.copy2(p, PORTABLE_DIR / extra)
