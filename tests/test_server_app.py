@@ -74,6 +74,10 @@ class TestServerApp(unittest.TestCase):
         self.terms_path.write_text("法力涌动\tMana Surge\t技能\n", encoding="utf-8")
 
         self.srv.TERMS_FILE = str(self.terms_path)
+        self.srv.GLOSSARIES_DIR = str(ROOT / "glossaries")
+        self.srv.ACTIVE_GLOSSARY = self.srv.DEFAULT_GLOSSARY_ID
+        self.srv._glossary_override = False
+        self.srv._terms_source_key = None
         self.srv._terms_mtime = 0.0
         self.srv._terms_prompt = ""
         self.srv.ACCESS_TOKEN = ""
@@ -236,6 +240,52 @@ class TestServerApp(unittest.TestCase):
             self.assertEqual(r_del.status_code, 200)
             self.assertEqual(r_del.json()["removed"], 1)
             self.assertEqual(len(client.get("/terms").json()["entries"]), 1)
+
+    def test_glossaries_listing_switching_and_cache_isolation(self):
+        gdir = Path(self._tmp.name) / "glossaries"
+        gdir.mkdir()
+        (gdir / "交通工程.txt").write_text("# @name: 交通工程\n隧道\tTunnel\n路基\tSubgrade\n", encoding="utf-8")
+        (gdir / "custom.csv").write_text("# @name: 自定义电力\n中文,英文\n牵引变电所,Traction substation\n", encoding="utf-8")
+        self.srv.GLOSSARIES_DIR = str(gdir)
+        self.srv.TERMS_FILE = self.srv._DEFAULT_TERMS_FILE
+        self.srv.ACTIVE_GLOSSARY = "交通工程"
+        self.srv._glossary_override = False
+        self.srv._terms_source_key = None
+        self.srv._terms_mtime = 0.0
+        self.srv.ACCESS_TOKEN = ""
+
+        client, _ = self._make_client()
+        with client:
+            # GET /subtitle establishes local write session cookie for POST /config
+            self.assertEqual(client.get("/subtitle").status_code, 200)
+            res = client.get("/glossaries")
+            self.assertEqual(res.status_code, 200)
+            data = res.json()
+            self.assertEqual(data["active"], "交通工程")
+            ids = [item["id"] for item in data["glossaries"]]
+            self.assertEqual(ids[0], "交通工程")
+            self.assertIn("custom", ids)
+            self.assertEqual(ids[-1], "none")
+
+            h = client.get("/health").json()
+            self.assertEqual(h["glossary"], "交通工程")
+            self.assertEqual(h["glossary_count"], 2)
+
+            key_traffic = self.srv._cache_key({"start": 1.0}, "隧道贯通")
+            self.assertIn("Tunnel", self.srv.build_prompt("隧道贯通", "英语"))
+
+            sw = client.post("/config", json={"glossary": "none"})
+            self.assertEqual(sw.status_code, 200)
+            self.assertEqual(sw.json()["glossary"], "none")
+            key_none = self.srv._cache_key({"start": 1.0}, "隧道贯通")
+            self.assertNotEqual(key_traffic, key_none)
+            self.assertNotIn("Tunnel", self.srv.build_prompt("隧道贯通", "英语"))
+
+            sw2 = client.post("/config", json={"glossary": "custom"})
+            self.assertEqual(sw2.status_code, 200)
+            self.assertEqual(sw2.json()["glossary"], "custom")
+            self.assertEqual(sw2.json()["glossary_name"], "自定义电力")
+            self.assertIn("Traction substation", self.srv.build_prompt("牵引变电所投运", "英语"))
 
     def test_ws_rejects_non_full_mode_bad_origin_bad_token_and_session_limit(self):
         from starlette.websockets import WebSocketDisconnect

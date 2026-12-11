@@ -29,11 +29,33 @@ function loadCapture(mediaDevices) {
   return context;
 }
 
-test('stopping tab capture releases its audio and video tracks', async () => {
+test('stopping mix capture releases mic, audio, and video tracks', async () => {
+  const mic = track();
   const audio = track();
   const video = track();
-  const context = loadCapture({ getDisplayMedia: async () => new MediaStream([audio, video]) });
-  context.streams = await context.acquireStreams('tab');
+  const context = loadCapture({
+    getUserMedia: async () => new MediaStream([mic]),
+    getDisplayMedia: async () => new MediaStream([audio, video]),
+  });
+  context.streams = await context.acquireStreams('mix');
+  assert.equal(context.streams.length, 2);
+  context.cleanupAudioCapture();
+  assert.equal(mic.stopped, true);
+  assert.equal(audio.stopped, true);
+  assert.equal(video.stopped, true);
+});
+
+test('mix mode falls back to tab audio only when microphone is unavailable', async () => {
+  const audio = track();
+  const video = track();
+  const context = loadCapture({
+    getUserMedia: async () => { throw Error('NotFoundError: Requested device not found'); },
+    getDisplayMedia: async () => new MediaStream([audio, video]),
+  });
+  context.hint = { textContent: '' };
+  context.streams = await context.acquireStreams('mix');
+  assert.equal(context.streams.length, 1);
+  assert.match(context.hint.textContent, /仅采集浏览器标签页声音/);
   context.cleanupAudioCapture();
   assert.equal(audio.stopped, true);
   assert.equal(video.stopped, true);

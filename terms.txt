@@ -1,8 +1,0 @@
-# 术语库：源词<TAB>目标词<TAB>备注
-# 以 # 开头的行会被忽略；每行前置到翻译 prompt，保证译法一致
-# 格式：源词 [Tab] 目标词 [Tab] 备注（备注可省略）
-法力涌动	Mana Surge	技能名
-冷却缩减	Cooldown Reduction	属性
-大招	Ultimate	游戏术语
-蓝耗	Mana Cost	游戏术语
-对局节奏	Game Pace	游戏术语

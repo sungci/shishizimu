@@ -47,7 +47,7 @@ DEPENDENCIES: tuple[tuple[str, str], ...] = (
 )
 
 PIP_MIRROR = "https://pypi.tuna.tsinghua.edu.cn/simple"
-REQUIRED_FILES: tuple[str, ...] = ("terms.txt", "subtitle.html", "03_server.py", "start.py")
+REQUIRED_FILES: tuple[str, ...] = ("glossaries/交通工程.txt", "subtitle.html", "03_server.py", "start.py")
 CHECK_PORTS: tuple[int, ...] = (8000, 8080)
 
 # Python 版本策略：3.11~3.13 官方支持，3.14 可用但仅警告、不阻断启动。

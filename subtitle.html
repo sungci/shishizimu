@@ -56,25 +56,14 @@
     background:#132a20; color:#86efac; border:1px solid #1e5638;
   }
   button:disabled { background:#334155; color:#94a3b8; cursor:not-allowed; }
-  #termsPanel, #exportPanel {
+  #exportPanel {
     display:none; background:#111620; border-bottom:1px solid #1f2633;
     padding:10px 20px; font-size:12.5px; color:#cbd5e1;
   }
-  #termsPanel.open, #exportPanel.open { display:block; }
+  #exportPanel.open { display:block; }
   .export-grid { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
   .export-field { display:inline-flex; align-items:center; gap:6px; }
   .export-dir-input { min-width:240px; width:320px; max-width:48vw; }
-  .terms-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
-  .terms-list { display:flex; gap:8px; flex-wrap:wrap; max-height:100px; overflow-y:auto; }
-  .term-chip {
-    display:inline-flex; align-items:center; gap:6px;
-    background:#19202d; border:1px solid #2e384b; border-radius:14px;
-    padding:3px 10px; font-size:12px;
-  }
-  .term-chip button {
-    background:transparent; color:#94a3b8; padding:0 2px; font-size:13px; line-height:1;
-  }
-  .term-chip button:hover { color:#f87171; }
   #stageWrap { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; width:100%; }
   #stage {
     flex:1; padding: 8px clamp(10px, 1.4vw, 20px); overflow-y:auto;
@@ -174,10 +163,9 @@
   <div class="controls">
     <label class="ctl-label" for="source">音频</label>
     <select id="source">
-      <option value="mic">麦克风（本机发言）</option>
-      <option value="tab">浏览器标签页（网页会议）</option>
-      <option value="mix">麦克风 + 标签页（双轨）</option>
-      <option value="agent">电脑声音（会议客户端）</option>
+      <option value="agent" selected>电脑声音+麦克风（会议客户端）</option>
+      <option value="mic">麦克风（本地会议）</option>
+      <option value="mix">浏览器标签页+麦克风（网页会议）</option>
     </select>
     <label class="ctl-label" for="asrLang">识别</label>
     <select id="asrLang" title="语音识别语言">
@@ -200,24 +188,17 @@
     <button id="denoiseBtn" class="toggle-on" type="button" title="自动过滤环境杂音">智能降噪: 开</button>
     <button id="refineBtn" class="secondary" type="button" style="display:none;" title="使用内置模型修正口语断句与同音错字">润色: 关</button>
     <button id="scrollLockBtn" class="secondary" type="button" title="锁定当前阅读位置，不被底部新字幕上推">锁定屏幕</button>
-    <button id="termsBtn" class="secondary" type="button">专属词表</button>
+    <label class="ctl-label" for="glossarySel">术语表</label>
+    <select id="glossarySel" title="选择行业术语表以优化识别与翻译（默认交通工程）">
+      <option value="交通工程" selected>交通工程</option>
+      <option value="none">不使用术语表</option>
+    </select>
     <button id="exportBtn" class="secondary" type="button">导出记录</button>
     <button id="clearBtn" class="secondary" type="button">清屏</button>
     <span><span class="dot" id="dot"></span><span id="status">未连接</span></span>
     <button id="btn" type="button">开始字幕</button>
   </div>
 </header>
-
-<div id="termsPanel">
-  <div class="terms-row">
-    <strong>自定义词汇对照（添加后立即生效）：</strong>
-    <input id="termSrc" type="text" placeholder="原文词汇（如：法力涌动）" />
-    <input id="termDst" type="text" placeholder="指定译法（如：Mana Surge）" />
-    <button id="termAddBtn" type="button">添加词汇</button>
-    <span id="termMsg" style="color:#94a3b8;"></span>
-  </div>
-  <div class="terms-list" id="termsList"></div>
-</div>
 
 <div id="exportPanel">
   <div class="export-grid">
@@ -280,8 +261,7 @@ const hint = document.getElementById('hint');
 const preview = document.getElementById('sharePreview');
 const scrollBtn = document.getElementById('scrollBtn');
 const clearBtn = document.getElementById('clearBtn');
-const termsBtn = document.getElementById('termsBtn');
-const termsPanel = document.getElementById('termsPanel');
+const glossarySel = document.getElementById('glossarySel');
 const exportBtn = document.getElementById('exportBtn');
 const exportPanel = document.getElementById('exportPanel');
 const exportFormat = document.getElementById('exportFormat');
@@ -291,11 +271,6 @@ const exportPickBtn = document.getElementById('exportPickBtn');
 const exportOpenDirBtn = document.getElementById('exportOpenDirBtn');
 const exportDoBtn = document.getElementById('exportDoBtn');
 const exportMsg = document.getElementById('exportMsg');
-const termSrc = document.getElementById('termSrc');
-const termDst = document.getElementById('termDst');
-const termAddBtn = document.getElementById('termAddBtn');
-const termMsg = document.getElementById('termMsg');
-const termsList = document.getElementById('termsList');
 const metaInfo = document.getElementById('metaInfo');
 
 const pageQuery = new URLSearchParams(location.search);
@@ -649,22 +624,29 @@ function renderLines(lines, pendingText = '') {
 
 async function acquireStreams(mode) {
   const out = [];
+  let micFallback = false;
   if (mode === 'mic' || mode === 'mix') {
-    let mic;
+    let mic = null;
     try {
-      mic = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: false,
-          autoGainControl: false,
-          channelCount: 1,
-          sampleRate: 16000,
-        }
-      });
-    } catch (e) {
-      mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      try {
+        mic = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: false,
+            autoGainControl: false,
+            channelCount: 1,
+            sampleRate: 16000,
+          }
+        });
+      } catch (e) {
+        mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+      out.push(mic);
+    } catch (micErr) {
+      if (mode === 'mic') throw micErr;
+      // 浏览器标签页+麦克风模式下，无可用麦克风或未授权时降级为仅采标签页音频
+      micFallback = true;
     }
-    out.push(mic);
   }
   if (mode === 'tab' || mode === 'mix') {
     try {
@@ -690,6 +672,9 @@ async function acquireStreams(mode) {
       for (const stream of out) stream.getTracks().forEach(track => track.stop());
       throw error;
     }
+  }
+  if (micFallback && typeof hint !== 'undefined' && hint) {
+    hint.textContent = '未检测到可用麦克风或未授权，已自动切换为仅采集浏览器标签页声音。';
   }
   return out;
 }
@@ -972,10 +957,9 @@ refineBtn.addEventListener('click', () => {
 
 sourceSel.addEventListener('change', () => {
   const tips = {
-    mic: '当前收音：麦克风（适合面对面交流或本机发言）。',
-    tab: '当前收音：网页会议标签页（点击右上角「开始字幕」后，在弹窗中选择标签页并勾选「分享标签页音频」）。',
-    mix: '当前收音：麦克风 + 网页标签页（建议佩戴耳机避免回声）。',
-    agent: '当前收音：电脑会议声音（已连接桌面端音频捕获，点击「开始字幕」即可实时显示）。'
+    agent: '当前收音：电脑声音+麦克风（已连接桌面端双轨捕获，点击「开始字幕」即可实时显示）。',
+    mic: '当前收音：麦克风（适合面对面交流或本地会议发言）。',
+    mix: '当前收音：浏览器标签页+麦克风（在弹窗中选择标签页并勾选「分享标签页音频」；无麦克风时自动仅采标签页）。'
   };
   hint.textContent = tips[sourceSel.value] || '';
   if (watchWs) {
@@ -987,42 +971,6 @@ sourceSel.addEventListener('change', () => {
   } else if (ws && ws.readyState === WebSocket.OPEN && stopping) {
     pendingSourceSwitch = true;
   }
-});
-
-async function refreshTerms() {
-  try {
-    const r = await fetch('/terms');
-    if (!r.ok) return;
-    const data = await r.json();
-    termsList.textContent = '';
-    for (const item of (data.entries || [])) {
-      const chip = document.createElement('span');
-      chip.className = 'term-chip';
-      const label = document.createElement('span');
-      label.textContent = `${item.src} → ${item.dst}`;
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.title = '删除术语';
-      del.textContent = '×';
-      del.addEventListener('click', async () => {
-        const res = await fetch('/terms' + tokenQuery(), {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ src: item.src }),
-        });
-        if (res.ok) refreshTerms();
-        else termMsg.textContent = '删除失败，请从桌面端重新打开窗口后重试';
-      });
-      chip.append(label, del);
-      termsList.appendChild(chip);
-    }
-  } catch (e) {}
-}
-
-termsBtn.addEventListener('click', () => {
-  exportPanel.classList.remove('open');
-  const open = termsPanel.classList.toggle('open');
-  if (open) refreshTerms();
 });
 
 let exportFilenameDirty = false;
@@ -1065,7 +1013,6 @@ async function refreshExportDefaults() {
 }
 
 exportBtn.addEventListener('click', () => {
-  termsPanel.classList.remove('open');
   const open = exportPanel.classList.toggle('open');
   if (open) {
     exportMsg.textContent = '';
@@ -1164,34 +1111,27 @@ exportDoBtn.addEventListener('click', async () => {
   }
 });
 
-termAddBtn.addEventListener('click', async () => {
-  const src = termSrc.value.trim();
-  const dst = termDst.value.trim();
-  if (!src || !dst) {
-    termMsg.textContent = '请输入原文词汇与指定译法';
-    return;
-  }
-  termAddBtn.disabled = true;
-  try {
-    const r = await fetch('/terms' + tokenQuery(), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ src, dst }),
-    });
-    const data = await r.json().catch(() => ({}));
-    if (r.ok) {
-      termSrc.value = '';
-      termDst.value = '';
-      termMsg.textContent = `已添加「${src} → ${dst}」，立即生效`;
-      refreshTerms();
-    } else {
-      termMsg.textContent = data.error || '添加失败';
+let lastGlossariesSig = '';
+function syncGlossaryOptions(list, activeId) {
+  if (!Array.isArray(list) || !list.length) return;
+  const sig = list.map((g) => `${g.id}:${g.name}`).join('|');
+  if (sig !== lastGlossariesSig) {
+    lastGlossariesSig = sig;
+    glossarySel.textContent = '';
+    for (const item of list) {
+      const opt = document.createElement('option');
+      opt.value = item.id;
+      opt.textContent = item.name;
+      glossarySel.appendChild(opt);
     }
-  } catch (e) {
-    termMsg.textContent = '网络错误';
-  } finally {
-    termAddBtn.disabled = false;
   }
+  if (activeId && Array.from(glossarySel.options).some((o) => o.value === activeId)) {
+    glossarySel.value = activeId;
+  }
+}
+
+glossarySel.addEventListener('change', () => {
+  pushConfig({ glossary: glossarySel.value });
 });
 
 async function pollHealth() {
@@ -1206,6 +1146,7 @@ async function pollHealth() {
     if (h.target && ['英语', '简体中文', '双语互译', '不翻译'].includes(h.target)) {
       targetLangSel.value = h.target;
     }
+    syncGlossaryOptions(h.glossaries, h.glossary);
     if (typeof h.denoise === 'boolean') {
       denoiseEnabled = h.denoise;
       denoiseBtn.textContent = denoiseEnabled ? '智能降噪: 开' : '智能降噪: 关';
@@ -1222,18 +1163,20 @@ async function pollHealth() {
     }
     const langLabels = { auto: '中英自动识别', zh: '中文为主', en: '英文为主' };
     const refTag = refineAvailable ? (refineEnabled ? ' · 内置润色:开' : ' · 内置润色:关') : '';
-    metaInfo.textContent = `当前模式：${langLabels[h.asr_lang] || '中英自动'} → ${h.target || '双语互译'}${refTag}`;
+    const gTag = (h.glossary && h.glossary !== 'none') ? ` · 术语表:${h.glossary_name || h.glossary}` : '';
+    metaInfo.textContent = `当前模式：${langLabels[h.asr_lang] || '中英自动'} → ${h.target || '双语互译'}${gTag}${refTag}`;
   } catch (e) {}
 }
 
 (function applyLaunchQuery() {
   try {
     const params = new URLSearchParams(location.search);
-    const src = params.get('source');
-    if (src && ['mic', 'tab', 'mix', 'agent'].includes(src)) {
+    const rawSrc = params.get('source');
+    const src = rawSrc === 'tab' ? 'mix' : rawSrc;
+    if (src && ['mic', 'mix', 'agent'].includes(src)) {
       sourceSel.value = src;
-      sourceSel.dispatchEvent(new Event('change'));
     }
+    sourceSel.dispatchEvent(new Event('change'));
     pollHealth().finally(() => {
       if (params.get('autostart') === '1' && ['agent', 'mic'].includes(sourceSel.value)) {
         if (!btn.disabled && btn.textContent === '开始字幕') {

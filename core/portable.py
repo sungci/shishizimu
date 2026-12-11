@@ -114,11 +114,10 @@ RUNTIME_FILES: tuple[str, ...] = (
     "audio_agent.py",
     "menu.py",
     "subtitle.html",
-    "terms.txt",
     ".env.example",
     "使用说明.md",
 )
-RUNTIME_DIRS: tuple[str, ...] = ("core", "assets")
+RUNTIME_DIRS: tuple[str, ...] = ("core", "assets", "glossaries")
 
 LogFn = Callable[[str], None]
 ProgressFn = Callable[[float, str], None]
@@ -135,11 +134,22 @@ QUALITY_PRESETS: tuple[tuple[str, str], ...] = (
 )
 
 AUDIO_SOURCE_CHOICES: tuple[tuple[str, str], ...] = (
-    ("agent_mix", "电脑声音 + 麦克风（腾讯会议/Zoom 等线上会议推荐）"),
-    ("mic", "仅麦克风（面对面交谈 / 本机发言）"),
-    ("tab", "网页会议标签页（浏览器端会议）"),
-    ("mix", "麦克风 + 网页标签页（网页双方对话）"),
+    ("agent_mix", "电脑声音+麦克风（会议客户端）"),
+    ("mic", "麦克风（本地会议）"),
+    ("mix", "浏览器标签页+麦克风（网页会议）"),
 )
+
+
+def normalize_audio_source(raw: str | None) -> str:
+    """规范化收音来源选项（兼容旧版 tab，默认电脑声音+麦克风）。"""
+    val = str(raw or "").strip().lower()
+    if val in ("agent_mix", "agent"):
+        return "agent_mix"
+    if val == "mic":
+        return "mic"
+    if val in ("mix", "tab"):
+        return "mix"
+    return "agent_mix"
 
 
 def hf_repo_id_for_asr(model_size: str) -> str:
@@ -1749,6 +1759,7 @@ def save_user_preferences(
     """仅保存用户的语音/翻译/收音与目录偏好（更新 .env 与 portable.json）。"""
     inst = Path(install_dir).expanduser().resolve()
     data = inst if portable_mode else Path(data_dir).expanduser().resolve()
+    audio_source = normalize_audio_source(audio_source)
     eff_source = normalize_download_source(download_source if download_source is not None else mirror)
     env_file = inst / ".env"
     enabled_ref, norm_ref, ref_env = _refine_env_updates(refine_tier)
@@ -1819,6 +1830,7 @@ def run_auto_setup(
 
     inst = Path(install_dir).expanduser().resolve()
     data = inst if portable_mode else Path(data_dir).expanduser().resolve()
+    audio_source = normalize_audio_source(audio_source)
     eff_source = normalize_download_source(mirror if mirror is not None else download_source)
 
     progress(0.05, "1/5 正在适配本机配置...")

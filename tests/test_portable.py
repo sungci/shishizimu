@@ -167,9 +167,13 @@ class TestDesktopAppHelpers(unittest.TestCase):
             )
 
     def test_subtitle_page_url_maps_audio_source(self):
+        self.assertEqual([k for k, _ in portable.AUDIO_SOURCE_CHOICES], ["agent_mix", "mic", "mix"])
+        self.assertEqual(portable.normalize_audio_source("tab"), "mix")
+        self.assertEqual(portable.normalize_audio_source("unknown"), "agent_mix")
         self.assertEqual(desktop_app.subtitle_page_url(8000, "agent_mix"), "http://localhost:8000/subtitle?source=agent&autostart=1")
         self.assertEqual(desktop_app.subtitle_page_url(8000, "mic"), "http://localhost:8000/subtitle?source=mic&autostart=1")
-        self.assertEqual(desktop_app.subtitle_page_url(8000, "tab"), "http://localhost:8000/subtitle?source=tab&autostart=0")
+        self.assertEqual(desktop_app.subtitle_page_url(8000, "mix"), "http://localhost:8000/subtitle?source=mix&autostart=0")
+        self.assertEqual(desktop_app.subtitle_page_url(8000, "tab"), "http://localhost:8000/subtitle?source=mix&autostart=0")
 
     def test_desktop_agent_command_is_accepted_by_audio_agent(self):
         from audio_agent import parse_args

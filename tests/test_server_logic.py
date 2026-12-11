@@ -13,11 +13,26 @@ import time
 import unittest
 from pathlib import Path
 
+from core.glossary import (
+    DEFAULT_GLOSSARY_ID,
+    NONE_GLOSSARY_ID,
+    NONE_GLOSSARY_LABEL,
+    format_terms_prompt,
+    load_glossary_file,
+    match_terms_for_text,
+    resolve_glossary_path,
+)
 from tests._bootstrap import ROOT
 
 sys.path.insert(0, str(ROOT))
 
-WANTED = ("get_terms_prompt", "build_prompt", "line_key")
+WANTED = (
+    "_current_glossary_path",
+    "_reload_glossary_if_needed",
+    "get_terms_prompt",
+    "build_prompt",
+    "line_key",
+)
 
 
 def load_pure_functions() -> dict:
@@ -29,14 +44,31 @@ def load_pure_functions() -> dict:
     found = {node.name for node in nodes}
     if found != set(WANTED):
         raise AssertionError(f"03_server.py 缺少待测试纯函数：{set(WANTED) - found}")
+    default_file = str(ROOT / "glossaries" / "交通工程.txt")
     namespace = {
         "os": os,
         "time": time,
+        "Path": Path,
         "log": logging.getLogger("test-server-logic"),
         "TARGET_LANG_FULL": "英语",
-        "TERMS_FILE": str(ROOT / "terms.txt"),
+        "DEFAULT_GLOSSARY_ID": DEFAULT_GLOSSARY_ID,
+        "NONE_GLOSSARY_ID": NONE_GLOSSARY_ID,
+        "NONE_GLOSSARY_LABEL": NONE_GLOSSARY_LABEL,
+        "_DEFAULT_TERMS_FILE": default_file,
+        "GLOSSARIES_DIR": str(ROOT / "glossaries"),
+        "TERMS_FILE": default_file,
+        "ACTIVE_GLOSSARY": DEFAULT_GLOSSARY_ID,
+        "_glossary_override": False,
         "_terms_mtime": 0.0,
         "_terms_prompt": "",
+        "_terms_entries": [],
+        "_terms_asr_hints": [],
+        "_terms_name": DEFAULT_GLOSSARY_ID,
+        "_terms_source_key": None,
+        "load_glossary_file": load_glossary_file,
+        "resolve_glossary_path": resolve_glossary_path,
+        "match_terms_for_text": match_terms_for_text,
+        "format_terms_prompt": format_terms_prompt,
     }
     code = compile(ast.Module(body=nodes, type_ignores=[]), "03_server.py", "exec")
     exec(code, namespace)  # noqa: S102 - 只执行从本地源码抽取的纯函数
@@ -132,6 +164,14 @@ class TestBuildPrompt(unittest.TestCase):
         self.assertEqual(
             PURE["build_prompt"]("你好"),
             "将以下文本翻译为英语，注意只需要输出翻译后的结果，不要额外解释：\n你好")
+
+    def test_prompt_dynamic_sentence_matching(self):
+        PURE["get_terms_prompt"] = self._old
+        prompt = PURE["build_prompt"]("该标段采用双块式无砟轨道与简支梁")
+        self.assertIn("双块式无砟轨道 翻译成 Bi-block ballastless track", prompt)
+        self.assertIn("简支梁 翻译成 Simply supported beam", prompt)
+        # Unrelated terms must NOT bloat MT context
+        self.assertNotIn("Marshalling station", prompt)
 
 
 if __name__ == "__main__":

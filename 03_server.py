@@ -24,6 +24,7 @@ import time
 from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import urlparse
 
 try:
@@ -48,9 +49,21 @@ from core.exporter import (
     export_records, open_directory, pick_directory,
 )
 from core.journal import LiveSessionJournal
+from core.glossary import (
+    DEFAULT_GLOSSARY_ID,
+    NONE_GLOSSARY_ID,
+    NONE_GLOSSARY_LABEL,
+    format_refine_glossary_hint,
+    format_terms_prompt,
+    list_glossaries,
+    load_glossary_file,
+    match_terms_for_text,
+    normalize_glossary_id,
+    resolve_glossary_path,
+)
 from core.paths import (
-    cublas12_available, default_terms_path, ensure_cuda_dll_dirs,
-    hf_model_cached, prepend_bin_to_path,
+    cublas12_available, default_glossaries_dir, default_terms_path,
+    ensure_cuda_dll_dirs, hf_model_cached, prepend_bin_to_path,
 )
 from core.speaker import SpeakerDiarizer
 from core.wlk_compat import build_wlk_config
@@ -99,7 +112,13 @@ SPEAKER_DIARIZATION = os.getenv("SPEAKER_DIARIZATION", "1") not in ("0", "false"
 ACCESS_TOKEN = os.getenv("ACCESS_TOKEN", "")
 LOCAL_SESSION_COOKIE = f"subtitle_session_{PORT}"
 _local_session_key = secrets.token_urlsafe(32)
-TERMS_FILE = os.getenv("TERMS_FILE", default_terms_path())
+_DEFAULT_TERMS_FILE = default_terms_path()
+GLOSSARIES_DIR = os.getenv("GLOSSARIES_DIR", default_glossaries_dir())
+TERMS_FILE = os.getenv("TERMS_FILE", _DEFAULT_TERMS_FILE)
+ACTIVE_GLOSSARY = normalize_glossary_id(
+    os.getenv("GLOSSARY") or (Path(TERMS_FILE).stem if os.getenv("TERMS_FILE") else DEFAULT_GLOSSARY_ID),
+    fallback=DEFAULT_GLOSSARY_ID,
+)
 CACHE_MAX = int(os.getenv("CACHE_MAX", "300"))
 MAX_SESSIONS = int(os.getenv("MAX_SESSIONS", "2"))
 FRAME_THRESHOLD = int(os.getenv("FRAME_THRESHOLD", "18"))
@@ -197,59 +216,101 @@ wlk_config = build_wlk_config(WhisperLiveKitConfig, WLK_DESIRED_CONFIG, warn=log
 
 
 # ---------------------------------------------------------------------------
-# Glossary (hot reloadable)
+# Glossary (hot reloadable & selectable folder)
 # ---------------------------------------------------------------------------
 _terms_mtime = 0.0
 _terms_prompt = ""
+_terms_entries: list[dict[str, str]] = []
+_terms_asr_hints: list[str] = []
+_terms_name = DEFAULT_GLOSSARY_ID
+_terms_source_key: tuple[str, bool, str, str] | None = None
+_glossary_override = False
 _terms_lock = threading.Lock()
 
 
-def parse_terms_entries() -> list[dict[str, str]]:
-    """Return structured glossary entries from TERMS_FILE."""
-    entries: list[dict[str, str]] = []
-    try:
-        with open(TERMS_FILE, encoding="utf-8") as f:
-            for raw in f:
-                line = raw.strip()
-                if not line or line.startswith("#"):
-                    continue
-                cols = [c.strip() for c in line.split("\t") if c.strip()]
-                if len(cols) >= 2:
-                    entries.append({
-                        "src": cols[0],
-                        "dst": cols[1],
-                        "note": cols[2] if len(cols) >= 3 else "",
-                    })
-    except OSError:
-        return []
-    return entries
+def _current_glossary_path() -> Path | None:
+    if ACTIVE_GLOSSARY == NONE_GLOSSARY_ID:
+        return None
+    if not _glossary_override and TERMS_FILE != _DEFAULT_TERMS_FILE:
+        return Path(TERMS_FILE)
+    return resolve_glossary_path(ACTIVE_GLOSSARY, GLOSSARIES_DIR, legacy_file=TERMS_FILE)
 
 
-def get_terms_prompt() -> str:
-    """Re-read terms.txt when its mtime changes (review: feedback loop)."""
-    global _terms_mtime, _terms_prompt
+def _available_glossaries() -> list[dict[str, Any]]:
+    extra = TERMS_FILE if TERMS_FILE != _DEFAULT_TERMS_FILE else None
+    return list_glossaries(GLOSSARIES_DIR, include_none=True, extra_file=extra)
+
+
+def _glossary_stamp() -> str:
+    if ACTIVE_GLOSSARY == NONE_GLOSSARY_ID:
+        return NONE_GLOSSARY_ID
+    _reload_glossary_if_needed()
+    if not _glossary_override and TERMS_FILE != _DEFAULT_TERMS_FILE:
+        return f"custom:{Path(TERMS_FILE).name}:{_terms_mtime}"
+    return f"{ACTIVE_GLOSSARY}:{_terms_mtime}"
+
+
+def _reload_glossary_if_needed() -> None:
+    """Re-read active glossary when selection or file mtime changes."""
+    global _terms_mtime, _terms_prompt, _terms_entries, _terms_asr_hints, _terms_name, _terms_source_key
+    src_key = (ACTIVE_GLOSSARY, _glossary_override, TERMS_FILE, GLOSSARIES_DIR)
+    if ACTIVE_GLOSSARY == NONE_GLOSSARY_ID:
+        if _terms_source_key != src_key:
+            _terms_mtime = 0.0
+            _terms_prompt = ""
+            _terms_entries = []
+            _terms_asr_hints = []
+            _terms_name = NONE_GLOSSARY_LABEL
+            _terms_source_key = src_key
+        return
+
+    path = _current_glossary_path()
+    if path is None or not path.is_file():
+        if _terms_source_key != src_key or _terms_entries:
+            _terms_mtime = 0.0
+            _terms_prompt = ""
+            _terms_entries = []
+            _terms_asr_hints = []
+            _terms_name = ACTIVE_GLOSSARY
+            _terms_source_key = src_key
+        return
+
     try:
-        mtime = os.path.getmtime(TERMS_FILE)
+        mtime = os.path.getmtime(path)
     except OSError:
-        return _terms_prompt
-    if mtime == _terms_mtime:
-        return _terms_prompt
-    pairs = []
-    with open(TERMS_FILE, encoding="utf-8") as f:
-        for raw in f:
-            line = raw.strip()
-            if not line or line.startswith("#"):
-                continue
-            cols = [c.strip() for c in line.split("\t") if c.strip()]
-            if len(cols) >= 2:
-                pairs.append(f"{cols[0]} 翻译成 {cols[1]}")
-    _terms_prompt = "参考下面的翻译：\n" + "\n".join(pairs) + "\n" if pairs else ""
+        return
+    if _terms_source_key == src_key and mtime == _terms_mtime and _terms_mtime != 0.0:
+        return
+
+    info = load_glossary_file(path)
+    _terms_entries = list(info["entries"])
+    _terms_asr_hints = list(info["asr_hints"])
+    _terms_name = str(info["name"])
+    _terms_prompt = format_terms_prompt(_terms_entries, "英语")
     _terms_mtime = mtime
-    log.info("Glossary reloaded: %d entries", len(pairs))
-    return _terms_prompt
+    _terms_source_key = src_key
+    log.info("Glossary reloaded (%s): %d entries", _terms_name, len(_terms_entries))
 
 
-get_terms_prompt()
+def parse_terms_entries() -> list[dict[str, str]]:
+    """Return structured glossary entries from active glossary."""
+    _reload_glossary_if_needed()
+    return list(_terms_entries)
+
+
+def get_terms_prompt(source_text: str | None = None, target_lang: str | None = None) -> str:
+    """Return full glossary prompt or dynamic per-sentence matched terms prompt."""
+    _reload_glossary_if_needed()
+    if not _terms_entries:
+        return ""
+    if source_text is None:
+        return _terms_prompt
+    tgt = target_lang or TARGET_LANG_FULL
+    matched = match_terms_for_text(source_text, _terms_entries, tgt, max_terms=12)
+    return format_terms_prompt(matched, tgt)
+
+
+_reload_glossary_if_needed()
 
 
 # ---------------------------------------------------------------------------
@@ -337,7 +398,11 @@ def build_prompt(source_text: str, target_lang: str | None = None) -> str:
         tgt_desc = "简体中文"
     else:
         tgt_desc = tgt
-    return (f"{get_terms_prompt()}"
+    try:
+        prefix = get_terms_prompt(source_text, tgt)
+    except TypeError:
+        prefix = get_terms_prompt()
+    return (f"{prefix}"
             f"将以下文本翻译为{tgt_desc}，注意只需要输出翻译后的结果，不要额外解释：\n"
             f"{source_text}")
 
@@ -377,10 +442,17 @@ async def refine_asr_text(text: str) -> str:
     raw = text.strip()
     if should_skip_llm_refine(raw):
         return text
-    cached = _refine_cache.get(raw)
+    stamp = _glossary_stamp()
+    cache_key = f"{stamp}|{raw}"
+    cached = _refine_cache.get(cache_key)
     if cached is not None:
-        _refine_cache.move_to_end(raw)
+        _refine_cache.move_to_end(cache_key)
         return cached
+    glossary_hint = ""
+    if ACTIVE_GLOSSARY != NONE_GLOSSARY_ID and _terms_entries:
+        glossary_hint = format_refine_glossary_hint(
+            raw, _terms_entries, _terms_asr_hints, _terms_name, max_terms=24
+        )
     try:
         payload = {
             "model": REFINE_MODEL,
@@ -388,7 +460,8 @@ async def refine_asr_text(text: str) -> str:
                 "role": "user",
                 "content": (
                     "你是实时语音识别后处理助手。请在不改变原意、不翻译成其他语言的前提下，"
-                    "仅修正下方口语文本中的明显同音错别字、粘连与断句标点（中文使用简体中文，英文保留原英文）。"
+                    "仅修正下方口语文本中的明显同音错别字、专业术语误识别、粘连与断句标点（中文使用简体中文，英文保留原英文）。\n"
+                    f"{glossary_hint}"
                     "只输出修正后的文本本身，不要添加任何解释或引号：\n"
                     f"{raw}"
                 ),
@@ -405,7 +478,7 @@ async def refine_asr_text(text: str) -> str:
                 refined = refined[1:-1].strip()
         if refined and len(refined) <= len(raw) * 2 + 20:
             out = to_simplified(refined) if SIMPLIFY_ZH else refined
-            _refine_cache[raw] = out
+            _refine_cache[cache_key] = out
             if len(_refine_cache) > _REFINE_CACHE_MAX:
                 _refine_cache.popitem(last=False)
             mt_state.refine_ok += 1
@@ -667,11 +740,11 @@ def line_key(line: dict, src: str) -> str:
 
 
 def _cache_key(line: dict, src: str) -> str:
-    return f"{TARGET_LANG_FULL}|{line_key(line, src)}"
+    return f"{TARGET_LANG_FULL}|{_glossary_stamp()}|{line_key(line, src)}"
 
 
 def _text_cache_key(src: str) -> str:
-    return f"{TARGET_LANG_FULL}|{src}"
+    return f"{TARGET_LANG_FULL}|{_glossary_stamp()}|{src}"
 
 
 def _payload_signature(payload: dict) -> str:
@@ -758,7 +831,7 @@ def fill_translations(payload: dict, state: SessionState) -> None:
         if cached:
             line["translation"] = cached
             continue
-        start_key = f"{TARGET_LANG_FULL}|{line.get('start', '')}"
+        start_key = f"{TARGET_LANG_FULL}|{_glossary_stamp()}|{line.get('start', '')}"
         prev = state.prefix_translations.get(start_key)
         if prev and src.startswith(prev[0]):
             line["translation"] = prev[1]
@@ -853,7 +926,7 @@ def schedule_translations(payload: dict, state: SessionState) -> None:
         src = (line.get("text") or "").strip()
         if not src:
             continue
-        speech_lines.append((_cache_key(line, src), src, f"{TARGET_LANG_FULL}|{line.get('start', '')}"))
+        speech_lines.append((_cache_key(line, src), src, f"{TARGET_LANG_FULL}|{_glossary_stamp()}|{line.get('start', '')}"))
 
     if not speech_lines:
         return
@@ -956,9 +1029,16 @@ def _build_dynamic_initial_prompt(lang: str | None) -> str:
     parts: list[str] = []
     if lang in (None, "zh"):
         parts.append(_SIMPLIFIED_ZH_PROMPT)
-    term_words = [item["src"] for item in parse_terms_entries()[:8] if item.get("src")]
-    if term_words:
-        parts.append("常用词汇：" + "、".join(term_words) + "。")
+    _reload_glossary_if_needed()
+    if ACTIVE_GLOSSARY != NONE_GLOSSARY_ID and _terms_entries:
+        if lang == "en":
+            en_words = [item["dst"].split(";")[0].strip() for item in _terms_entries[:10] if item.get("dst")]
+            if en_words:
+                parts.append("Key terms: " + ", ".join(en_words) + ".")
+        else:
+            term_words = list(_terms_asr_hints or [item["src"] for item in _terms_entries])[:16]
+            if term_words:
+                parts.append("常用专业词汇：" + "、".join(term_words) + "。")
     if _recent_context_tail:
         parts.append(_recent_context_tail)
     return " ".join(parts).strip()
@@ -1237,6 +1317,7 @@ async def index():
 
 @app.get("/health")
 async def health():
+    _reload_glossary_if_needed()
     return JSONResponse({
         "status": "ok",
         "engine": engine is not None,
@@ -1246,6 +1327,10 @@ async def health():
         "asr_lang": ASR_LANG,
         "source": SOURCE_LANG_FULL,
         "target": TARGET_LANG_FULL,
+        "glossary": ACTIVE_GLOSSARY,
+        "glossary_name": _terms_name,
+        "glossary_count": len(_terms_entries),
+        "glossaries": _available_glossaries(),
         "denoise": AUDIO_DENOISE,
         "agc": AUDIO_AGC,
         "simplify_zh": SIMPLIFY_ZH,
@@ -1263,9 +1348,14 @@ async def health():
 
 @app.get("/config")
 async def get_config():
+    _reload_glossary_if_needed()
     return JSONResponse({
         "asr_lang": ASR_LANG,
         "target_lang": TARGET_LANG_FULL,
+        "glossary": ACTIVE_GLOSSARY,
+        "glossary_name": _terms_name,
+        "glossary_count": len(_terms_entries),
+        "glossaries": _available_glossaries(),
         "asr_model": wlk_config.model_size,
         "policy": _asr_policy,
         "denoise": AUDIO_DENOISE,
@@ -1281,7 +1371,7 @@ async def get_config():
 
 @app.post("/config")
 async def update_config(request: Request):
-    """Update runtime ASR/MT language and DSP preprocessing toggles."""
+    """Update runtime ASR/MT language, glossary, and DSP preprocessing toggles."""
     if not write_request_ok(request):
         return JSONResponse({"error": "invalid token"}, status_code=401)
     try:
@@ -1290,6 +1380,7 @@ async def update_config(request: Request):
         return JSONResponse({"error": "invalid json"}, status_code=400)
 
     global ASR_LANG, TARGET_LANG_FULL, AUDIO_DENOISE, AUDIO_AGC, ASR_REFINE
+    global ACTIVE_GLOSSARY, _glossary_override, _terms_source_key, _terms_mtime
     if "asr_lang" in data and isinstance(data["asr_lang"], str):
         new_lang = data["asr_lang"].strip().lower()
         if new_lang in ("auto", "zh", "en", "ja", "ko"):
@@ -1304,6 +1395,22 @@ async def update_config(request: Request):
         tgt = data["target_lang"].strip()
         if tgt:
             TARGET_LANG_FULL = tgt
+    if "glossary" in data and isinstance(data["glossary"], str):
+        req_glossary = normalize_glossary_id(data["glossary"], fallback=DEFAULT_GLOSSARY_ID)
+        if req_glossary == NONE_GLOSSARY_ID:
+            ACTIVE_GLOSSARY = NONE_GLOSSARY_ID
+            _glossary_override = True
+            _terms_source_key = None
+            _terms_mtime = 0.0
+        else:
+            extra = TERMS_FILE if TERMS_FILE != _DEFAULT_TERMS_FILE else None
+            resolved = resolve_glossary_path(req_glossary, GLOSSARIES_DIR, legacy_file=extra)
+            if resolved is not None:
+                ACTIVE_GLOSSARY = resolved.stem
+                _glossary_override = True
+                _terms_source_key = None
+                _terms_mtime = 0.0
+        _reload_glossary_if_needed()
     if "denoise" in data:
         AUDIO_DENOISE = bool(data["denoise"])
     if "agc" in data:
@@ -1311,13 +1418,17 @@ async def update_config(request: Request):
     if "asr_refine" in data:
         ASR_REFINE = bool(data["asr_refine"]) and bool(REFINE_URL)
     log.info(
-        "Config updated: asr_lang=%s target_lang=%s denoise=%s agc=%s asr_refine=%s",
-        ASR_LANG, TARGET_LANG_FULL, AUDIO_DENOISE, AUDIO_AGC, ASR_REFINE,
+        "Config updated: asr_lang=%s target_lang=%s glossary=%s denoise=%s agc=%s asr_refine=%s",
+        ASR_LANG, TARGET_LANG_FULL, ACTIVE_GLOSSARY, AUDIO_DENOISE, AUDIO_AGC, ASR_REFINE,
     )
     return JSONResponse({
         "ok": True,
         "asr_lang": ASR_LANG,
         "target_lang": TARGET_LANG_FULL,
+        "glossary": ACTIVE_GLOSSARY,
+        "glossary_name": _terms_name,
+        "glossary_count": len(_terms_entries),
+        "glossaries": _available_glossaries(),
         "denoise": AUDIO_DENOISE,
         "agc": AUDIO_AGC,
         "asr_refine": bool(ASR_REFINE and REFINE_URL),
@@ -1341,10 +1452,23 @@ async def metrics():
     })
 
 
+@app.get("/glossaries")
+async def get_glossaries():
+    _reload_glossary_if_needed()
+    return JSONResponse({
+        "active": ACTIVE_GLOSSARY,
+        "active_name": _terms_name,
+        "dir": GLOSSARIES_DIR,
+        "glossaries": _available_glossaries(),
+    })
+
+
 @app.get("/terms")
 async def get_terms():
+    target_path = str(_current_glossary_path() or TERMS_FILE)
     return JSONResponse({
-        "file": TERMS_FILE,
+        "file": target_path,
+        "glossary": ACTIVE_GLOSSARY,
         "prompt_prefix": get_terms_prompt(),
         "entries": parse_terms_entries(),
     })
@@ -1366,19 +1490,21 @@ async def update_terms(request: Request):
         return JSONResponse({"error": "src and dst required"}, status_code=400)
     if any(ch in val for val in (src, dst, note) for ch in ("\t", "\r", "\n")):
         return JSONResponse({"error": "tab/newline characters are not allowed"}, status_code=400)
+    target_path = str(_current_glossary_path() or TERMS_FILE)
     with _terms_lock:
         needs_nl = False
-        if os.path.exists(TERMS_FILE) and os.path.getsize(TERMS_FILE) > 0:
-            with open(TERMS_FILE, "rb") as rf:
+        if os.path.exists(target_path) and os.path.getsize(target_path) > 0:
+            with open(target_path, "rb") as rf:
                 rf.seek(-1, os.SEEK_END)
                 needs_nl = rf.read(1) != b"\n"
-        with open(TERMS_FILE, "a", encoding="utf-8") as f:
+        with open(target_path, "a", encoding="utf-8") as f:
             if needs_nl:
                 f.write("\n")
             f.write(f"{src}\t{dst}\t{note}\n")
-        global _terms_mtime
+        global _terms_mtime, _terms_source_key
         _terms_mtime = 0.0
-        get_terms_prompt()
+        _terms_source_key = None
+        _reload_glossary_if_needed()
         entries = parse_terms_entries()
     return JSONResponse({"ok": True, "src": src, "dst": dst, "count": len(entries)})
 
@@ -1395,10 +1521,11 @@ async def delete_term(request: Request):
     src = (data.get("src") or "").strip()
     if not src:
         return JSONResponse({"error": "src required"}, status_code=400)
+    target_path = str(_current_glossary_path() or TERMS_FILE)
     with _terms_lock:
-        if not os.path.exists(TERMS_FILE):
+        if not os.path.exists(target_path):
             return JSONResponse({"ok": True, "removed": 0, "count": 0})
-        with open(TERMS_FILE, encoding="utf-8") as f:
+        with open(target_path, encoding="utf-8") as f:
             raw_lines = f.readlines()
         kept_lines = []
         removed = 0
@@ -1411,11 +1538,12 @@ async def delete_term(request: Request):
                     continue
             kept_lines.append(raw)
         if removed:
-            with open(TERMS_FILE, "w", encoding="utf-8") as f:
+            with open(target_path, "w", encoding="utf-8") as f:
                 f.writelines(kept_lines)
-            global _terms_mtime
+            global _terms_mtime, _terms_source_key
             _terms_mtime = 0.0
-            get_terms_prompt()
+            _terms_source_key = None
+            _reload_glossary_if_needed()
         entries = parse_terms_entries()
     return JSONResponse({"ok": True, "removed": removed, "count": len(entries)})
 

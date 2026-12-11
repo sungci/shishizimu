@@ -34,8 +34,14 @@ def is_macos() -> bool:
     return sys.platform == "darwin"
 
 
+def default_glossaries_dir() -> str:
+    """Return path to the embedded glossaries folder."""
+    return str(APP_DIR / "glossaries")
+
+
 def default_terms_path() -> str:
-    return str(APP_DIR / "terms.txt")
+    """Return path to the default embedded glossary file."""
+    return str(APP_DIR / "glossaries" / "交通工程.txt")
 
 
 def model_dir() -> Path:
