@@ -93,9 +93,9 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 .date-warning::after { content: "请核对原文日期"; display: inline-block; margin-left: .6em; color: var(--warn); font-size: 14px; }
 .waiting { color: var(--muted); font-weight: normal; font-size: 14px; line-height: calc(var(--dst-size) * var(--dst-leading,1.45)); }
 .translation-first .translated .src { display: none; }
-:root[data-size="sm"]:not(.focus) { --dst-leading: 1.38; }
-:root[data-size="sm"]:not(.focus) .seg { padding-block: 5px; row-gap: 1px; }
-:root[data-size="sm"]:not(.focus) .src:not(.same-lang .src) { line-height: 1.36; }
+:root[data-size="sm"] { --dst-leading: 1.38; }
+:root[data-size="sm"] .seg { padding-block: 5px; row-gap: 1px; }
+:root[data-size="sm"] .src:not(.same-lang .src) { line-height: 1.36; }
 @media(max-width:1020px) {
   .seg { display: flow-root; }
   .spk { float: left; margin: 0 10px 0 0; }
@@ -139,11 +139,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
 #settingsPanel .actions { justify-content: space-between; border-top: 1px solid var(--edge); padding-top: 16px; }
 #exportMsg:not(:empty),#settingsMsg:not(:empty),#clearMsg:not(:empty) { margin-top: 14px; color: var(--warn); }
 #exportDoBtn { margin-left: auto; }
-#deviceInfo,.fine { color: var(--muted); font-size: 13px; margin-top: 14px; }
-.focus .dock,.focus nav button:not(#focusBtn),.focus .tools,.focus .version { display: none; }
-.focus { --src-size: clamp(20px,2vw,36px) !important; --dst-size: clamp(28px,2.8vw,48px) !important; --measure: 95vw; }
-.focus .readingBar { height: calc(var(--src-size) * 1.5 + 8px); }
-.focus .seg { padding-block: 13px; }
+#deviceInfo { color: var(--muted); font-size: 13px; margin-top: 14px; }
 @media(max-width:1020px) {
   .version,.dock label span { display: none; }
   .statusLine { padding-left: 12px; }
@@ -206,10 +202,6 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
   </div>
   <div class="statusLine" role="status"><span id="dot"></span><span id="status">待开始</span><span id="meter" hidden aria-hidden="true"><i></i></span></div>
   <nav aria-label="字幕工具">
-    <button id="focusBtn" class="ghost" title="投屏模式 (F)" aria-label="投屏模式" aria-pressed="false">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg>
-      <span class="label">投屏</span>
-    </button>
     <button id="settingsBtn" class="ghost" title="字幕设置" aria-label="字幕设置" aria-haspopup="dialog">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3m4 0h9M4 17h9m4 0h3"/><circle cx="9" cy="7" r="2.4"/><circle cx="15" cy="17" r="2.4"/></svg>
       <span class="label">设置</span>
@@ -282,10 +274,9 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
   <footer>
   <span class="identity" id="engineState"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H4zM8 20h8m-4-4v4"/></svg><span>连接服务中</span></span>
   <span id="metaInfo"></span>
-  <span class="keys"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 开始或停止</span>
+  <span class="keys"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 开始或停止　<kbd>Esc</kbd> 关闭面板</span>
 </footer>
   <button id="setupBtn" hidden>调整启动配置…</button>
-  <p class="fine">按 F 切换投屏，按 Esc 退出投屏或关闭面板。</p>
   <p id="settingsMsg" role="alert"></p>
   <div class="actions"><button id="clearBtn" class="danger">清空会议记录…</button><button class="closePanel primary">完成</button></div>
 </dialog>
@@ -352,7 +343,7 @@ let pendingSourceSwitch = false;
 let stopTimer = null;
 let mtDegraded = false;
 const byId = id => document.getElementById(id);
-const empty = byId('empty'), hideBtn = byId('hideBtn'), focusBtn = byId('focusBtn');
+const empty = byId('empty'), hideBtn = byId('hideBtn');
 const settingsPanel = byId('settingsPanel'), clearPanel = byId('clearPanel');
 const tips = {
   mic: '点击「开始字幕」并允许使用麦克风，适合面对面交流。',
@@ -412,15 +403,6 @@ function updateDesktopStatus() {
   }
 }
 
-function toggleFocus() {
-  changeReadingLayout(() => document.documentElement.classList.toggle('focus'));
-  const on = document.documentElement.classList.contains('focus');
-  focusBtn.querySelector('.label').textContent = on ? '退出投屏' : '投屏';
-  focusBtn.title = on ? '退出投屏 (Esc)' : '投屏模式 (F)';
-  focusBtn.setAttribute('aria-label', focusBtn.title);
-  focusBtn.setAttribute('aria-pressed', String(on));
-}
-focusBtn.addEventListener('click', toggleFocus);
 byId('settingsBtn').addEventListener('click', () => settingsPanel.showModal());
 byId('setupBtn').addEventListener('click', async e => {
   const button = e.currentTarget;
@@ -440,14 +422,10 @@ for (const close of document.querySelectorAll('.close,.closePanel')) {
 }
 document.addEventListener('keydown', e => {
   if (e.repeat || e.isComposing || document.querySelector('dialog[open]') || e.altKey) return;
-  if (e.key === 'Escape' && document.documentElement.classList.contains('focus')) toggleFocus();
   if (e.target.matches('input,textarea,[contenteditable=true]')) return;
   if (e.ctrlKey && e.key === 'Enter') {
     e.preventDefault();
     btn.click();
-  } else if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'f' && !e.target.matches('select')) {
-    e.preventDefault();
-    toggleFocus();
   }
 });
 

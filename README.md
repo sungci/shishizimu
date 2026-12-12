@@ -23,7 +23,7 @@
 | 翻译引擎           | **llama-server（llama.cpp）**      | 连续批处理、缓存感知槽位调度、`--jinja` 内置模板、KV cache 量化；原生 OpenAI 兼容 API                                                                |
 | ASR / 流式 / VAD | **WhisperLiveKit（WLK 0.2.19，实测版本）** | 内置 SimulStreaming(AlignAtt)、Silero VAD、说话人分离；省掉自写 VAD / WebSocket / 增量提交逻辑。原方案文档误写为 0.2.28，见「已知版本约束」                        |
 | 应用封装           | **嵌入式 FastAPI + 异步翻译回填（v3）**     | WLK 的 MT 后端仅 `nllb`/`alignatt`/`mlx`，均不适配本机 + Hy MT3；用 `AudioProcessor` 官方 API，**原文先推送、译文后台翻译后回填**，避免阻塞 ASR 流水线（评审 RK-01） |
-| 前端 | 本地双语字幕页与 WLK 自带页面 | 主页面支持增量字幕、投屏、可恢复清屏和全量导出 |
+| 前端 | 本地双语字幕页与 WLK 自带页面 | 主页面支持增量字幕、译文优先、可恢复清屏和全量导出 |
 | 音频采集（v4）       | **麦克风 / 标签页 / 双轨混合 / 本地环回代理**    | 覆盖线下、Web 端、应用端会议；服务端 `/asr` 来源无关，采集端按会议形态选择，见第四节                                                                          |
 | 不引入            | vLLM / SGLang / LiteLLM / Ollama | GGUF 在 vLLM/SGLang 为实验性且冷启动重；单机单用户无路由需求；Ollama 默认串行，字幕场景不占优                                                               |
 

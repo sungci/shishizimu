@@ -103,9 +103,13 @@ async function run() {
     assert.equal(await page.locator('.src:visible').count(),0);
     assert.equal(await page.locator('.dst:visible').count(),3);
     await page.click('#translationBtn');
-    await page.click('#focusBtn');
-    await shot('projection');
-    await page.keyboard.press('Escape');
+    assert.deepEqual(await page.locator('header nav button').evaluateAll(buttons => buttons.map(b => b.id)),
+                     ['settingsBtn','exportBtn']);
+    await page.evaluate(() => document.activeElement.blur());
+    const bounds = await page.locator('#stage').boundingBox();
+    await page.keyboard.press('f');
+    assert.deepEqual(await page.locator('#stage').boundingBox(), bounds);
+    assert.ok(await page.locator('.dock').isVisible());
     await page.click('#hideBtn');
     assert.equal(await page.locator('.seg:visible').count(),0);
     emit({lines:[{...lines[0],text:'新发言。'}],lines_from:3});
@@ -235,7 +239,7 @@ async function run() {
     await page.getByText('已停止',{exact:true}).waitFor({timeout:4000});
     assert.equal(await page.evaluate(()=>window.synthetic.getAudioTracks()[0].readyState), 'ended');
     assert.deepEqual(errors, []);
-    console.log('viewer, patch, focus, hide/restore, export, clear and 1200 lines passed');
+    console.log('viewer, patch, keyboard, hide/restore, export, clear and 1200 lines passed');
   } finally {
     await browser.close();
   }
