@@ -359,6 +359,8 @@ class DesktopApp:
         local = read_env_dict(self.install_dir / ".env")
         env.update(local)
         cfg = self.existing_cfg or {}
+        # Only pass the selected live preset to this child process.
+        env["FAST_LIVE"] = "1" if cfg.get("quality_preset") == "fast" else "0"
         env["SHISHIZIMU_HOME"] = str(self.install_dir)
         env["PYTHONIOENCODING"] = "utf-8"
         if cfg.get("portable_mode") or not env.get("MODELS_DIR"):

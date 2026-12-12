@@ -63,10 +63,11 @@ async function run() {
       };
     });
     const matches = (row, line) => row && !row.waiting && row.src === line.text && row.dst === line.translation;
-    async function expectPair(label, line, preview, first = opening) {
+    let fullSource;
+    async function expectPair(label, line, preview, first = opening, source = line.text) {
       const {rows, draft} = await read();
       const b = rows[1];
-      if (rows.length !== 2 || !matches(rows[0], first) || !matches(b, line) || b.preview !== preview) {
+      if (rows.length !== 2 || !matches(rows[0], first) || !matches(b, {...line,text:source}) || b.preview !== preview) {
         const actual = rows.map(r => r.src.length + '/' + (r.waiting ? 'waiting' : r.dst.length)
           + (r.preview ? ' preview' : '')).join(', ');
         failures.push(label + ': expected B ' + line.text.length + '/' + line.translation.length
@@ -81,11 +82,11 @@ async function run() {
     async function at(ms, frame, expected, preview) {
       if (ms > now) await page.clock.runFor(ms - now);
       now = ms;
-      if (frame) await render([frame], '', 1);
-      const draft = await expectPair(ms + ' ms', expected, preview);
-      if (frame && preview && !draft.includes(frame.text.slice(expected.text.length))) {
-        failures.push(ms + ' ms: missing untranslated suffix');
+      if (frame) {
+        await render([frame], '', 1);
+        fullSource = frame.text;
       }
+      await expectPair(ms + ' ms', expected, preview, opening, fullSource);
     }
     await render([opening, original]);
     await at(0, null, original, false);
@@ -103,22 +104,22 @@ async function run() {
     const blue = tail(red.text + '，蓝色书架放地图', red.translation + ' Maps go on the blue shelf.');
     const green = tail(blue.text + '，绿色书架放童话', blue.translation + ' Fairy tales go on the green shelf.');
     await render([opening, tail(blue.text, '', red)]);
-    await expectPair('early translation', red, true);
+    await expectPair('early translation', red, true, opening, blue.text);
     await edit(tail(green.text, '', blue));
-    await expectPair('longer preview', blue, true);
+    await expectPair('longer preview', blue, true, opening, green.text);
     await edit(tail(green.text, '', red));
-    await expectPair('late shorter preview', blue, true);
+    await expectPair('late shorter preview', blue, true, opening, green.text);
     for (const suffix of ['，另', '，另外准备', '，另外准备纸盒']) {
       await page.clock.runFor(950);
       await edit(tail(green.text + suffix));
-      await expectPair('append ' + suffix, blue, true);
+      await expectPair('append ' + suffix, blue, true, opening, green.text + suffix);
     }
     const done = tail(green.text + '，另外准备纸盒', green.translation + ' Also prepare boxes.');
     await edit(done);
     const revised = {...opening, translation:'Today we organize picture books.'};
     await render([], '下一句', 2, [[0, revised]]);
     await page.clock.runFor(2500);
-    await expectPair('late correction of an earlier sentence', done, false, revised);
+    await expectPair('late correction preserves the live suffix', done, true, revised, done.text + '下一句');
     await finish();
     await expectPair('after stop', done, false, revised);
 
@@ -158,14 +159,44 @@ async function run() {
 
     await reset(7);
     const fresh = tail('一条从未翻译过的新句子');
+    await render([], '第一批识别草稿');
+    assert.equal(await page.locator('#stage .live-source:visible').textContent({timeout:800}), '第一批识别草稿');
+    assert.equal(await page.evaluate(()=>transcript.lines.length), 0);
     await render([opening, fresh]);
+    assert.equal(await page.locator('#stage .live-source:visible').count(), 0);
     const initial = await read();
-    if (initial.rows.length !== 1 || !matches(initial.rows[0], opening) || initial.draft !== fresh.text) {
-      failures.push('new untranslated line should begin in the draft bar only');
-    }
+    assert.ok(matches(initial.rows[0], opening));
+    assert.equal(initial.rows[1]?.src, fresh.text, 'never wait for translation to show source');
+    assert.equal(initial.rows[1].waiting, true);
+    await render([], '还在继续', 2);
+    assert.ok((await read()).rows[1].src.includes('还在继续'));
+    // A single runaway hypothesis must not expand the current row to a page of text.
+    await render([], '语音'.repeat(130), 2);
+    assert.ok((await read()).rows[1].src.length < fresh.text.length + 50);
+    await render([], '很快就改回来了', 2);
+    assert.equal((await read()).rows[1].src, fresh.text + '很快就改回来了');
+    await render([], '', 2);
     await page.clock.runFor(2401);
     const timeout = await read();
     if (timeout.rows[1]?.src !== fresh.text || !timeout.rows[1]?.waiting) failures.push('missing fallback');
+
+    // A whole translation can arrive before the ASR buffer has been committed.
+    // Retain those extra source words even when the polisher adds punctuation.
+    const early = {...fresh, refined_text:fresh.text + '。', translation:'An early result.'};
+    await render([opening, fresh], '还有十四个字没有说完');
+    await render([early], '还有十四个字没有说完', 1);
+    assert.equal((await read()).rows[1].src, fresh.text + '还有十四个字没有说完');
+    assert.equal((await read()).rows[1].dst, early.translation);
+    await render([{speaker:-2}], '还有十四个字没有说完', 2);
+    assert.equal(await page.locator('#stage .live-source:visible').textContent({timeout:800}), '还有十四个字没有说完');
+    assert.equal((await read()).rows[1].src, early.refined_text);
+    await render([], '', 2);
+    assert.equal(await page.locator('#stage .live-source:visible').count(), 0);
+    assert.equal((await read()).rows[1].src, early.refined_text);
+    await render([opening, {...fresh, same_lang:true}], '继续原文');
+    assert.equal((await read()).rows[1].src, fresh.text + '继续原文');
+    await finish();
+    assert.equal((await read()).rows[1].src, fresh.text);
 
     // A full-length draft is still provisional and must survive until the full-context pass.
     await reset(8);
@@ -175,7 +206,7 @@ async function run() {
     await edit(tail(original.text));
     await expectPair('same interim text after timeout', original, true);
     await edit(tail(original.text + '，未来还会举办非常有趣的活动'));
-    await expectPair('ordinary extension', original, true);
+    await expectPair('ordinary extension', original, true, opening, original.text + '，未来还会举办非常有趣的活动');
     const polished = tail(original.text, 'The full sentence was translated again.');
     await edit(polished);
     await expectPair('full-context pass', polished, false);
@@ -191,7 +222,7 @@ async function run() {
     await render([opening, started]);
     await edit(reassigned);
     await page.clock.runFor(586);
-    await expectPair('voice reclassification keeps the old pair together', red, true);
+    await expectPair('voice reclassification keeps the old pair together', red, true, opening, blue.text);
     assert.equal(await label(), '发言人 2');
     await edit({...reassigned, translation:blue.translation});
     await expectPair('new voice and matching pair swap together', blue, false);

@@ -92,6 +92,9 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 #liveBar.empty { color: var(--muted); }
 #liveBar.empty .tag-pending { color: inherit; }
 #draftWindow { flex: 1; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
+.live-source { color: #9ddbd3; }
+#leadDraft { width: min(var(--measure),100%); margin: auto; padding: 12px 0; overflow-wrap: anywhere;
+  font-size: var(--dst-size); line-height: 1.55; }
 #liveBarText { flex: none; min-width: 100%; white-space: nowrap; line-height: 1.3; }
 .seg,.session-sep { max-width: var(--measure); margin: auto; overflow-wrap: anywhere; }
 .seg { --speaker: var(--accent); display: grid; grid-template-columns: 100px minmax(0,1fr);
@@ -352,6 +355,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
     </div>
   </div>
   <div id="stage" tabindex="0" role="region" aria-label="会议字幕">
+    <div id="leadDraft" hidden></div>
     <section id="empty">
       <div class="wave" aria-hidden="true">
         <svg id="waveform" viewBox="0 0 600 160" preserveAspectRatio="none">
@@ -501,6 +505,10 @@ const refineBtn = document.getElementById('refineBtn');
 const scrollLockBtn = document.getElementById('scrollLockBtn');
 const liveBar = document.getElementById('liveBar');
 const liveBarText = document.getElementById('liveBarText');
+const leadDraft = document.getElementById('leadDraft');
+const interim = document.createElement('span');
+interim.className = 'live-source';
+interim.title = '正在识别，文字可能修正';
 const hint = document.getElementById('hint');
 const preview = document.getElementById('sharePreview');
 const scrollBtn = document.getElementById('scrollBtn');
@@ -922,7 +930,10 @@ function setSpeaker(entry, speaker, start) {
 
 function clearRenderedSubtitles() {
   clearTimeout(pairTimer);
-  waitingDraft = liveDraft = '';
+  liveDraft = '';
+  leadDraft.hidden = true;
+  inlineEntry = null;
+  interim.remove();
   historyCards = [];
   activeEpoch = null;
   viewCleared = false;
@@ -944,8 +955,47 @@ function applyJournalRevision(revision, clearOnFirst = false) {
   return true;
 }
 
+// An MT response only covers the confirmed prefix. A punctuation mark added
+// by the polisher must not push a still-growing ASR suffix off the page.
+let inlineEntry = null;
+function showSource(entry, growing) {
+  const src = growing ? entry.raw : entry.src;
+  const cls = growing ? entry.cls.replace(' translated', ' preview') : entry.cls;
+  if (entry.card.className !== cls) entry.card.className = cls;
+  if (entry.s.firstChild?.nodeValue !== src) entry.s.textContent = src;
+}
+
+// Render partial ASR without creating a journal row or guessing a new speaker.
+function showInterim(draft) {
+  const current = sessionNodes.get(transcript.groups.length - 1);
+  // A silence marker can arrive before the last words have settled. Keep
+  // them readable, without attributing the next voice to this speaker.
+  const pause = transcript.lines.at(-1)?.speaker === -2;
+  const detached = !!draft && ((!transcript.groups.length && !viewCleared) || (pause && !!current));
+  const raw = current?.raw || '';
+  const active = draft && current && !pause && !/[。！？.!?…]$/.test(raw) ? current : null;
+  if (inlineEntry && inlineEntry !== active) showSource(inlineEntry, false);
+  inlineEntry = active;
+  if (active) showSource(active, true);
+  const parent = detached ? leadDraft : active?.s;
+  if (parent) {
+    const space = active && /[a-z0-9]$/i.test(raw) && /^[a-z0-9]/i.test(draft) ? ' ' : '';
+    if (interim.textContent !== space + draft) interim.textContent = space + draft;
+    if (interim.parentNode !== parent) parent.appendChild(interim);
+  } else if (interim.parentNode) interim.remove();
+  leadDraft.hidden = !detached;
+  if (detached) {
+    empty.hidden = true;
+    if (stage.lastElementChild !== leadDraft) stage.appendChild(leadDraft);
+  }
+}
+
 function showDraft(pendingText) {
   const draft = String(pendingText || '').replace(/\s+/g, ' ').trim();
+  // A single unstable hypothesis can be hundreds of characters long.
+  // Bound only the inline preview. Never shorten a confirmed source row.
+  const limit = /[\u4e00-\u9fff]/.test(draft) ? 40 : 100;
+  showInterim(draft.length > limit ? '…' + Array.from(draft).slice(-limit).join('') : draft);
   if (!draft) return removePending();
   // CSS aligns the tail to the right when it no longer fits on one line.
   const tail = draft.length > 320 ? '…' + draft.slice(-320) : draft;
@@ -956,9 +1006,8 @@ function showDraft(pendingText) {
   }
 }
 
-// The timer only limits the time to the first readable row. A visible pair
-// stays on the page until it is superseded or its source becomes unsafe.
-const FIRST_PAIR_WAIT_MS = 2400;
+// This grace period applies only to the speaker label. Source text never waits.
+const SPEAKER_GRACE_MS = 2400;
 const REVERSAL = /[不没否]|未(?!来)|非(?!常|洲)|撤回|取消|纠正|更正|改为|应为|应该是|改成|说错|有误|错了|而是|实际[上是]|(?:\b(?:no|not|never|neither|nor|without|wrong|instead|incorrect|correction|actually|rather than|should be)\b|n['’]t\b)/i;
 const NUMBER_END = /[\d〇零一二两三四五六七八九十百千万亿年月日号点时分¥￥$€£]$/u;
 const NUMBER_CONTINUATION = /^(?:[\d〇零一二两三四五六七八九十百千万亿%％元块美金角圆年月日号点时分秒]|[.,:：/-]\s*[\d零〇一二两三四五六七八九十百千万亿]|(?:hundred|thousand|million|billion|percent)\b)/iu;
@@ -1003,14 +1052,15 @@ function choosePreview(current, previous, raw) {
   return incoming && incoming.text.length > previous.text.length ? incoming : previous;
 }
 
-let pairTimer, liveDraft = '', waitingDraft = '', ended = false;
+let pairTimer, liveDraft = '', ended = false;
 
 function renderLines(lines, pendingText = '', from = 0, edits = []) {
   liveDraft = pendingText;
   ended = false;
   if (from === transcript.lines.length && !lines.length && !edits.length &&
       transcript.degraded === mtDegraded && transcript.lines.length) {
-    showDraft(waitingDraft + ' ' + liveDraft);
+    showDraft(liveDraft);
+    if (!scrollLocked && autoScroll) scrollToBottom();
     return;
   }
   const changed = updateTranscript(lines, from, edits);
@@ -1055,7 +1105,6 @@ function paintPairs(firstChanged) {
     pruneBanner.remove();
   }
 
-  waitingDraft = '';
   const now = performance.now();
   const context = [targetLangSel.value, asrLangSel.value, glossarySel.value, refineEnabled].join('|');
   let deadline = Infinity;
@@ -1082,11 +1131,10 @@ function paintPairs(firstChanged) {
       sessionNodes.set(idx, entry);
     }
     const same = sameUtterance(entry, groups[idx], context);
-    const wasVisible = entry.shown === true;
     const canPreview = waiting && !mtDegraded && !ended;
     let preview = canPreview && choosePreview(line.preview, same ? entry.pair : null, raw);
     if (canPreview && !preview && growingVoiceRevision(entry, groups[idx], context, raw)) {
-      entry.voiceDeadline ??= now + FIRST_PAIR_WAIT_MS;
+      entry.voiceDeadline ??= now + SPEAKER_GRACE_MS;
     } else {
       entry.voiceDeadline = null;
     }
@@ -1096,14 +1144,7 @@ function paintPairs(firstChanged) {
       deadline = Math.min(deadline, entry.voiceDeadline);
     }
     const pair = preview || line;
-    if (entry.until == null) entry.until = now + FIRST_PAIR_WAIT_MS;
-    // Only a brand-new row may wait offscreen. A correction must keep the
-    // source legible even when a previous number, date or negation was wrong.
-    const hidden = canPreview && !preview && !wasVisible && now < entry.until;
-    if (hidden) deadline = Math.min(deadline, entry.until);
-    if (hidden || preview) waitingDraft = raw.slice(preview ? preview.text.trim().length : 0).trim();
-
-    if (canPreview && !preview && wasVisible && entry.pair) {
+    if (canPreview && !preview && entry.pair) {
       // Reserve the previous height only during a correction, without keeping
       // stale words on screen. Ordinary extensions need no layout measurement.
       entry.card.style.minHeight = entry.card.offsetHeight + 'px';
@@ -1118,28 +1159,29 @@ function paintPairs(firstChanged) {
     entry.context = context;
     entry.waiting = waiting;
     entry.pair = translated ? line : preview || null;
-    if (entry.card.hidden !== hidden) entry.card.hidden = hidden;
-    if (hidden) continue;
-    entry.shown = true;
-    const src = pair.refined_text?.trim() || pair.text.trim();
+    // A valid prefix translation may trail the speaker. It must never trim
+    // the source back to the earlier version it was translated from.
+    const src = preview ? raw : line.refined_text?.trim() || raw;
     const dst = pair.translation?.trim();
     const warning = pair.date_warning ? '日期' : pair.fact_warning;
     const cls = 'seg seg-spk-' + speakerSlot(entry.speaker) + (originalOnly ? ' same-lang' : '')
-      + (dst && !warning ? ' translated' : '') + (preview ? ' preview' : '');
-    if (entry.card.className !== cls) entry.card.className = cls;
-    if (entry.s.textContent !== src) entry.s.textContent = src;
+      + (dst && !warning && !preview ? ' translated' : '') + (preview ? ' preview' : '');
+    entry.raw = raw;
+    entry.src = src;
+    entry.cls = cls;
+    showSource(entry, entry === inlineEntry);
     if (entry.d.hidden !== originalOnly) entry.d.hidden = originalOnly;
     const dstClass = (dst ? 'dst' : 'dst waiting') + (pair.date_warning ? ' date-warning' : '');
     if (entry.d.className !== dstClass) entry.d.className = dstClass;
     if (warning) entry.d.dataset.warning = '请核对' + (warning === '否定' ? '否定含义' : warning);
     else if (entry.d.hasAttribute('data-warning')) delete entry.d.dataset.warning;
     const display = dst || (originalOnly ? '' : ended ? '未取得译文，已保留原文'
-      : mtDegraded ? '翻译暂不可用，已保留原文' : '等待补译');
+      : mtDegraded ? '翻译暂不可用，已保留原文' : '翻译中…');
     if (entry.d.textContent !== display) entry.d.textContent = display;
   }
   if (Number.isFinite(deadline)) pairTimer = setTimeout(() => paintPairs(totalGroups), Math.max(1, deadline - now));
   updateEmptyView();
-  showDraft(waitingDraft + ' ' + liveDraft);
+  showDraft(liveDraft);
   restoreReading(anchor);
 }
 

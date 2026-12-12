@@ -1949,6 +1949,123 @@ class TestServerApp(unittest.TestCase):
                 self.assertEqual(final_line["translation"], "")
                 self.assertEqual(final_line["refined_text"], "未来倒查，Wanzha 控制。")
 
+    def test_fast_decode_does_not_fall_back_to_multiple_passes(self):
+        from types import SimpleNamespace
+        srv = self.srv
+        transcribe = mock.Mock(return_value=([], None))
+        model = SimpleNamespace(transcribe=transcribe)
+        eng = SimpleNamespace(asr=SimpleNamespace(model=model, transcribe_kargs={}))
+        with mock.patch.object(srv, "FAST_LIVE", True), mock.patch.object(srv, "ASR_BEAM_SIZE", 2):
+            srv._tune_asr_engine(eng)
+            eng.asr.model.transcribe(b"", language="zh", word_timestamps=True)
+            options = transcribe.call_args.kwargs
+            self.assertEqual(options["beam_size"], 2)
+            self.assertEqual(options["temperature"], 0.0)
+            self.assertTrue(options["word_timestamps"])
+            self.assertIn("简体中文", options["initial_prompt"])
+
+    def test_fast_chinese_boundaries_are_short_stable_and_lossless(self):
+        srv = self.srv
+        phrases = ["我们先核对本周的工作进度，", "然后讨论下周的会议安排，", "最后请各位汇报进展。"]
+        row = {"speaker": 1, "text": "".join(phrases), "start": "0", "end": "12"}
+        with mock.patch.object(srv, "FAST_LIVE", True):
+            parts = srv.split_long_lines([row])
+            self.assertEqual([p["text"] for p in parts], phrases)
+            self.assertEqual(parts[0]["start"], "0:00:00")
+            self.assertEqual(parts[-1]["end"], "0:00:12")
+            self.assertTrue(all(a["end"] == b["start"] for a, b in zip(parts, parts[1:])))
+            speech = ("我们先核对本周的工作进度然后讨论下周的会议安排请把已经完成的项目和还需要协调的事项"
+                      "整理成一份报告我们会在周五下午把报告发给所有参会人员")
+            prior = []
+            for i in range(1, len(speech) + 1):
+                texts = [p["text"] for p in srv.split_long_lines([dict(row, text=speech[:i])])]
+                self.assertEqual("".join(texts), speech[:i])
+                self.assertEqual(texts[:len(prior)], prior)
+                prior = texts[:-1]
+            self.assertGreaterEqual(len(texts), 3)
+            self.assertIn("请把已经完成的项目和还需要协调的事项整理成一份报告", texts)
+            self.assertLessEqual(max(map(len, texts)), 26)
+            # A late comma/turn just past the fallback window cannot move an earlier cut.
+            for speech in ("甲" * 26 + "，我们继续补充说明", "甲" * 26 + "然后继续补充说明"):
+                prior = []
+                for i in range(1, len(speech) + 1):
+                    texts = [p["text"] for p in srv.split_long_lines([dict(row, text=speech[:i])])]
+                    self.assertEqual("".join(texts), speech[:i])
+                    self.assertEqual(texts[:len(prior)], prior)
+                    prior = texts[:-1]
+            english = dict(row, text="Please report the current status of the work, then check all documents with the client.")
+            self.assertEqual(srv.split_long_lines([english]), [english])
+            for intro in ("2026年12月12日", "第3项"):
+                continuous = intro + "当前这个项目的工作计划仍然需要各个部门确认相关的任务负责人和安排人员进行必要的沟通协调工作"
+                texts = [p["text"] for p in srv.split_long_lines([dict(row, text=continuous)])]
+                self.assertEqual("".join(texts), continuous)
+                self.assertTrue(texts[0].startswith(intro))
+                self.assertGreaterEqual(len(texts), 2)
+        with mock.patch.object(srv, "FAST_LIVE", False):
+            self.assertEqual(srv.split_long_lines([row]), [row])
+
+    def test_fast_split_keeps_short_asr_fragments_together(self):
+        # ASR sometimes inserts full stops before the object of a sentence.
+        first = "今天我们先讨论。一下目前的施工进度。"
+        second = "然后请各位介绍。下周的工作计划。"
+        third = "最后请把完成。的项目整理成一份报告。"
+        with mock.patch.object(self.srv, "FAST_LIVE", True):
+            parts = self.srv.split_long_lines([{"text": first + second + third}])
+            self.assertEqual([p["text"] for p in parts], [first, second, third])
+
+    def test_fast_split_keeps_terms_amounts_and_dates(self):
+        from dataclasses import replace
+        srv = self.srv
+        term = "城市轨道交通牵引变电所"
+        snapshot = replace(srv._get_glossary_snapshot(), entries=({"src": term, "dst": "traction substation"},))
+        with mock.patch.object(srv, "FAST_LIVE", True), mock.patch.object(srv, "_get_glossary_snapshot", return_value=snapshot):
+            for unit in (term, "1,250.75万元", "2026年12月12日", "十五点三十分", "3.14公里"):
+                line = "今天我们需要核查项目建设的相关数据" + unit + "并且把采购计划整理成报告交给所有参会人员"
+                parts = [p["text"] for p in srv.split_long_lines([{"text": line}])]
+                self.assertGreater(len(parts), 1)
+                self.assertEqual("".join(parts), line)
+                self.assertTrue(any(unit in p for p in parts), parts)
+
+    def test_fast_idle_row_starts_immediately_but_coalesces_revisions(self):
+        srv = self.srv
+
+        async def scenario():
+            for delay in (0.18, 0.45):
+                state = srv.SessionState(epoch=1)
+                with mock.patch.object(srv, "FAST_LIVE", True), mock.patch.object(srv, "MT_DEBOUNCE", delay), \
+                        mock.patch.object(srv, "translate_one", return_value="Today") as mt:
+                    srv.schedule_translations({"lines": [{"speaker": 1, "text": "今天"}]}, state)
+                    await asyncio.sleep(0)
+                    self.assertEqual(mt.await_count, int(delay == 0.18))
+                    srv.schedule_translations({"lines": [{"speaker": 1, "text": "今天我们"}]}, state)
+                    await asyncio.sleep(0)
+                    self.assertEqual(mt.await_count, int(delay == 0.18))
+                    srv._cancel_debounce(state)
+        asyncio.run(scenario())
+
+    def test_fast_preview_bypasses_refine_then_drains_with_complete_translation(self):
+        srv = self.srv
+        state = srv.SessionState(epoch=1)
+        text = "请确认会议安排"
+        raw = {"speaker": 1, "text": text}
+
+        async def scenario():
+            with mock.patch.object(srv, "FAST_LIVE", True), \
+                    mock.patch.object(srv, "translate_one", side_effect=["Check the plan", "Confirmed final"]) as mt, \
+                    mock.patch.object(srv, "refine_asr_text", return_value=text + "。") as refine:
+                srv._update_frame(state, srv._prepare_frame(state, {"lines": [raw]}))
+                srv.schedule_translations(state.active_frame(), state)
+                await asyncio.gather(*state.inflight)
+                srv._update_frame(state, srv._refresh_frame(state))
+                refine.assert_not_awaited()
+                self.assertEqual(state.latest_payload["lines"][0]["preview"]["translation"], "Check the plan")
+                self.assertEqual(srv.journal.all_records()[0]["dst"], "")
+                await srv._finish_translations(state)
+                self.assertEqual(refine.await_count, 1)
+                self.assertEqual(mt.await_args_list[-1].args[0], text + "。")
+                self.assertEqual(srv.journal.all_records()[0]["dst"], "Confirmed final")
+        asyncio.run(scenario())
+
     def test_split_long_lines_natural_breaks_and_proportional_timestamps(self):
         long_text = (
             "我们前面刚刚装好批处理工具，默认有三个数据库。"

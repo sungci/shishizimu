@@ -98,6 +98,14 @@ class DesktopLifecycle(DesktopFixture):
         for key, scene in (("agent_mix", "客户端会议"), ("mic", "现场会议"), ("mix", "网页会议")):
             self.assertIn(scene, labels[key])
 
+    def test_live_decoding_follows_saved_preset_without_touching_user_files(self):
+        for quality in ("fast", "balanced", "accurate"):
+            self.cfg["quality_preset"] = quality
+            with self.subTest(quality=quality), mock.patch.dict(os.environ, {}, clear=True):
+                env = self.app()._service_env()
+                self.assertEqual(env["FAST_LIVE"], "1" if quality == "fast" else "0")
+                self.assertEqual(env["ASR_MODEL"], "small")
+
     def test_moved_portable_bundle_uses_its_own_cache_and_models(self):
         self.cfg.update(install_dir="old", data_dir="old", asr_refine=True, refine_tier="1.5b")
         app = self.app()

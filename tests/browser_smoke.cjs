@@ -242,13 +242,15 @@ async function run() {
       const third = {speaker:1,text:'Third',translation:'第三'};
       renderLines([first,second,third]);
       const visible = () => [...stage.querySelectorAll('.seg:not([hidden])')].map(e=>[e.children[1].textContent,e.children[2].textContent].join('=')).join('|');
-      if (visible() !== 'First=第一|Third=第三' || liveBarText.textContent!=='Second') throw Error('unpaired second');
+      if (visible() !== 'First=第一|Second=翻译中…|Third=第三') throw Error('second source delayed');
+      const pendingRow = stage.querySelectorAll('.seg')[1];
       renderLines([], '', 3, [[1,{...second,translation:'第二'}]]);
-      if (visible() !== 'First=第一|Second=第二|Third=第三') throw Error('out-of-order pair');
+      if (visible() !== 'First=第一|Second=第二|Third=第三' || stage.querySelectorAll('.seg')[1] !== pendingRow)
+        throw Error('out-of-order pair or row replaced');
       renderLines([{...first,translation:'',text:'First part',preview:first}]);
-      if (visible()!=='First=第一'||liveBarText.textContent!=='part') throw Error('stale fragment');
+      if (visible()!=='First part=第一') throw Error('truncated source during preview');
       renderLines([{...first,translation:'',text:'Changed part',preview:first}]);
-      if (visible()!=='Changed part=等待补译') throw Error('obsolete preview was shown or source vanished');
+      if (visible()!=='Changed part=翻译中…') throw Error('obsolete preview was shown or source vanished');
     });
     await page.evaluate(()=>{
       clearRenderedSubtitles();
@@ -259,9 +261,9 @@ async function run() {
       renderLines(items);
     });
     await page.click('#translationBtn');
-    assert.deepEqual(await page.locator('.src:visible').allTextContents(),['同语种文本','明天','15 公里']);
+    assert.deepEqual(await page.locator('.src:visible').allTextContents(),['待译内容','同语种文本','明天','15 公里']);
     assert.equal(await page.getByText('15 meters').getAttribute('data-warning'),'请核对单位');
-    await page.getByText('等待补译',{exact:true}).waitFor();
+    await page.getByText('翻译中…',{exact:true}).waitFor();
     assert.deepEqual(await page.locator('.src:visible').allTextContents(),['待译内容','同语种文本','明天','15 公里']);
     await page.evaluate(()=>renderLines([{speaker:5,text:'15 公里',translation:'15 km'}], '', 4));
     assert.equal(await page.getByText('15 km').getAttribute('data-warning'),null);

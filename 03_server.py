@@ -98,6 +98,7 @@ SOURCE_LANG_FULL = os.getenv("SOURCE_LANG", "中文")
 TARGET_LANG_FULL = os.getenv("TARGET_LANG", "英语")   # full name required by Hy MT3
 ASR_LANG = os.getenv("ASR_LANG", "zh")
 ASR_MODEL = os.getenv("ASR_MODEL", "small")
+FAST_LIVE = os.getenv("FAST_LIVE", "0") == "1"
 AUDIO_DENOISE = os.getenv("AUDIO_DENOISE", "1") not in ("0", "false", "False")
 AUDIO_AGC = os.getenv("AUDIO_AGC", "1") not in ("0", "false", "False")
 SIMPLIFY_ZH = os.getenv("SIMPLIFY_ZH", "1") not in ("0", "false", "False")
@@ -139,7 +140,7 @@ MAX_SESSIONS = int(os.getenv("MAX_SESSIONS", "2"))
 FRAME_THRESHOLD = int(os.getenv("FRAME_THRESHOLD", "18"))
 PAUSE_SEG = float(os.getenv("PAUSE_SEGMENTATION_SECONDS", "1.2"))
 BUFFER_TRIMMING_SEC = float(os.getenv("BUFFER_TRIMMING_SEC", "11.0"))
-ASR_BEAM_SIZE = int(os.getenv("ASR_BEAM_SIZE", "4"))
+ASR_BEAM_SIZE = int(os.getenv("ASR_BEAM_SIZE", "2" if FAST_LIVE else "4"))
 ASR_MIN_CHUNK_SEC = float(os.getenv("ASR_MIN_CHUNK_SEC", "1.0"))
 ASR_MERGE_GAP_SEC = float(os.getenv("ASR_MERGE_GAP_SEC", "1.2"))
 ASR_MERGE_MAX_CHARS = int(os.getenv("ASR_MERGE_MAX_CHARS", "160"))
@@ -838,6 +839,100 @@ def _weighted_text_len(text: str) -> float:
     return cjk + other * 0.5
 
 
+# Whisper can insert a full stop after only a few words. Let very short
+# fragments grow, and prefer a clause boundary to a cut in the middle of a word.
+_ZH_SOFT = 10
+_ZH_FALLBACK = 26
+_ZH_TURN = re.compile(r"然后|接下来|同时|最后|另外|此外|因此|所以|但是|不过|并且|随后|"
+                      r"还需要|我们会|请大家|请各位|请把|请将|再请|还要|接着|以便")
+_ZH_LITERAL = re.compile(
+    r"[A-Za-z]+(?:[-./][A-Za-z0-9]+)*|"
+    r"(?:人民币|美元|[¥￥$])?[\d〇零一二两三四五六七八九十百千万亿]+"
+    r"(?:[.,:/年月日号点时分秒-][\d〇零一二两三四五六七八九十百千万亿]+)*"
+    r"(?:年|月|日|号|时|分|秒|点|%|％|万元|亿元|元|美元|公里|千米|米|吨|公斤|千克|[a-zA-Z]+)?"
+)
+
+
+def _live_zh_pieces(text: str) -> list[str]:
+    """Emit short translation rows from validated Chinese, never the ASR buffer."""
+    if (len(text) <= _ZH_FALLBACK and not _ZH_TURN.search(text, _ZH_SOFT)
+            and not re.search(r"[，,；;。！？!?….]", text[_ZH_SOFT - 1:-1])):
+        return [text]
+    protected = set()
+    for match in _ZH_LITERAL.finditer(text):
+        protected.update(range(match.start() + 1, match.end()))
+    for term in _get_glossary_snapshot().entries:
+        word = term.get("src", "").strip()
+        if len(word) < 2 or word not in text:
+            continue
+        pos = text.find(word)
+        while pos >= 0:
+            protected.update(range(pos + 1, pos + len(word)))
+            pos = text.find(word, pos + 1)
+
+    pieces = []
+    start = 0
+    # Look to the right only for a new clause. Pick the first safe break in
+    # stream order, even when replaying a complete paragraph all at once.
+    best = None
+    for end in range(1, len(text)):
+        size = end - start
+        if size < _ZH_SOFT:
+            continue
+        left, right = text[end - 1], text[end]
+        cut = None
+        if end not in protected:
+            if (left in "，,；;。！？!?…" or (left == "." and not right.isdigit())) and right not in "的了着过吗吧啊呢":
+                cut = end
+            elif left not in "与和及把将的" and _ZH_TURN.match(text, end):
+                cut = end
+            elif (size >= 14 and left not in "的把被将与和及在从正已还为对向不没未无非否今明昨"
+                  and right not in "，,。！？；;、%％元年月日点时分秒" and not left.isdigit()
+                  and not right.isdigit() and not right.isspace()):
+                candidate = (0 if left in "了后时上中下" or left.isspace() else 1, abs(size - 20), end)
+                if best is None or candidate < best:
+                    best = candidate
+        if not cut and size >= _ZH_FALLBACK and best and right not in "，,；;。！？!?…":
+            # Do not accept a later break that would move back to 'best'
+            # once we have enough context to recognize the next clause.
+            if len(text) - end < 3:
+                break
+            cut = best[2]
+        if cut:
+            pieces.append(text[start:cut].strip())
+            start = cut
+            best = None
+    pieces.append(text[start:].strip())
+    return pieces
+
+
+def _long_pieces(text: str, soft: int, hard: int) -> list[str]:
+    clause_breaks = _SENTENCE_END_CHARS
+    comma_breaks = ("，", "；", ",", ";", "、")
+    pieces: list[str] = []
+    begin = 0
+    w = 0.0
+    n = len(text)
+    space_limit = max(hard * 1.45, hard + 60)
+    for i, ch in enumerate(text):
+        w += 1.0 if _CJK_RE.match(ch) else 0.5
+        rem = n - i - 1
+        if rem <= 4:
+            continue
+        if w >= soft and ch in clause_breaks:
+            # 避免把数字小数点如 3.14 拆开
+            if ch == "." and i > 0 and text[i - 1].isdigit() and text[i + 1].isdigit():
+                continue
+        elif not ((w >= hard and ch in comma_breaks) or (w >= space_limit and ch == " ")):
+            continue
+        pieces.append(text[begin:i + 1].strip())
+        begin = i + 1
+        w = 0.0
+    if text[begin:].strip():
+        pieces.append(text[begin:].strip())
+    return pieces
+
+
 def split_long_lines(
     lines: list[dict],
     *,
@@ -850,8 +945,7 @@ def split_long_lines(
     if not lines:
         return lines
 
-    clause_breaks = ("。", "！", "？", ".", "!", "?", "…")
-    comma_breaks = ("，", "；", ",", ";", "、")
+    quick = FAST_LIVE and soft_chars is None and hard_chars is None
     out: list[dict] = []
 
     for line in lines:
@@ -859,31 +953,15 @@ def split_long_lines(
             out.append(line)
             continue
         text = (line.get("text") or "").strip()
-        if not text or _weighted_text_len(text) <= soft:
+        # Count a bounded leading window so a date/identifier can precede
+        # the Chinese speech, and a later English suffix cannot undo the cuts.
+        if quick and len(text) > _ZH_SOFT and len(_CJK_RE.findall(text[:_ZH_FALLBACK])) >= 6:
+            pieces = _live_zh_pieces(text)
+        elif _weighted_text_len(text) > soft:
+            pieces = _long_pieces(text, soft, hard)
+        else:
             out.append(line)
             continue
-
-        pieces: list[str] = []
-        begin = 0
-        w = 0.0
-        n = len(text)
-        space_limit = max(hard * 1.45, hard + 60)
-        for i, ch in enumerate(text):
-            w += 1.0 if _CJK_RE.match(ch) else 0.5
-            rem = n - i - 1
-            if rem <= 4:
-                continue
-            if w >= soft and ch in clause_breaks:
-                # 避免把数字小数点如 3.14 拆开
-                if ch == "." and i > 0 and text[i - 1].isdigit() and text[i + 1].isdigit():
-                    continue
-            elif not ((w >= hard and ch in comma_breaks) or (w >= space_limit and ch == " ")):
-                continue
-            pieces.append(text[begin:i + 1].strip())
-            begin = i + 1
-            w = 0.0
-        if text[begin:].strip():
-            pieces.append(text[begin:].strip())
 
         if len(pieces) <= 1:
             out.append(line)
@@ -1459,7 +1537,8 @@ async def _translate_phrase(state: SessionState, pending: PendingTail,
 
     if not current():
         return
-    refined = await refine_asr_text(piece, snapshot=ctx.snapshot)
+    # Fast previews skip polishing. Only settled rows use the normal caches.
+    refined = piece if FAST_LIVE else await refine_asr_text(piece, snapshot=ctx.snapshot)
     if not current():
         return
     if not _draft_facts_match(piece, refined, target):
@@ -1502,7 +1581,8 @@ def _preview_next(state: SessionState, pending: PendingTail, target: str, now: f
     if base and not _safe_extension(base.text, ctx.source):
         return
     start = len(base.text) if base else 0
-    length = _phrase_end(ctx.source[start:], ctx, target)
+    piece = ctx.source[start:]
+    length = len(piece) if FAST_LIVE and _phrase_weight(piece) <= 32 else _phrase_end(piece, ctx, target)
     if not length:
         return
     prefix = ctx.source[:start + length]
@@ -1556,7 +1636,7 @@ def flush_pending_debounce(state: SessionState) -> None:
         state.pending_tail = pending
         return
     now = time.monotonic()
-    if speculative and now < pending.settle_at and _phrase_weight(ctx.source) > 32:
+    if speculative and now < pending.settle_at and (FAST_LIVE or _phrase_weight(ctx.source) > 32):
         target = resolve_target_lang(ctx.source, ctx.target_lang)
         if not _already_in_target_language(ctx.source, target):
             _preview_next(state, pending, target, now)
@@ -1585,13 +1665,14 @@ def _schedule_tail(state: SessionState, ctx: TranslationTaskContext) -> None:
     prior = state.preview
     # Start one substantial first phrase sooner on an idle engine. Revisions
     # and backlogged sessions still coalesce at the configured interval.
-    if (delay > 0.06 and not pending and not prior and not state.inflight
-            and state.fast_tail_index != ctx.speech_idx and _phrase_weight(ctx.source) >= 12
+    first_delay = 0.0 if FAST_LIVE else 0.06
+    if (delay > first_delay and not pending and not prior and not state.inflight
+            and state.fast_tail_index != ctx.speech_idx and _phrase_weight(ctx.source) >= (2 if FAST_LIVE else 12)
             and MT_DEBOUNCE <= 0.18):
         # Keep the second preview on its original schedule. Starting both
         # early can translate a fragment right before the next ASR correction.
         state.pending_tail.followup_at = now + 2 * MT_DEBOUNCE
-        delay = 0.06
+        delay = first_delay
         state.fast_tail_index = ctx.speech_idx
     if (delay > 0 and prior and not ctx.source.endswith(_CLAUSE_BREAKS)
             and _safe_extension(prior.text, ctx.source)
@@ -1812,6 +1893,10 @@ def _tune_asr_engine(eng) -> None:
             kwargs["condition_on_previous_text"] = False
             kwargs["beam_size"] = ASR_BEAM_SIZE
             kwargs["best_of"] = 1
+            if FAST_LIVE and _asr_backend == "faster-whisper":
+                # Revisit a tentative word with the next audio chunk instead of
+                # retrying the very same fragment at six sampling temperatures.
+                kwargs["temperature"] = 0.0
             if not kwargs.get("initial_prompt"):
                 dyn = _build_dynamic_initial_prompt(kwargs.get("language"))
                 if dyn:
@@ -2123,6 +2208,8 @@ async def health():
         "backend": wlk_config.backend,
         "policy": _asr_policy,
         "asr_device": _runtime.device,
+        "fast_live": FAST_LIVE,
+        "asr_beam_size": ASR_BEAM_SIZE,
         "asr_model": wlk_config.model_size,
         "asr_lang": ASR_LANG,
         "source": SOURCE_LANG_FULL,
@@ -2481,7 +2568,7 @@ async def subtitle_page(request: Request):
 
 def _frame_config() -> tuple:
     return (TARGET_LANG_FULL, ASR_LANG, SIMPLIFY_ZH, ASR_MERGE_GAP_SEC,
-            ASR_MERGE_MAX_CHARS, ASR_SPLIT_SOFT_CHARS, ASR_SPLIT_HARD_CHARS)
+            ASR_MERGE_MAX_CHARS, ASR_SPLIT_SOFT_CHARS, ASR_SPLIT_HARD_CHARS, FAST_LIVE)
 
 
 def _prepare_frame(state: SessionState, payload: dict) -> dict:
