@@ -135,6 +135,7 @@ class TestServerApp(unittest.TestCase):
             body = h.json()
             self.assertTrue(body["engine"])
             self.assertEqual(body["status"], "ok")
+            self.assertEqual(body, json.loads(asyncio.run(self.srv.health()).body))
 
             m = client.get("/metrics")
             self.assertEqual(m.status_code, 200)
@@ -143,6 +144,7 @@ class TestServerApp(unittest.TestCase):
             sub = client.get("/subtitle")
             self.assertEqual(sub.status_code, 200)
             self.assertIn("实时字幕 1.2.0", sub.text)
+            self.assertIn("mt_degraded", sub.text)
 
     def test_local_subtitle_page_establishes_write_session(self):
         client, _ = self._make_client()
@@ -152,6 +154,10 @@ class TestServerApp(unittest.TestCase):
             cookie = page.headers.get("set-cookie", "").lower()
             self.assertIn("httponly", cookie)
             self.assertIn("samesite=strict", cookie)
+            self.assertEqual(client.post("/config", headers={"Origin": "https://example.org"},
+                                         json={"denoise": False}).status_code, 401)
+            self.assertEqual(client.post("/config", headers={"Sec-Fetch-Site": "cross-site"},
+                                         json={"denoise": False}).status_code, 401)
             response = client.post(
                 "/config",
                 headers={"Origin": "http://localhost:8000", "Sec-Fetch-Site": "same-origin"},
@@ -159,24 +165,43 @@ class TestServerApp(unittest.TestCase):
             )
             self.assertEqual(response.status_code, 200)
 
-    def test_settings_request_requires_own_launcher_and_local_session(self):
+    def test_local_web_session_only_authenticates_managed_loopback_websockets(self):
+        from starlette.websockets import WebSocketDisconnect
+
+        srv = self.srv
+        srv.ACCESS_TOKEN = "test-api"
+        origin = "http://127.0.0.1:17861"
+        backend = "http://127.0.0.1:8000"
+        web_session = {"SHISHIZIMU_WEB_ORIGIN": origin, "SHISHIZIMU_WEB_SESSION": "test-web"}
+        headers = {"Origin": origin, "Cookie": "ssz_web_17861=test-web"}
         client, _ = self._make_client()
-        with client, mock.patch.dict("os.environ", {"SHISHIZIMU_DESKTOP": "1"}), \
-                mock.patch("builtins.print") as signal:
-            client.get("/subtitle")
-            self.assertFalse(client.get("/health").json()["desktop_settings"])
-            self.assertEqual(client.post("/desktop/settings").status_code, 403)
-            with self.TestClient(self.srv.app, base_url="http://localhost:8000",
-                                 client=("127.0.0.1", 53900)) as local:
-                self.assertTrue(local.get("/health").json()["desktop_settings"])
-                self.assertEqual(local.post("/desktop/settings").status_code, 403)
-                local.get("/subtitle")
-                self.assertEqual(local.post("/desktop/settings", headers={"Origin": "https://example.org"}).status_code, 403)
-                with mock.patch.dict("os.environ", {"SHISHIZIMU_DESKTOP": "0"}):
-                    self.assertEqual(local.post("/desktop/settings").status_code, 403)
-                signal.reset_mock()
-                self.assertEqual(local.post("/desktop/settings").status_code, 200)
-                signal.assert_called_once_with("=== OPEN SETTINGS ===", flush=True)
+        with mock.patch.dict("os.environ", web_session), client, \
+                self.TestClient(srv.app, base_url=backend, client=("127.0.0.1", 53900)) as local:
+            with local.websocket_connect("/watch", headers=headers):
+                pass
+            with local.websocket_connect("/asr", headers=headers) as ws:
+                self.assertEqual(ws.receive_json()["type"], "config")
+                ws.send_bytes(b"")
+                while ws.receive_json().get("type") != "ready_to_stop":
+                    pass
+            self.assertEqual(local.post("/config", headers={**headers, "Origin": backend}, json={}).status_code, 401)
+            for peer, sent, env in (
+                (client, headers, {}),
+                (local, {"Origin": origin}, {}),
+                (local, {"Cookie": headers["Cookie"]}, {}),
+                (local, {**headers, "Origin": origin + "0"}, {}),
+                (local, {**headers, "Cookie": "ssz_web_17861=wrong"}, {}),
+                (local, {**headers, "Cookie": "ssz_web_8000=test-web"}, {}),
+                (local, {**headers, "Cookie": "ssz_web=test-web"}, {}),
+                (local, headers, {"SHISHIZIMU_WEB_ORIGIN": ""}),
+                (local, headers, {"SHISHIZIMU_WEB_SESSION": ""}),
+            ):
+                with mock.patch.dict("os.environ", env), self.assertRaises(WebSocketDisconnect) as error:
+                    with peer.websocket_connect("/watch", headers=sent):
+                        pass
+                self.assertEqual(error.exception.code, 4401)
+            with local.websocket_connect("/watch", headers={"Authorization": "Bearer test-api"}):
+                pass
 
     def test_clear_during_capture_only_journals_subsequent_lines(self):
         import asyncio
@@ -621,6 +646,205 @@ class TestServerApp(unittest.TestCase):
         line["text"] += "的说法并不准确。"
         srv.fill_translations({"lines": [line]}, state)
         self.assertFalse(line.get("translation"))
+        self.assertNotIn("preview", line)
+
+    def test_continuous_growth_bounds_wait_coalesces_work_and_only_exports_exact_pairs(self):
+        srv = self.srv
+        srv.MT_DEBOUNCE = 0.45
+        src = "我们今天讨论交通工程项目下一阶段的采购计划和具体安排"
+        state = srv.SessionState(epoch=1)
+        clock = mock.Mock()
+        calls = []
+
+        async def scenario():
+            gate = asyncio.Event()
+
+            async def translate(text, *args, **kwargs):
+                calls.append(text)
+                await gate.wait()
+                return "TX " + text
+
+            def update(i):
+                # Faster than the quiet interval, with jitter in the first timestamp.
+                clock.monotonic.return_value = 100 + i * 0.21
+                row = {"speaker": 1, "start": str(1 + (i % 2) * 0.01), "text": src[:6 + i]}
+                srv._update_frame(state, srv._prepare_frame(state, {"lines": [row]}))
+                srv.schedule_translations(state.active_frame(), state)
+
+            with mock.patch.object(srv, "time", clock), \
+                    mock.patch.object(srv, "translate_one", side_effect=translate), \
+                    mock.patch.object(srv, "refine_asr_text",
+                                      side_effect=lambda text, **kw: text.replace("交通工程", "市政工程")) as refine:
+                for i in range(7):
+                    update(i)
+                await asyncio.sleep(0)
+                prefix = src[:12]
+                refined = prefix.replace("交通工程", "市政工程")
+                self.assertEqual(calls, [refined])
+                for i in range(7, 21):
+                    update(i)
+                self.assertEqual(len(state.inflight), 1)
+                gate.set()
+                await asyncio.gather(*state.inflight)
+                # A preview alone must change the outgoing frame signature.
+                self.assertEqual(srv._update_frame(state, srv._refresh_frame(state)), 0)
+                line = state.latest_payload["lines"][0]
+                self.assertEqual(line["text"], src)
+                self.assertEqual(line["preview"], {
+                    "text": prefix, "refined_text": refined, "translation": "TX " + refined,
+                })
+                self.assertNotIn("translation", line)
+                self.assertNotIn("refined_text", line)
+                self.assertFalse(state.finalized_results)
+                self.assertEqual(srv.journal.all_records()[0]["dst"], "")
+                self.assertTrue(srv._has_unscheduled_work(state.active_frame(), state, include_tail=True))
+                srv.schedule_translations(state.active_frame(), state)
+                await asyncio.gather(*state.inflight)
+                srv._update_frame(state, srv._refresh_frame(state))
+                final = src.replace("交通工程", "市政工程")
+                self.assertEqual(calls, [refined, final])
+                self.assertEqual(refine.await_count, 2)
+                self.assertNotIn("preview", state.latest_payload["lines"][0])
+                self.assertEqual(state.latest_payload["lines"][0]["translation"], "TX " + final)
+                self.assertEqual(srv.journal.resolve_export_records([])[0]["dst"], "TX " + final)
+        asyncio.run(scenario())
+
+    def test_quiet_tail_uses_configured_delay_and_punctuation_flushes_latest_source_once(self):
+        srv = self.srv
+        state = srv.SessionState()
+        srv.MT_DEBOUNCE = 0.02
+        row = {"speaker": 1, "start": "1", "text": "今天的会议安排"}
+        payload = {"lines": [row]}
+
+        async def scenario():
+            with mock.patch.object(srv, "translate_one", return_value="Done.") as mt:
+                srv.schedule_translations(payload, state)
+                self.assertFalse(state.inflight)
+                await asyncio.wait_for(state.dirty.wait(), timeout=0.5)
+                await asyncio.sleep(0)
+                self.assertEqual(mt.await_count, 1)
+                row["text"] += "如下"
+                srv.schedule_translations(payload, state)
+                row["text"] += "。"
+                srv.schedule_translations(payload, state)
+                self.assertEqual(len(state.inflight), 1)
+                row["start"] = "1.1"
+                srv.schedule_translations(payload, state)
+                await asyncio.gather(*state.inflight)
+                await asyncio.sleep(0.04)
+                self.assertEqual([call.args[0] for call in mt.await_args_list], ["今天的会议安排", row["text"]])
+        asyncio.run(scenario())
+
+    def test_preview_hides_on_correction_negation_commit_or_stop(self):
+        srv = self.srv
+        state = srv.SessionState()
+        src = "合同已经批准"
+        row = {"text": src, "start": "1", "speaker": 1}
+        ctx = srv._build_task_context(row, 0, src, srv._get_glossary_snapshot(),
+                                      srv.TARGET_LANG_FULL, is_committed=False)
+        with mock.patch.object(srv, "translate_one", return_value="Approved."):
+            asyncio.run(srv._translate_task(src, state, ctx=ctx, allow_refine=False))
+        row["text"] = src + "并开始执行"
+        srv.fill_translations({"lines": [row]}, state)
+        self.assertEqual(row["preview"], {"text": src, "translation": "Approved."})
+        shifted = {**row, "start": "0:00:02"}
+        srv.fill_translations({"lines": [shifted]}, state)
+        self.assertEqual(shifted["preview"], row["preview"])
+        for change in ({"text": "合同仍在审核中"}, {"text": src + "的说法并不准确"},
+                       {"text": src + "并开始执行。"}, {"speaker": 2}, {"start": "6"}):
+            edited = {**row, **change}
+            srv.fill_translations({"lines": [edited]}, state)
+            self.assertNotIn("preview", edited)
+            self.assertNotIn("translation", edited)
+        committed = row.copy()
+        srv.fill_translations({"lines": [committed, {"text": "下一句"}]}, state)
+        self.assertNotIn("preview", committed)
+        with mock.patch.object(srv, "TARGET_LANG_FULL", "日语"):
+            edited = row.copy()
+            srv.fill_translations({"lines": [edited]}, state)
+            self.assertNotIn("preview", edited)
+        state.input_ended = True
+        srv.fill_translations({"lines": [row]}, state)
+        self.assertNotIn("preview", row)
+
+    def test_preview_never_completes_partial_words_or_amounts_and_retains_date_warning(self):
+        srv = self.srv
+        srv.TARGET_LANG_FULL = "双语互译"
+
+        def preview(prefix, suffix, text):
+            state = srv.SessionState()
+            row = {"speaker": 1, "text": prefix}
+            ctx = srv._build_task_context(row, 0, prefix, srv._get_glossary_snapshot(),
+                                          srv.TARGET_LANG_FULL, is_committed=False)
+            with mock.patch.object(srv, "translate_one", return_value=text):
+                asyncio.run(srv._translate_task(prefix, state, ctx=ctx, allow_refine=False))
+            row["text"] += suffix
+            srv.fill_translations({"lines": [row]}, state)
+            self.assertNotIn("translation", row)
+            return row.get("preview")
+
+        self.assertIsNone(preview("we can", "’t agree", "我们可以"))
+        self.assertIsNone(preview("we agree", "d yesterday", "我们同意"))
+        self.assertIsNone(preview("we can", " not agree", "我们可以"))
+        self.assertIsNone(preview("费用为2", ".50元", "The fee is 2"))
+        self.assertTrue(preview("明天下午", "开会讨论", "This afternoon")["date_warning"])
+
+    def test_congested_timer_defers_latest_tail_and_rechecks_target_on_recovery(self):
+        srv = self.srv
+        state = srv.SessionState()
+        srv.MT_DEBOUNCE = 0.45
+        row = {"speaker": 1, "start": "1", "text": "这是一段"}
+        frame = {"lines": [row]}
+
+        async def scenario():
+            with mock.patch.object(srv, "translate_one", return_value="OK") as mt:
+                srv.schedule_translations(frame, state)
+                srv.mt_state.latencies.extend([4, 5])
+                state.inflight.add(object())  # GPU became busy during the quiet interval.
+                row["text"] += "连续发言"
+                srv.schedule_translations(frame, state)
+                srv.flush_pending_debounce(state)
+                self.assertEqual(len(state.inflight), 1)
+                self.assertTrue(srv._has_unscheduled_work(frame, state, include_tail=True))
+                state.inflight.clear()
+                with mock.patch.object(srv, "TARGET_LANG_FULL", "日语"):
+                    srv.flush_pending_debounce(state)
+                    self.assertFalse(state.inflight)
+                    state.input_ended = True
+                    srv.schedule_translations(frame, state)
+                    await asyncio.gather(*state.inflight)
+                    mt.assert_awaited_once_with(row["text"], "日语", snapshot=srv._get_glossary_snapshot())
+                    srv.fill_translations(frame, state)
+                    self.assertEqual(row["translation"], "OK")
+        asyncio.run(scenario())
+
+    def test_clear_discards_results_already_in_flight(self):
+        srv = self.srv
+        state = srv.SessionState(epoch=1)
+        frame = {"lines": [{"text": "从前的内容", "speaker": 1}]}
+
+        async def scenario():
+            gate = asyncio.Event()
+
+            async def translate(*args, **kwargs):
+                await gate.wait()
+                return "Old text"
+
+            with mock.patch.object(srv, "_active_sessions", {state.epoch: state}), \
+                    mock.patch.object(srv, "translate_one", side_effect=translate), \
+                    mock.patch.object(srv, "write_request_ok", return_value=True):
+                srv.schedule_translations(frame, state)
+                await asyncio.sleep(0)
+                self.assertTrue(state.inflight)
+                await srv.clear_live_journal(mock.Mock())
+                gate.set()
+                await asyncio.gather(*state.inflight)
+                self.assertFalse(state.scheduled)
+                self.assertFalse(state.translations)
+                self.assertFalse(state.text_translations)
+                self.assertFalse(state.preview)
+                self.assertFalse(srv.journal.all_records())
+        asyncio.run(scenario())
 
     def test_finish_drains_more_than_one_batch_and_keeps_refine(self):
         srv = self.srv
@@ -728,6 +952,41 @@ class TestServerApp(unittest.TestCase):
                 wmsg = watcher.receive_json()
                 self.assertIn("lines", wmsg)
                 self.assertEqual(wmsg["lines"][0]["text"], "今天天气真好。")
+
+    def test_desktop_viewer_receives_final_snapshot_before_recorder_can_stop(self):
+        srv = self.srv
+        srv.MT_DEBOUNCE = 0.45
+        _FakeAudioProcessor.scripted_frames = [{"lines": [
+            {"speaker": 1, "start": "1", "text": "今天天气真好。"},
+            {"speaker": 2, "start": "3", "text": "请确认明天的安排"},
+        ]}]
+        client, _ = self._make_client()
+        sent = []
+        deliver = srv.WebSocket.send_json
+
+        async def record(socket, payload, *args, **kwargs):
+            sent.append((socket.url.path, payload))
+            await deliver(socket, payload, *args, **kwargs)
+
+        with client, mock.patch.object(srv.WebSocket, "send_json", record):
+            with client.websocket_connect("/watch?desktop=1&delta=1&patches=1") as viewer:
+                with client.websocket_connect("/asr?desktop_source=system&delta=1") as recorder:
+                    self.assertEqual(recorder.receive_json()["type"], "config")
+                    recorder.send_bytes(b"")
+                    final = None
+                    while (msg := recorder.receive_json()).get("type") != "ready_to_stop":
+                        final = msg
+                    self.assertEqual(msg["untranslated"], 0)
+                    ready = sent.index(("/asr", msg))
+                    frames = [data for path, data in sent[:ready] if path == "/watch"]
+                    self.assertEqual(frames[-1], final)
+                    self.assertNotIn("lines_from", final)
+                    self.assertEqual(len(final["lines"]), 2)
+                    self.assertTrue(all(row.get("translation") and "preview" not in row for row in final["lines"]))
+                    for expected in frames:
+                        self.assertEqual(viewer.receive_json(), expected)
+            with client.websocket_connect("/watch?desktop=1") as late:
+                self.assertEqual(late.receive_json(), final)
 
     def test_incremental_frames_match_full_processing_and_rebuild_on_edit(self):
         from types import SimpleNamespace
@@ -1208,25 +1467,26 @@ class TestServerApp(unittest.TestCase):
 
         asyncio.run(_run())
 
-    def test_subtitle_html_removes_header_warn_badge_and_updates_cards_dynamically(self):
-        from pathlib import Path
-        srv_file = Path(self.srv.__file__)
-        html = srv_file.with_name("subtitle.html").read_text(encoding="utf-8")
-        self.assertNotIn('id="mtWarn"', html)
-        self.assertIn("（翻译暂不可用，仅显示原文）", html)
-        self.assertIn("for (const entry of sessionNodes.values())", html)
-        srv_src = srv_file.read_text(encoding="utf-8")
-        self.assertIn('os.getenv("MT_TIMEOUT", "15.0")', srv_src)
-        self.assertIn('os.getenv("CIRCUIT_COOLDOWN", "20")', srv_src)
-        # 字幕区动态宽幅自适应、发言人段落块聚合并移除单句冗余标签 + 音频源热切换
-        self.assertNotIn("max-width: 1200px", html)
-        self.assertIn("pendingSourceSwitch", html)
-        self.assertIn("same-lang", html)
-        self.assertIn("groupSpeechLines", html)
-        self.assertIn("seg-spk-", html)
-        self.assertNotIn("tag-src", html)
-        self.assertIn('id="liveBar"', html)
-        self.assertIn('id="scrollLockBtn"', html)
+    def test_mt_outage_and_recovery_update_viewers_even_without_new_speech(self):
+        srv = self.srv
+        state = srv.SessionState(epoch=1)
+        raw = {"lines": [{"speaker": 1, "start": "0", "text": "原文继续保留。"}]}
+        viewer = mock.Mock(query_params={"delta": "1"})
+        viewer.send_json = mock.AsyncMock()
+        source = mock.Mock(query_params={}, send_json=mock.AsyncMock())
+
+        async def scenario():
+            with mock.patch.object(srv, "_watchers", {viewer}):
+                await srv._publish_frame(state, source, srv._prepare_frame(state, raw))
+                srv.mt_state.degraded_until = srv.time.monotonic() + 60
+                await srv._publish_frame(state, source, srv._refresh_frame(state))
+                srv.mt_state.degraded_until = 0
+                await srv._publish_frame(state, source, srv._refresh_frame(state))
+                await srv._publish_frame(state, source, srv._refresh_frame(state))
+            frames = [call.args[0] for call in viewer.send_json.await_args_list]
+            self.assertEqual([frame["mt_degraded"] for frame in frames], [False, True, False])
+            self.assertTrue(all(frame["lines"][0]["text"] == "原文继续保留。" for frame in frames))
+        asyncio.run(scenario())
 
     def test_default_segmentation_preserves_long_english_clauses_and_merges_fragments(self):
         # 默认 merge_incomplete_lines 应按加权字数合并长达 ~200 字符的英文残句，不再被 65 raw chars 拦截

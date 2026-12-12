@@ -9,7 +9,7 @@
 :root {
   --bg: #101419; --panel: #1b222b; --edge: #303944; --text: #f2f5f8;
   --soft: #c1cad4; --muted: #9daab9; --accent: #71e6ce; --ink: #092923;
-  --warn: #ffcd86; --bad: #ff9c99; --src-size: 16px; --dst-size: 21px;
+  --warn: #ffcd86; --bad: #ff9c99; --src-size: 16px; --dst-size: 19px;
   --pad: clamp(12px, 1.7vw, 36px); --measure: 1540px;
   font: 14px/1.55 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
   background: var(--bg); color: var(--text);
@@ -80,28 +80,36 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 #draftWindow { flex: 1; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
 #liveBarText { flex: none; min-width: 100%; white-space: nowrap; line-height: 1.3; }
 .seg,.session-sep { max-width: var(--measure); margin: auto; overflow-wrap: anywhere; }
-.seg { --speaker: var(--accent); display: grid; grid-template-columns: 78px minmax(0,1fr);
-  gap: 2px 12px; padding: 9px 0; border-bottom: 1px solid #29313a; }
+.seg { --speaker: var(--accent); display: grid; grid-template-columns: 92px minmax(0,1fr);
+  gap: 4px 18px; padding: 12px 0; border-bottom: 1px solid #2a343e; align-items: start; }
 .seg-spk-2 { --speaker: #a8bfff; }
 .seg-spk-3 { --speaker: #ffc48b; }
 .seg-spk-4 { --speaker: #d6afff; }
-.spk { font-size: 13px; line-height: 1.6; font-weight: 600; color: var(--speaker); grid-row: span 2; }
-.spk::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 2px; margin: 0 6px 2px 0; background: currentColor; }
-.spk time { display: block; color: var(--muted); font: normal 12px/1.6 Consolas,monospace; padding-left: 12px; }
-.src { font-size: var(--src-size); color: var(--soft); line-height: 1.46; }
-.dst,.same-lang .src { font-size: var(--dst-size); line-height: var(--dst-leading,1.45); font-weight: 550; color: var(--text); }
+.spk { font-size: 13px; line-height: 1.7; font-weight: 600; color: var(--speaker); grid-row: 1 / span 2; }
+.spk::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin: 0 7px 2px 0; background: currentColor; }
+.spk time { display: block; color: var(--muted); font: normal 12px/1.7 Consolas,monospace; padding-left: 13px; }
+.src,.dst { min-width: 0; grid-column: 2; }
+.src { font-size: var(--src-size); color: var(--soft); line-height: 1.55; }
+.dst,.same-lang .src { font-size: var(--dst-size); line-height: var(--dst-leading,1.53); font-weight: 550; color: var(--text); }
 .date-warning::after { content: "请核对原文日期"; display: inline-block; margin-left: .6em; color: var(--warn); font-size: 14px; }
-.waiting { color: var(--muted); font-weight: normal; font-size: 14px; line-height: calc(var(--dst-size) * var(--dst-leading,1.45)); }
+.preview .dst::after { content: "草译"; display: inline-block; margin-left: .7em; color: var(--accent); font: 13px/1.5 system-ui; }
+.preview .date-warning::after { content: "草译 · 请核对原文日期"; color: var(--warn); }
+.waiting { color: var(--warn); font-weight: normal; font-size: 13px; padding-top: 2px; }
 .translation-first .translated .src { display: none; }
-:root[data-size="sm"] { --dst-leading: 1.38; }
-:root[data-size="sm"] .seg { padding-block: 5px; row-gap: 1px; }
-:root[data-size="sm"] .src:not(.same-lang .src) { line-height: 1.36; }
-@media(max-width:1020px) {
-  .seg { display: flow-root; }
-  .spk { float: left; margin: 0 10px 0 0; }
-  .spk time { display: inline; padding-left: 6px; }
-  .dst { clear: left; }
-  .translation-first .translated .dst { clear: none; }
+:root[data-size="sm"] { --dst-leading: 1.43; }
+:root[data-size="sm"] .seg { padding-block: 7px; row-gap: 2px; }
+:root[data-size="sm"] .src { line-height: 1.43; }
+@media(min-width:1120px) {
+  .seg:not(.same-lang):not(.translation-first .translated) {
+    grid-template-columns: 96px minmax(0,1fr) minmax(0,1.08fr); column-gap: 24px;
+  }
+  .seg:not(.translation-first .translated) .dst { grid-column: 3; padding-left: 24px; border-left: 1px solid #33404d; align-self: stretch; }
+  .spk { grid-row: 1; }
+}
+@media(max-width:619px) {
+  .seg { grid-template-columns: minmax(0,1fr); }
+  .spk,.src,.dst { grid-column: 1; grid-row: auto; }
+  .spk time { display: inline; }
 }
 .session-sep { padding: 6px 0; text-align: center; font-size: 13px; color: var(--muted); }
 #scrollBtn { display: none; position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: #254742; border-color: #407b71; color: #cbfff5; box-shadow: 0 6px 22px #0006; }
@@ -136,8 +144,61 @@ dialog input,dialog select { color: var(--text); font-size: 14px; }
 dialog .close { font: 24px/1 sans-serif; width: 40px; }
 .actions,.toggleRow { flex-wrap: wrap; margin-top: 18px; }
 .actions { justify-content: flex-end; }
-#settingsPanel .actions { justify-content: space-between; border-top: 1px solid var(--edge); padding-top: 16px; }
-#exportMsg:not(:empty),#settingsMsg:not(:empty),#clearMsg:not(:empty) { margin-top: 14px; color: var(--warn); }
+#settingsPanel { width: min(660px,95vw); padding: 0; overflow: hidden; }
+#settingsPanel[open] { display: flex; flex-direction: column; }
+#settingsPanel .dialogTitle { margin: 0; padding: 14px 22px 8px; }
+#settingsPanel .actions { padding: 12px 22px; margin: 0; border-top: 1px solid var(--edge); flex: none; }
+#settingsPanel .actions > :first-child { margin-right: auto; }
+#settingsPanel :is(.dialogTitle,.settingTabs) { flex: none; }
+.settingTabs { display: flex; gap: 24px; padding: 0 22px; border-bottom: 1px solid #36424e; }
+.settingTabs button { background: none; padding: 0 1px; border: 0; color: var(--soft); border-radius: 0; border-bottom: 2px solid transparent; }
+.settingTabs button[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+.settingTabs button:hover { color: white; }
+.settingBody { padding: 14px 22px 20px; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #526070 transparent; }
+.settingBody:focus { outline: none; }
+.checkSummary { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--edge); margin-top: 14px; padding-top: 12px; }
+#settingsPanel .checkSummary #checkResult { margin: 0; flex: 1; min-width: 0; }
+#checkBtn { padding-inline: 12px; min-height: 34px; font-size: 13px; }
+#settingsPanel .settingBody details { margin-top: 12px; }
+#settingsPanel .settingBody summary { font-size: 14px; }
+@media(max-width:540px) {
+  .checkSummary { flex-direction: column; align-items: start; }
+}
+@media(min-width:541px) and (max-height:760px) {
+  #settingsPanel select,#settingsPanel input:not([type=checkbox]) { min-height: 36px; }
+  #settingsPanel .formGrid { gap: 11px 16px; }
+  #settingsPanel .settingBody { padding-bottom: 8px; }
+  #settingsPanel #setupIntro { margin-bottom: 10px; }
+}
+.settingBody h3 { font-size: 15px; margin: 16px 0 6px; }
+.settingBody label { margin: 0; gap: 5px; }
+.formGrid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px 16px; }
+.formGrid > * { min-width: 0; }
+.formGrid .wide { grid-column: 1 / -1; }
+.settingBody .help,#progressText,#checkResult { font-size: 13px; color: var(--muted); }
+#setupIntro { color: var(--soft); margin-bottom: 14px; }
+#sourceInfo { margin-top: -9px; color: var(--accent); }
+#setupFields { margin: 0; padding: 0; border: 0; min-width: 0; }
+#setupFields .tick { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.tick input { width: 16px; min-height: 16px; accent-color: var(--accent); margin: 0; }
+.pathField { display: flex; gap: 8px; }
+#settingsPanel details { margin-top: 16px; border-top: 1px solid var(--edge); }
+#settingsPanel summary { color: var(--text); cursor: pointer; font-weight: 600; padding: 12px 0; }
+#checkResult,#modelInfo,#logs { white-space: pre-line; margin-top: 8px; overflow-wrap: anywhere; line-height: 1.75; }
+#logs { font: 13px/1.7 Consolas,"Microsoft YaHei UI",monospace; color: var(--soft); max-height: 26vh; overflow: auto; background: #121920; border-radius: 8px; padding: 12px; }
+#progress { padding: 0 22px 10px; }
+#progressText { color: var(--accent); }
+#progressBar { width: 100%; accent-color: var(--accent); height: 6px; }
+#settingsMsg:not(:empty) { margin: 0; padding: 0 22px 12px; max-height: 12vh; overflow: auto; }
+#switchInfo { font-size: 15px; line-height: 1.8; }
+@media(max-width:540px) {
+  .formGrid { grid-template-columns: 1fr; }
+  #settingsPanel .dialogTitle,.settingBody,#settingsPanel .actions,.settingTabs { padding-inline: 14px; }
+  .settingTabs { gap: 16px; }
+  #settingsPanel button { padding-inline: 10px; }
+}
+#settingsMsg:not(:empty) { color: var(--warn); }
+#exportMsg:not(:empty),#clearMsg:not(:empty) { margin-top: 14px; color: var(--warn); }
 #exportDoBtn { margin-left: auto; }
 #deviceInfo { color: var(--muted); font-size: 13px; margin-top: 14px; }
 @media(max-width:1020px) {
@@ -259,13 +320,25 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
 <video id="sharePreview" autoplay muted playsinline></video>
 
 <dialog id="settingsPanel" aria-labelledby="settingsTitle">
-  <div class="dialogTitle"><h2 id="settingsTitle">字幕设置</h2><button class="close ghost" aria-label="关闭设置">×</button></div>
+  <div class="dialogTitle">
+    <h2 id="settingsTitle">字幕设置</h2>
+    <button id="settingsClose" class="close ghost" aria-label="关闭设置">×</button>
+  </div>
+  <div class="settingTabs" id="settingTabs" role="group" aria-label="设置分类" hidden>
+    <button data-pane="reading" aria-pressed="true">字幕显示</button>
+    <button data-pane="setup" aria-pressed="false">启动配置</button>
+    <button data-pane="runtime" aria-pressed="false">运行状态</button>
+  </div>
+  <div class="settingBody" tabindex="-1">
+  <section id="readingPane">
+  <div class="formGrid">
   <label>字号与排版<select id="fontSize">
     <option value="sm">紧凑</option><option value="md" selected>标准</option><option value="lg">大号</option>
   </select></label>
   <label>术语表<select id="glossarySel">
     <option value="交通工程">交通工程</option><option value="none">不使用术语表</option>
   </select></label>
+  </div>
   <div class="toggleRow">
     <button id="denoiseBtn" class="toggle-on" aria-pressed="true">智能降噪 · 开</button>
     <button id="refineBtn" aria-pressed="false" style="display:none">润色 · 关</button>
@@ -276,9 +349,73 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
   <span id="metaInfo"></span>
   <span class="keys"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 开始或停止　<kbd>Esc</kbd> 关闭面板</span>
 </footer>
-  <button id="setupBtn" hidden>调整启动配置…</button>
+  </section>
+  <section id="setupPane" hidden>
+    <p id="setupIntro"></p>
+    <fieldset id="setupFields">
+      <div class="formGrid">
+        <label class="wide">默认音频来源<select name="audio_source"></select></label>
+        <p id="sourceInfo" class="help wide"></p>
+        <label>识别语言<select name="asr_lang"></select></label>
+        <label>翻译模式<select name="target_lang"></select></label>
+        <label>性能偏好<select name="quality_preset">
+          <option value="fast">快速 · 低延迟</option><option value="balanced">均衡 · 推荐</option><option value="accurate">高精度 · 适合独显</option>
+        </select></label>
+        <label>原文润色<select name="refine_tier">
+          <option value="none">关闭 · 直接翻译</option><option value="1.5b">Qwen 1.5B · 轻量</option><option value="3b">Qwen 3B · 精细</option>
+        </select></label>
+        <label class="tick wide"><input type="checkbox" name="denoise">智能降噪</label>
+      </div>
+      <div class="checkSummary">
+        <p id="checkResult" role="status"></p>
+        <button id="checkBtn">检查设备与模型</button>
+      </div>
+      <details id="advancedSetup">
+        <summary>模型、下载与存储位置</summary>
+        <div class="formGrid">
+          <label>语音识别 · Whisper<select name="custom_asr">
+            <option value="auto">根据设备自动选择</option><option>tiny</option><option>base</option><option>small</option><option>medium</option><option>large-v3-turbo</option>
+          </select></label>
+          <label>离线翻译 · Hy-MT<select name="custom_tier">
+            <option value="auto">根据设备自动选择</option><option value="1.8b">1.8B · 低延迟</option><option value="7b">7B · 高精度</option>
+          </select></label>
+          <label class="wide">下载通道<select name="download_source">
+            <option value="auto">自动测速</option><option value="mirror">国内镜像优先</option><option value="official">官方直连优先</option>
+          </select></label>
+        <label class="wide">程序目录<span class="pathField"><input name="install_dir" spellcheck="false" aria-label="程序目录"><button data-pick="install_dir" aria-label="选择程序目录">浏览</button></span></label>
+        <label class="tick wide"><input type="checkbox" name="portable_mode">模型和会议记录保存在程序目录</label>
+        <label class="wide" id="dataRow">数据目录<span class="pathField"><input name="data_dir" spellcheck="false" aria-label="数据目录"><button data-pick="data_dir" aria-label="选择数据目录">浏览</button></span></label>
+        </div>
+      </details>
+    </fieldset>
+  </section>
+  <section id="runtimePane" hidden>
+    <p id="runtimeState"></p>
+    <p id="modelInfo" class="help"></p>
+    <div class="toggleRow">
+      <button data-folder="exports">导出目录</button><button data-folder="app">程序目录</button>
+      <button id="shortcutBtn">创建快捷方式</button>
+    </div>
+    <h3>运行详情</h3>
+    <pre id="logs"></pre>
+    <p class="help">关闭最后一个字幕窗口会停止收音并退出。修复会检查并补齐本地运行环境。</p>
+  </section>
+  </div>
+  <div id="progress" role="status" hidden><p id="progressText"></p><progress id="progressBar" max="100"></progress></div>
   <p id="settingsMsg" role="alert"></p>
-  <div class="actions"><button id="clearBtn" class="danger">清空会议记录…</button><button class="closePanel primary">完成</button></div>
+  <div class="actions">
+    <div><button id="clearBtn" class="danger">清空会议记录…</button><button id="exitBtn" class="danger" hidden>退出应用</button></div>
+    <button id="repairBtn" hidden>修复环境…</button>
+    <button id="applyBtn" class="primary" hidden>保存并启动</button>
+    <button id="settingsDone" class="closePanel primary">完成</button>
+  </div>
+</dialog>
+<dialog id="switchPanel" aria-labelledby="switchTitle" aria-describedby="switchInfo">
+  <div class="dialogTitle"><h2 id="switchTitle">请先停止收音</h2></div>
+  <p id="switchInfo"></p>
+  <div class="actions">
+    <button id="cancelSwitch" autofocus>取消</button><button id="confirmSwitch" class="primary">停止收音并切换</button>
+  </div>
 </dialog>
 <dialog id="clearPanel" aria-labelledby="clearTitle" aria-describedby="clearInfo">
   <div class="dialogTitle"><h2 id="clearTitle">清空整场会议记录？</h2></div>
@@ -339,7 +476,10 @@ let journalRevision = null;
 let autoScroll = true;
 let scrollLocked = false;
 let stopping = false;
-let pendingSourceSwitch = false;
+const managed = !!document.querySelector('meta[name="caption-host"]');
+let hostState = null, autoPending = false, requesting = false, finishDrain = null;
+let appliedSource = sourceSel.value;
+const desktopRunning = () => managed && ['starting','recording','stopping'].includes(hostState?.audio);
 let stopTimer = null;
 let mtDegraded = false;
 const byId = id => document.getElementById(id);
@@ -348,7 +488,8 @@ const settingsPanel = byId('settingsPanel'), clearPanel = byId('clearPanel');
 const tips = {
   mic: '点击「开始字幕」并允许使用麦克风，适合面对面交流。',
   mix: '选择会议标签页并勾选「分享标签页音频」，麦克风可单独授权。',
-  agent: '从桌面启动器开启收音，在这里查看会议字幕。',
+  agent: managed ? '采集电脑播放的所有声音和麦克风，适用于会议客户端，也能听到网页。'
+    : '使用音频采集程序收音，在这里查看字幕。',
 };
 let desktopAudio = null, activeEpoch = null;
 let historyCards = [], viewCleared = false, hiddenThrough = 0;
@@ -369,54 +510,37 @@ function notice(text = '') {
 
 function showIdleButton() {
   removePending();
-  btn.textContent = sourceSel.value === 'agent' ? '查看字幕' : '开始字幕';
+  btn.textContent = sourceSel.value === 'agent' && !managed ? '查看字幕' : '开始字幕';
   btn.classList.remove('running');
   byId('meter').hidden = true;
-  btn.disabled = false;
+  updateControls();
 }
 
 function updateDesktopStatus() {
-  const label = { system: '仅电脑声音', mix: '电脑声音 + 麦克风', mic: '仅麦克风' };
-  const viewing = watchWs && watchWs.readyState === WebSocket.OPEN;
+  const viewing = watchWs?.readyState === WebSocket.OPEN;
   const receiving = desktopAudio?.receiving;
   const note = byId('agentNote');
-  note.hidden = !desktopAudio && !viewing;
-  if (desktopAudio) {
-    const signal = desktopAudio.signal === false ? ' · 暂无声音' : '';
-    const other = sourceSel.value !== 'agent';
-    note.textContent = other
-      ? '桌面也在收音，可能重复记录。请在启动器停止收音。'
-      : receiving ? label[desktopAudio.source] + signal + ' · 请在启动器停止收音'
-      : '暂未收到桌面音频，请检查收音设备。';
-    if (other) note.title = label[desktopAudio.source] + ' · 在启动器停止收音后可单独使用浏览器音源。';
-    else note.title = note.textContent;
+  let message = '';
+  if (desktopRunning()) {
+    if (hostState.audio === 'stopping') return;
+    btn.classList.add('running');
+    btn.textContent = '停止收音';
+    const silent = receiving && desktopAudio.signal === false;
+    setStatus(!viewing ? '正在连接字幕' : !receiving ? '等待电脑声音' : silent ? '暂未检测到声音' : '电脑收音中',
+      !!receiving, !!silent);
+    if (hostState.audio === 'recording') message = hostState.audio_message;
   } else {
-    note.textContent = '暂无桌面音频，请在启动器开启收音。';
-    note.title = note.textContent;
-  }
-  if (viewing) {
-    setStatus(receiving ? '正在观看' : '等待桌面收音', !!receiving, !receiving);
-    if (!viewCleared && !receiving) {
-      byId('emptyTitle').textContent = '等待会议音频';
-      hint.textContent = '观看窗口已连接。启动收音后，字幕会显示在这里。';
+    if (desktopAudio) message = '外部程序正在采集电脑声音。请在采集终端按 Ctrl+C 停止收音。';
+    if (viewing) {
+      setStatus(receiving ? '正在观看' : '等待桌面收音', !!receiving, !receiving);
+      if (!viewCleared && !receiving) hint.textContent = '收音后，字幕会显示在这里。';
     }
   }
+  note.hidden = !message;
+  note.textContent = note.title = message;
 }
 
-byId('settingsBtn').addEventListener('click', () => settingsPanel.showModal());
-byId('setupBtn').addEventListener('click', async e => {
-  const button = e.currentTarget;
-  button.disabled = true;
-  try {
-    const response = await fetch('/desktop/settings' + tokenQuery(), {method:'POST'});
-    if (!response.ok) throw new Error();
-    byId('settingsMsg').textContent = '已请求打开启动器配置。当前会议继续运行。';
-  } catch {
-    byId('settingsMsg').textContent = '请在桌面启动器中点击「调整配置」。';
-  } finally {
-    button.disabled = false;
-  }
-});
+byId('settingsBtn').addEventListener('click', () => showSettings());
 for (const close of document.querySelectorAll('.close,.closePanel')) {
   close.addEventListener('click', () => close.closest('dialog').close());
 }
@@ -436,7 +560,7 @@ const MAX_VISIBLE_CARDS = 120;
 
 const FONT_PRESETS = {
   sm: ['15px', '17px'],
-  md: ['16px', '21px'],
+  md: ['16px', '19px'],
   lg: ['21px', '28px'],
 };
 
@@ -471,12 +595,7 @@ function setMtDegraded(flag) {
   const next = !!flag;
   if (mtDegraded === next) return;
   mtDegraded = next;
-  for (const entry of sessionNodes.values()) {
-    if (!entry.hasTrans && !entry.sameLang) {
-      entry.d.className = 'dst waiting';
-      entry.d.textContent = mtDegraded ? '（翻译暂不可用，仅显示原文）' : '翻译中…';
-    }
-  }
+  if (sessionNodes.size) paintPairs(0);
 }
 
 function tokenQuery() {
@@ -543,7 +662,8 @@ function buildWsUrl(path = '/asr') {
   }
   if (PAGE_TOKEN) params.set('token', PAGE_TOKEN);
   const q = params.toString();
-  return `${proto}://${location.host}${path}${q ? '?' + q : ''}`;
+  const host = managed ? '127.0.0.1:' + hostState.port : location.host;
+  return `${proto}://${host}${path}${q ? '?' + q : ''}`;
 }
 
 function downsampleTo16k(input, inputRate) {
@@ -600,19 +720,13 @@ function preferTranslation(on) {
   translationBtn.classList.toggle('toggle-on', on);
   stage.classList.toggle('translation-first', on);
 }
-try { preferTranslation(localStorage.getItem('subtitleTranslationFirst') === '1'); } catch {}
+preferTranslation(false);
 translationBtn.addEventListener('click', () => {
   const on = translationBtn.getAttribute('aria-pressed') !== 'true';
   changeReadingLayout(() => preferTranslation(on));
-  try { localStorage.setItem('subtitleTranslationFirst', on ? '1' : '0'); } catch {}
+
 });
 new ResizeObserver(() => scrollToBottom()).observe(stage);
-
-const SENTENCE_END_RE = /[。！？.!?…]$/;
-const CJK_CHAR_RE = /[\u4e00-\u9fff]/g;
-const MAX_BLOCK_LINES = 6;
-const MAX_BLOCK_WEIGHTED = 110;
-const HARD_BLOCK_WEIGHTED = 380;
 
 function speakerSlot(spkId) {
   const n = Math.max(1, Number(spkId) || 1);
@@ -623,62 +737,12 @@ function speakerClass(spkId) {
   return `spk spk-${speakerSlot(spkId)}`;
 }
 
-function weightedLen(text) {
-  const s = String(text || '');
-  const cjk = (s.match(CJK_CHAR_RE) || []).length;
-  return cjk + (s.length - cjk) * 0.5;
-}
-
-function joinParagraph(parts) {
-  let out = '';
-  for (const raw of parts) {
-    const p = String(raw || '').trim();
-    if (!p) continue;
-    if (!out) {
-      out = p;
-      continue;
-    }
-    const prevCh = out[out.length - 1];
-    const nextCh = p[0];
-    const needSpace = /^[\x21-\x7e]$/.test(prevCh) && /^[\x21-\x7e]$/.test(nextCh);
-    out += (needSpace ? ' ' : '') + p;
-  }
-  return out;
-}
-
+// Keep a permanent position for each utterance, including pairs whose MT result is still pending.
 function groupSpeechLines(lines, groups = [], start = 0) {
   for (let i = start; i < lines.length; i++) {
     const line = lines[i];
-    if (line.speaker === -2) continue;
-    const rawSrc = (line.text || '').trim();
-    if (!rawSrc) continue;
-    const src = (line.refined_text || rawSrc).trim();
-    if (!src) continue;
-    const spk = line.speaker ?? 1;
-    const w = weightedLen(src);
-    const cur = groups.length ? groups[groups.length - 1] : null;
-    const prevEnded = cur ? SENTENCE_END_RE.test(cur.lastSrc) : true;
-    const canAppend = cur
-      && cur.speaker === spk
-      && (cur.weightedLen + w <= HARD_BLOCK_WEIGHTED)
-      && (
-        !prevEnded
-        || (cur.lines.length < MAX_BLOCK_LINES && cur.weightedLen + w <= MAX_BLOCK_WEIGHTED)
-      );
-    if (canAppend) {
-      cur.lines.push({ ...line, _src: src, _index: i });
-      cur.end = i + 1;
-      cur.weightedLen += w;
-      cur.lastSrc = src;
-    } else {
-      groups.push({
-        start: i, end: i + 1,
-        speaker: spk,
-        lines: [{ ...line, _src: src, _index: i }],
-        weightedLen: w,
-        lastSrc: src,
-      });
-    }
+    if (line.speaker === -2 || !line.text?.trim()) continue;
+    groups.push({ index: i, line, speaker: line.speaker ?? 1 });
   }
   return groups;
 }
@@ -686,34 +750,31 @@ function groupSpeechLines(lines, groups = [], start = 0) {
 const transcript = { lines: [], groups: [], degraded: false };
 
 function updateTranscript(lines, from = 0, edits = []) {
-  // A patch replaces the suffix, including any old rows that have disappeared.
-  if (!Number.isInteger(from) || from < 0 || from > transcript.lines.length) return null;
+  if (!Number.isInteger(from) || from < 0 || from > transcript.lines.length ||
+      edits.some(([i]) => !Number.isInteger(i) || i < 0 || i >= from)) return null;
   const groups = transcript.groups;
   let start = from;
   let firstEdited = groups.length;
   for (const [index, line] of edits) {
-    if (!Number.isInteger(index) || index < 0 || index >= from) return null;
-    const old = transcript.lines[index];
     transcript.lines[index] = line;
-    // A revised source can change paragraph boundaries. A translation alone cannot.
-    if (old.text !== line.text || old.refined_text !== line.refined_text || old.speaker !== line.speaker) {
-      start = Math.min(start, index);
-      continue;
+    let lo = 0, hi = groups.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (groups[mid].index < index) lo = mid + 1;
+      else hi = mid;
     }
-    const g = groups.findIndex(group => group.end > index);
-    const slot = g < 0 ? -1 : groups[g].lines.findIndex(item => item._index === index);
-    if (slot < 0) {
+    if (groups[lo]?.index !== index || line.speaker === -2 || !line.text?.trim()) {
       start = Math.min(start, index);
-      continue;
+    } else {
+      groups[lo].line = line;
+      groups[lo].speaker = line.speaker ?? 1;
+      firstEdited = Math.min(firstEdited, lo);
     }
-    groups[g].lines[slot] = { ...line, _src: groups[g].lines[slot]._src, _index: index };
-    firstEdited = Math.min(firstEdited, g);
   }
   transcript.lines.length = from;
   for (const line of lines) transcript.lines.push(line);
-  while (groups.length && groups[groups.length - 1].end > start) start = Math.min(start, groups.pop().start);
-  // The previous group can absorb newly appended fragments.
-  const firstChanged = Math.min(firstEdited, Math.max(0, groups.length - 1));
+  while (groups.length && groups[groups.length - 1].index >= start) groups.pop();
+  const firstChanged = Math.min(firstEdited, groups.length);
   groupSpeechLines(transcript.lines, groups, start);
   return firstChanged;
 }
@@ -729,6 +790,7 @@ function removePending() {
 function beginSession(epoch) {
   if (epoch == null || epoch === activeEpoch) return;
   if (activeEpoch !== null) {
+    finishPairs();
     for (const idx of [...sessionNodes.keys()].sort((a,b) => a-b)) historyCards.push(sessionNodes.get(idx).card);
     sessionNodes.clear();
     updateTranscript([]);
@@ -738,9 +800,9 @@ function beginSession(epoch) {
 }
 
 function updateEmptyView() {
-  const visible = sessionNodes.size > 0 || historyCards.some(card => !card.hidden);
+  const visible = [...sessionNodes.values()].some(row => !row.card.hidden) || historyCards.some(card => !card.hidden);
   byId('readTools').hidden = !visible && !viewCleared;
-  empty.hidden = visible;
+  empty.hidden = visible || sessionNodes.size > 0;
   hideBtn.textContent = viewCleared ? '恢复显示' : '清屏';
   hideBtn.title = viewCleared ? '恢复最近的字幕' : '暂时隐藏已显示的字幕，完整记录仍可导出';
   if (viewCleared && !visible) {
@@ -756,7 +818,7 @@ hideBtn.addEventListener('click', () => {
   for (const card of historyCards) card.hidden = viewCleared;
   for (const entry of sessionNodes.values()) entry.card.remove();
   sessionNodes.clear();
-  renderLines(transcript.lines.slice(), liveBar.classList.contains('empty') ? '' : liveBarText.textContent);
+  paintPairs(0);
   scrollBtn.click();
 });
 
@@ -773,6 +835,8 @@ function setSpeaker(entry, speaker, start) {
 }
 
 function clearRenderedSubtitles() {
+  clearTimeout(pairTimer);
+  waitingDraft = liveDraft = '';
   historyCards = [];
   activeEpoch = null;
   viewCleared = false;
@@ -806,23 +870,37 @@ function showDraft(pendingText) {
   }
 }
 
+const PAIR_WAIT_MS = 2400;
+let pairTimer, liveDraft = '', waitingDraft = '', ended = false;
+
 function renderLines(lines, pendingText = '', from = 0, edits = []) {
-  // Avoid touching the transcript or scrolling for a draft-only change.
+  liveDraft = pendingText;
+  ended = false;
   if (from === transcript.lines.length && !lines.length && !edits.length &&
       transcript.degraded === mtDegraded && transcript.lines.length) {
-    showDraft(pendingText);
+    showDraft(waitingDraft + ' ' + liveDraft);
     return;
   }
+  const changed = updateTranscript(lines, from, edits);
+  if (changed !== null) paintPairs(changed);
+}
+
+function finishPairs() {
+  ended = true;
+  liveDraft = '';
+  paintPairs(0);
+}
+
+function paintPairs(firstChanged) {
+  clearTimeout(pairTimer);
   const anchor = readingAnchor();
-  const firstChanged = updateTranscript(lines, from, edits);
-  if (firstChanged === null) return;
   const groups = transcript.groups;
   const statusChanged = transcript.degraded !== mtDegraded;
   transcript.degraded = mtDegraded;
   const totalGroups = groups.length;
   hiddenThrough = Math.min(hiddenThrough, transcript.lines.length);
   let startVisibleIdx = Math.max(0, totalGroups - MAX_VISIBLE_CARDS);
-  while (startVisibleIdx < totalGroups && groups[startVisibleIdx].end <= hiddenThrough) startVisibleIdx++;
+  while (startVisibleIdx < totalGroups && groups[startVisibleIdx].index < hiddenThrough) startVisibleIdx++;
   while (historyCards.length + totalGroups - startVisibleIdx > MAX_VISIBLE_CARDS) historyCards.shift().remove();
 
   for (const [k, existing] of Array.from(sessionNodes.entries())) {
@@ -844,63 +922,71 @@ function renderLines(lines, pendingText = '', from = 0, edits = []) {
     pruneBanner.remove();
   }
 
+  waitingDraft = '';
+  const now = performance.now();
+  let deadline = Infinity;
   for (let idx = startVisibleIdx; idx < totalGroups; idx++) {
-    if (!statusChanged && idx < firstChanged && sessionNodes.has(idx)) continue;
-    const grp = groups[idx];
-    const spkId = grp.speaker;
-    const visible = grp.start < hiddenThrough ? grp.lines.filter(l => l._index >= hiddenThrough) : grp.lines;
-    const srcText = joinParagraph(visible.map(l => l._src));
-    const start = visible[0]?.start;
-    const transParts = [];
-    let allSameLang = true;
-    let hasWaiting = false;
-    for (const l of visible) {
-      const tr = (l.translation || '').trim();
-      const lineSame = !!l.same_lang && !tr;
-      if (!lineSame) allSameLang = false;
-      if (tr) transParts.push(tr);
-      else if (!lineSame) hasWaiting = true;
-    }
-    const dstText = joinParagraph(transParts);
-    const isSameLang = allSameLang && !dstText;
-    const hasTrans = !!dstText;
-    const dateWarning = visible.some(line => line.date_warning);
-    const complete = hasTrans && !hasWaiting && !dateWarning && visible.every(l => l.translation?.trim());
-    const cardCls = `seg seg-spk-${speakerSlot(spkId)}${isSameLang ? ' same-lang' : complete ? ' translated' : ''}`;
-
     let entry = sessionNodes.get(idx);
+    if (entry && idx < firstChanged && !statusChanged && !entry.waiting) continue;
+    const {line, speaker} = groups[idx];
+    const raw = line.text.trim();
+    const translated = line.translation?.trim() || '';
+    const originalOnly = !translated && (!!line.same_lang || targetLangSel.value === '不翻译');
+    const waiting = !originalOnly && !translated;
     if (!entry) {
-      const card = document.createElement('div');
+      const card = document.createElement('article');
       const spkEl = document.createElement('span');
       const s = document.createElement('div');
       s.className = 'src';
       const d = document.createElement('div');
       card.append(spkEl, s, d);
-      // Restoring a previously pruned paragraph must preserve chronological order.
       const previous = sessionNodes.get(idx - 1);
       if (previous) previous.card.after(card);
-      else if (sessionNodes.size) {
-        const first = Math.min(...sessionNodes.keys());
-        stage.insertBefore(card, sessionNodes.get(first).card);
-      } else stage.appendChild(card);
+      else if (sessionNodes.size) stage.insertBefore(card, sessionNodes.get(Math.min(...sessionNodes.keys())).card);
+      else stage.appendChild(card);
       entry = { card, spkEl, s, d };
       sessionNodes.set(idx, entry);
     }
-    if (entry.card.className !== cardCls) entry.card.className = cardCls;
-    if (entry.speaker !== spkId || entry.start !== start) setSpeaker(entry, spkId, start);
-    if (entry.s.textContent !== srcText) entry.s.textContent = srcText;
-    entry.sameLang = isSameLang;
-    entry.hasTrans = hasTrans;
-    if (entry.d.hidden !== isSameLang) entry.d.hidden = isSameLang;
-    const dstClass = (hasTrans ? 'dst' : 'dst waiting') + (dateWarning ? ' date-warning' : '');
+    if (entry.speaker !== speaker || entry.start !== line.start) {
+      setSpeaker(entry, speaker, line.start);
+      entry.waiting = false;
+    }
+    // Never attach a partial translation to the rest of a growing or corrected sentence.
+    const partial = waiting && !mtDegraded && !ended && line.preview;
+    const preview = partial?.text && partial.translation?.trim() && raw.startsWith(partial.text)
+      && raw.length > partial.text.length ? partial : null;
+    if (!entry.waiting || (preview && entry.raw !== raw)) entry.until = now + PAIR_WAIT_MS;
+    entry.raw = raw;
+    entry.waiting = waiting;
+    const hold = waiting && !mtDegraded && !ended && now < entry.until;
+    const pair = hold && preview ? preview : line;
+    if (hold) {
+      deadline = Math.min(deadline, entry.until);
+      waitingDraft = raw.slice(preview?.text.length || 0).trim();
+    }
+    const hidden = hold && !preview;
+    if (entry.card.hidden !== hidden) entry.card.hidden = hidden;
+    if (hidden) {
+      entry.s.textContent = entry.d.textContent = '';
+      continue;
+    }
+    const src = pair.refined_text?.trim() || pair.text.trim();
+    const dst = pair.translation?.trim();
+    const complete = !!translated && !line.date_warning;
+    const cls = 'seg seg-spk-' + speakerSlot(speaker) + (originalOnly ? ' same-lang'
+      : complete ? ' translated' : pair !== line ? ' preview' : '');
+    if (entry.card.className !== cls) entry.card.className = cls;
+    if (entry.s.textContent !== src) entry.s.textContent = src;
+    if (entry.d.hidden !== originalOnly) entry.d.hidden = originalOnly;
+    const dstClass = (dst ? 'dst' : 'dst waiting') + (pair.date_warning ? ' date-warning' : '');
     if (entry.d.className !== dstClass) entry.d.className = dstClass;
-    const display = hasTrans ? dstText + (hasWaiting && !mtDegraded ? ' …' : '')
-      : isSameLang ? '' : mtDegraded ? '（翻译暂不可用，仅显示原文）' : '翻译中…';
+    const display = dst || (originalOnly ? '' : ended ? '未取得译文，已保留原文'
+      : mtDegraded ? '翻译暂不可用，已保留原文' : '等待补译');
     if (entry.d.textContent !== display) entry.d.textContent = display;
   }
+  if (Number.isFinite(deadline)) pairTimer = setTimeout(() => paintPairs(totalGroups), Math.max(1, deadline - now));
   updateEmptyView();
-
-  showDraft(pendingText);
+  showDraft(waitingDraft + ' ' + liveDraft);
   restoreReading(anchor);
 }
 
@@ -1030,7 +1116,8 @@ function cleanupAudioCapture() {
   if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
 }
 
-function finalizeWsClose() {
+function finalizeWsClose(ack = false) {
+  requesting = false;
   if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }
   stopping = false;
   const old = ws;
@@ -1043,9 +1130,11 @@ function finalizeWsClose() {
     } catch (e) {}
   }
   showIdleButton();
-  if (pendingSourceSwitch) {
-    pendingSourceSwitch = false;
-    start();
+  finishPairs();
+  if (finishDrain) {
+    const done = finishDrain;
+    finishDrain = null;
+    done(ack);
   }
 }
 
@@ -1067,12 +1156,14 @@ function startWatch() {
     updateDesktopStatus();
     pollHealth();
     btn.classList.add('running');
-    btn.textContent = '停止观看';
-    btn.disabled = false;
+    btn.textContent = desktopRunning() ? '停止收音' : '停止观看';
+    updateControls();
   };
   watchWs.onmessage = (ev) => {
     if (viewer !== watchWs) return;
     const msg = JSON.parse(ev.data);
+    // /watch can replay its most recent desktop snapshot after a newer browser session.
+    if (Number.isInteger(activeEpoch) && Number.isInteger(msg.session_epoch) && msg.session_epoch < activeEpoch) return;
     if (!applyJournalRevision(msg.journal_revision)) return;
     if ('mt_degraded' in msg) setMtDegraded(msg.mt_degraded);
     if (msg.type === 'config' || msg.type === 'ready_to_stop') return;
@@ -1082,6 +1173,13 @@ function startWatch() {
   watchWs.onclose = () => {
     if (viewer !== watchWs) return;
     watchWs = null;
+    if (desktopRunning()) {
+      updateDesktopStatus();
+      setTimeout(() => {
+        if (!watchWs && desktopRunning() && !busy) startWatch();
+      }, 1800);
+      return;
+    }
     if (sourceSel.value === 'agent') {
       showIdleButton();
       updateDesktopStatus();
@@ -1096,10 +1194,21 @@ async function start() {
   const mode = sourceSel.value;
   notice();
   if (mode === 'agent') {
+    if (managed && !desktopAudio && !desktopRunning()) {
+      await runTransition({run:async () => {
+        setStatus('正在连接电脑收音…', false);
+        const state = await hostCommand('audio/start');
+        acceptHost(state);
+        if (!desktopRunning()) throw new Error(state.audio_message || '无法启动电脑收音。');
+        if (!watchWs) startWatch();
+      }});
+      return;
+    }
     startWatch();
     return;
   }
   stopWatch();
+  requesting = true;
   setStatus('等待音频授权…', false);
   const token = (globalThis.__captureToken || 0) + 1;
   const audioEnded = () => {
@@ -1179,6 +1288,7 @@ async function start() {
 
     const sock = new WebSocket(buildWsUrl('/asr'));
     ws = sock;
+    requesting = false;
     sock.binaryType = 'arraybuffer';
     sock.onopen = () => {
       if (ws !== sock) return;
@@ -1208,7 +1318,7 @@ async function start() {
           setStatus(silent ? '暂未检测到声音' : mode === 'mic' ? '麦克风采集中' : '标签页采集中', true, silent);
         }
       };
-      btn.textContent = '停止字幕';
+      btn.textContent = '停止收音';
       btn.disabled = false;
     };
     sock.onmessage = (ev) => {
@@ -1220,8 +1330,8 @@ async function start() {
       if (msg.type === 'ready_to_stop') {
         if (msg.untranslated) notice('仍有 ' + msg.untranslated + ' 句没有译文，原文已保留。');
         removePending();
-        if (!pendingSourceSwitch) setStatus('已停止', false);
-        finalizeWsClose();
+        setStatus('已停止', false);
+        finalizeWsClose(true);
         return;
       }
       if (msg.type === 'error') {
@@ -1235,19 +1345,12 @@ async function start() {
       if (ws !== sock) return;
       cleanupAudioCapture();
       const wasStopping = stopping;
-      if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }
-      stopping = false;
-      ws = null;
-      showIdleButton();
-      if (pendingSourceSwitch) {
-        pendingSourceSwitch = false;
-        start();
-        return;
-      }
+      finalizeWsClose(false);
+      if (wasStopping) notice('收音连接提前关闭，未收到末句确认。');
       if (ev.code === 4401) setStatus('访问校验失效，请从桌面端重新打开窗口', false, true);
       else if (ev.code === 4403) setStatus('页面访问受限，请从桌面端打开', false, true);
       else if (ev.code === 1013) setStatus('同时打开的字幕窗口过多，请关闭多余窗口', false, true);
-      else setStatus(wasStopping ? '已停止' : '已断开', false);
+      else setStatus(wasStopping ? '收尾中断' : '已断开', false, true);
     };
   } catch (e) {
     // Ignore prompts that finished after a source switch.
@@ -1265,9 +1368,11 @@ async function start() {
 }
 
 function stop(closeWs = true) {
+  if (stopping) return;
   cleanupAudioCapture();
   if (closeWs && ws && ws.readyState === WebSocket.OPEN) {
     stopping = true;
+    updateControls();
     byId('meter').hidden = true;
     btn.textContent = '收尾中…';
     btn.disabled = true;
@@ -1280,21 +1385,136 @@ function stop(closeWs = true) {
     }, 30000);
     return;
   }
-  finalizeWsClose();
+  finalizeWsClose(!ws || ws.readyState === WebSocket.CONNECTING);
 }
 
-btn.addEventListener('click', () => {
-  pendingSourceSwitch = false;
-  if (watchWs) {
+const switchPanel = byId('switchPanel');
+let transition = null, busy = false;
+function capturing() {
+  return Boolean(ws || requesting || streams.length || desktopAudio || desktopRunning() || stopping);
+}
+
+function updateControls() {
+  const notReady = managed && hostState?.phase !== 'ready';
+  const locked = notReady || busy || stopping || hostState?.audio === 'stopping';
+  btn.disabled = locked || requesting || ws?.readyState === WebSocket.CONNECTING;
+  sourceSel.disabled = locked;
+  asrLangSel.disabled = targetLangSel.disabled = exportBtn.disabled = clearBtn.disabled = notReady;
+}
+
+function showError(message) {
+  if (settingsPanel.open) byId('settingsMsg').textContent = message;
+  else notice(message);
+}
+
+async function drainCurrent() {
+  if (desktopRunning()) {
+    setStatus('正在完成末句翻译…', true);
+    btn.textContent = '收尾中…';
+    const state = await hostCommand('audio/stop');
+    if (state.audio !== 'idle') throw new Error(state.audio_message || '请等待收音结束。');
+    desktopAudio = null;
+    healthSequence++;
+    acceptHost(state);
+    if (state.audio_message) notice(state.audio_message);
+  } else if (desktopAudio) {
+    throw new Error('请先在音频采集终端按 Ctrl+C 停止收音，等待末句处理完成后再切换。');
+  } else if (ws || requesting || streams.length) {
+    if (!await new Promise(resolve => {
+      finishDrain = resolve;
+      if (!stopping) stop();
+    })) throw new Error('未收到末句确认，已取消操作。请检查最后几句字幕。');
+  } else if (watchWs) {
+    stopWatch();
+    finishPairs();
+    showIdleButton();
+    updateDesktopStatus();
+  }
+}
+
+async function runTransition(task) {
+  if (busy) return;
+  busy = true;
+  notice();
+  byId('settingsMsg').textContent = '';
+  updateControls();
+  try {
+    if (task.drain) await drainCurrent();
+    await task.run();
+  } catch (err) {
+    if (managed) await refreshHost();
+    showError(err.message);
+  } finally {
+    busy = false;
+    updateControls();
+    tryAutostart();
+  }
+}
+
+function requestTransition(task) {
+  if (busy || switchPanel.open) return;
+  task.drain = capturing() || !!watchWs;
+  if (!task.drain && !task.confirm) return runTransition(task);
+  const external = desktopAudio && !desktopRunning();
+  transition = task;
+  byId('switchTitle').textContent = external || task.drain ? '请先停止收音' : task.title;
+  byId('switchInfo').textContent = external
+    ? '音频由外部采集。请先在音频采集终端按 Ctrl+C 停止收音，等末句处理完成后再操作。'
+    : (task.drain ? '将停止当前收音并等待末句翻译完成。' : '') + task.info;
+  byId('confirmSwitch').textContent = (task.drain ? '停止收音并' : '') + task.action;
+  byId('confirmSwitch').hidden = !!external;
+  byId('cancelSwitch').textContent = external ? '知道了' : '取消';
+  switchPanel.showModal();
+}
+
+byId('cancelSwitch').onclick = () => switchPanel.close();
+switchPanel.oncancel = event => { if (busy) event.preventDefault(); };
+byId('confirmSwitch').onclick = async () => {
+  const controls = switchPanel.querySelectorAll('button');
+  for (const button of controls) button.disabled = true;
+  byId('switchInfo').textContent = transition.drain ? '正在等待最后一句字幕，请稍候…' : '正在处理…';
+  await runTransition(transition);
+  switchPanel.close();
+  for (const button of controls) button.disabled = false;
+};
+
+function setSource(mode) {
+  appliedSource = sourceSel.value = mode;
+  if (!viewCleared) hint.textContent = tips[mode];
+  showIdleButton();
+  setStatus('待开始', false);
+  updateDesktopStatus();
+}
+
+sourceSel.addEventListener('change', () => {
+  const next = sourceSel.value;
+  const label = sourceSel.selectedOptions[0].textContent;
+  sourceSel.value = appliedSource;
+  if (appliedSource === next || busy || stopping) return;
+  requestTransition({
+    info: '随后切换到「' + label + '」。切换后点击「开始字幕」再收音。',
+    action: '切换',
+    run: () => { autoPending = false; setSource(next); },
+  });
+});
+
+btn.addEventListener('click', async () => {
+  if (busy || stopping) return;
+  autoPending = false;
+  if (desktopRunning()) {
+    await runTransition({drain:true, run:() => {}});
+  } else if (watchWs) {
     stopWatch();
     showIdleButton();
     updateDesktopStatus();
-    removePending();
     setStatus('已停止观看', false);
-    return;
+  } else if (ws) {
+    stop();
+  } else if (desktopAudio && appliedSource !== 'agent') {
+    notice('请先停止电脑收音，再使用其他音频来源。');
+  } else {
+    start();
   }
-  if (ws && ws.readyState === WebSocket.OPEN && !stopping) stop();
-  else if (!stopping) start();
 });
 
 clearBtn.addEventListener('click', () => {
@@ -1369,34 +1589,6 @@ refineBtn.addEventListener('click', () => {
   refineBtn.textContent = refineEnabled ? '润色 · 开' : '润色 · 关';
   refineBtn.className = refineEnabled ? 'toggle-on' : 'secondary';
   pushConfig({ asr_refine: refineEnabled });
-});
-
-sourceSel.addEventListener('change', () => {
-  const nextMode = sourceSel.value;
-  hint.textContent = tips[nextMode];
-  updateDesktopStatus();
-  notice();
-  const needsUserClick = nextMode === 'mix';
-  // 若正在等待浏览器授权弹窗期间切换音源，立即使旧采集令牌失效以释放在途音轨
-  globalThis.__captureToken = (globalThis.__captureToken || 0) + 1;
-  if (watchWs) {
-    stopWatch();
-    updateDesktopStatus();
-    showIdleButton();
-    setStatus('已停止观看', false);
-  } else if (ws && ws.readyState === WebSocket.OPEN && !stopping) {
-    pendingSourceSwitch = !needsUserClick;
-    stop(true);
-    if (needsUserClick) {
-      notice('收尾完成后，点击「开始字幕」选择标签页。');
-    }
-  } else if (ws && ws.readyState === WebSocket.OPEN && stopping) {
-    pendingSourceSwitch = !needsUserClick;
-  } else if (!ws || ws.readyState !== WebSocket.OPEN) {
-    cleanupAudioCapture();
-    finalizeWsClose();
-    setStatus('待开始', false);
-  }
 });
 
 let exportFilenameDirty = false;
@@ -1559,6 +1751,7 @@ glossarySel.addEventListener('change', () => {
 });
 
 async function pollHealth() {
+  if (managed && hostState?.phase !== 'ready') return;
   const seq = ++healthSequence;
   try {
     const r = await fetch('/health');
@@ -1568,7 +1761,6 @@ async function pollHealth() {
     byId('engineState').querySelector('span').textContent = h.engine ? '服务就绪' : '引擎启动中';
     byId('deviceInfo').textContent = '语音识别  ·  Whisper ' + h.asr_model + '  /  ' +
       (h.asr_device || 'auto').toUpperCase() + (h.refine_tier ? '  ·  润色 ' + h.refine_tier : '');
-    byId('setupBtn').hidden = !h.desktop_settings;
     desktopAudio = h.desktop_audio;
     updateDesktopStatus();
     if (appliedConfig !== configSequence) return;
@@ -1604,36 +1796,342 @@ async function pollHealth() {
       byId('engineState').querySelector('span').textContent = '服务未连接';
       if (desktopAudio || watchWs) {
         byId('agentNote').hidden = false;
-        byId('agentNote').textContent = '无法确认桌面收音状态，请检查启动器。';
+        byId('agentNote').textContent = '无法确认电脑收音状态，请到设置查看运行状态。';
       }
     }
   }
 }
 
-(function applyLaunchQuery() {
-  try {
-    const params = new URLSearchParams(location.search);
-    const rawSrc = params.get('source');
-    const src = rawSrc === 'tab' ? 'mix' : rawSrc;
-    if (src && ['mic', 'mix', 'agent'].includes(src)) {
-      sourceSel.value = src;
-    }
-    sourceSel.dispatchEvent(new Event('change'));
-    pollHealth().finally(() => {
-      if (params.get('autostart') === '1' && ['agent', 'mic'].includes(sourceSel.value)) {
-        if (!btn.disabled && !ws && !watchWs && sourceSel.value === src) {
-          btn.click();
-        }
-      }
-    });
-  } catch (e) {
-    pollHealth();
+// The packaged app supplies a local controller. Plain /subtitle remains usable with start.py.
+const setup = byId('setupFields').elements;
+let pane = 'reading', presence, pollTimer, hostSequence = 0, probeSequence = 0;
+let exited = false, checkingHost = false;
+
+async function appRequest(action, data) {
+  const response = await fetch('/app/' + action, data === undefined ? {cache:'no-store'} : {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || '操作未完成，请检查本地服务。');
+  return result;
+}
+
+async function hostCommand(action, data = {}) {
+  ++hostSequence;
+  try { return await appRequest(action, data); }
+  finally { ++hostSequence; }
+}
+
+const sourceHints = {
+  agent_mix:'采集整台电脑的播放声音和麦克风，也会录到网页及其他应用的声音。',
+  mix:'仅分享选中的标签页，麦克风单独授权。每次启动都需要手动选取标签页。',
+  mic:'只采集麦克风附近的声音，适合面对面交谈。',
+};
+
+function getForm() {
+  const form = {};
+  for (const el of setup) {
+    if (el.name) form[el.name] = el.type === 'checkbox' ? el.checked : el.value;
   }
-})();
-setInterval(() => {
-  if (!document.hidden) pollHealth();
-}, 3000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) pollHealth(); });
+  if (form.portable_mode) form.data_dir = form.install_dir;
+  return form;
+}
+
+function formChanged() {
+  const form = getForm();
+  return Object.keys(form).some(key => hostState.form[key] !== form[key]);
+}
+
+function updateForm() {
+  byId('dataRow').hidden = setup.portable_mode.checked;
+  byId('sourceInfo').textContent = sourceHints[setup.audio_source.value];
+  byId('applyBtn').textContent = hostState?.phase === 'ready'
+    ? formChanged() ? '保存并重启字幕' : '完成' : '保存并启动';
+}
+
+function fillForm() {
+  ++probeSequence;
+  for (const [key,value] of Object.entries(hostState.form)) {
+    const el = setup.namedItem(key);
+    if (!el) continue;
+    if (el.type === 'checkbox') el.checked = value;
+    else el.value = value;
+  }
+  byId('advancedSetup').open = false;
+  byId('checkBtn').disabled = false;
+  byId('checkResult').textContent = '';
+  updateForm();
+}
+
+async function probeSetup() {
+  const seq = ++probeSequence;
+  const output = byId('checkResult');
+  byId('checkBtn').disabled = true;
+  output.textContent = '正在检测本机设备和离线模型…';
+  try {
+    const p = await appRequest('probe',getForm());
+    if (probeSequence !== seq) return;
+    const storage = p.free_gb == null ? '' : ' · 可用空间 ' + Math.floor(p.free_gb) + ' GB';
+    const refine = p.refine_tier !== 'none' ? ' · 润色 ' + p.refine_tier.toUpperCase() : '';
+    const warning = p.refine_choices?.includes(p.refine_tier) ? '' : '\n此设备可能无法流畅运行所选润色模型。';
+    output.textContent = 'Whisper ' + p.asr_model + ' · Hy-MT ' + p.tier.toUpperCase() + refine
+      + (p.ready ? ' · 已就绪' : '\n将补齐' + p.missing.join('、'))
+      + '\n' + p.hardware + storage + warning;
+  } catch (e) {
+    if (probeSequence === seq) output.textContent = e.message;
+  } finally {
+    if (probeSequence === seq) byId('checkBtn').disabled = false;
+  }
+}
+
+function refreshSettings() {
+  const initial = managed && !hostState?.configured;
+  const waiting = managed && ['starting','installing'].includes(hostState?.phase);
+  const canRead = !managed || hostState?.phase === 'ready';
+  byId('settingsTitle').textContent = initial ? '首次使用 · 配置实时字幕' : '字幕设置';
+  byId('settingsClose').hidden = !canRead;
+  byId('settingTabs').hidden = !managed || initial;
+  for (const tab of byId('settingTabs').children) {
+    const key = tab.dataset.pane;
+    tab.setAttribute('aria-pressed', String(key === pane));
+    tab.disabled = key === 'reading' && !canRead;
+    byId(key + 'Pane').hidden = key !== pane;
+  }
+  byId('clearBtn').hidden = pane !== 'reading';
+  byId('exitBtn').hidden = !managed || pane === 'reading';
+  byId('applyBtn').hidden = pane !== 'setup';
+  byId('settingsDone').hidden = pane === 'setup' || !canRead;
+  byId('repairBtn').hidden = pane !== 'runtime' && !(pane === 'setup' && hostState?.phase === 'failed');
+  if (!managed || !hostState) return;
+  byId('setupIntro').textContent = initial
+    ? '选择会议音源和语言，保存后会检查本地模型并启动字幕。下次打开直接进入会议。'
+    : '这里设置启动默认值。本场临时切换音源或语言，请用字幕页底部的选项。';
+  byId('exitBtn').disabled = hostState.phase === 'installing';
+  byId('setupFields').disabled = byId('applyBtn').disabled = byId('repairBtn').disabled = waiting;
+  byId('progress').hidden = !waiting && !['failed','setup'].includes(hostState.phase) || !hostState.message;
+  byId('progressText').textContent = hostState.message;
+  byId('progressBar').hidden = hostState.phase !== 'installing';
+  byId('progressBar').value = hostState.progress;
+  byId('runtimeState').textContent = [hostState.message,hostState.audio_message].filter(Boolean).join(' · ');
+  const m = hostState.models;
+  byId('modelInfo').textContent = m?.asr_model ? 'Whisper ' + m.asr_model + '  ·  Hy-MT ' + m.tier
+    + '  ·  润色 ' + (m.refine_tier && m.refine_tier !== 'none' ? m.refine_tier : '关') + '\n' + hostState.form.install_dir : '';
+  const log = hostState.logs.join('\n') || hostState.message || '等待启动';
+  if (byId('logs').textContent !== log) {
+    byId('logs').textContent = log;
+    byId('logs').scrollTop = byId('logs').scrollHeight;
+  }
+  updateForm();
+}
+
+function showSettings(desired = 'reading') {
+  if (managed && !hostState) return;
+  if (!settingsPanel.open && managed) fillForm();
+  pane = managed && hostState.phase !== 'ready' && desired === 'reading' ? 'setup' : desired;
+  byId('settingsMsg').textContent = '';
+  refreshSettings();
+  if (!settingsPanel.open) settingsPanel.showModal();
+  settingsPanel.querySelector('.settingBody').scrollTop = 0;
+  if (pane === 'setup' && !byId('checkResult').textContent && !byId('setupFields').disabled) probeSetup();
+}
+
+function saveSetup(repair) {
+  const form = pane === 'runtime' ? hostState.form : getForm();
+  if (!repair && hostState.phase === 'ready' && !formChanged()) return settingsPanel.close();
+  const restart = hostState.phase === 'ready';
+  requestTransition({
+    confirm: repair || restart,
+    title: repair ? '检查并修复运行环境？' : '保存并重启字幕？',
+    info: (restart ? '重启后会开始新会议，建议先导出当前记录。' : '')
+        + (repair ? '将检查本地组件并下载缺失文件。' : '') + '启动时将使用所选默认音源。',
+    action: repair ? '修复' : '保存并启动',
+    run: async () => {
+      await configQueue;
+      const state = await hostCommand(repair ? 'repair' : 'apply',form);
+      autoPending = true;
+      acceptHost(state);
+    },
+  });
+}
+
+function bindSettings() {
+  for (const [field,select] of [[setup.audio_source,sourceSel],[setup.asr_lang,asrLangSel],[setup.target_lang,targetLangSel]]) {
+    for (const option of select.options) {
+      field.add(new Option(option.text, option.value === 'agent' ? 'agent_mix' : option.value));
+    }
+  }
+  settingsPanel.oncancel = e => { if (hostState?.phase !== 'ready') e.preventDefault(); };
+  byId('settingTabs').onclick = e => { if (e.target.dataset.pane) showSettings(e.target.dataset.pane); };
+  byId('setupFields').oninput = e => {
+    // A manual model choice always wins, including after a preset change.
+    ++probeSequence;
+    byId('checkBtn').disabled = false;
+    byId('checkResult').textContent = '选项已修改，保存前可重新检查设备与模型。';
+    updateForm();
+  };
+  byId('checkBtn').onclick = probeSetup;
+  byId('applyBtn').onclick = () => saveSetup(false);
+  byId('repairBtn').onclick = () => saveSetup(true);
+  for (const button of settingsPanel.querySelectorAll('[data-pick],[data-folder],#shortcutBtn')) {
+    button.onclick = async () => {
+      const {pick,folder} = button.dataset;
+      button.disabled = true;
+      try {
+        if (pick) {
+          const result = await appRequest('pick',{path:setup[pick].value});
+          if (result.path) {
+            setup[pick].value = result.path;
+            setup[pick].dispatchEvent(new Event('input',{bubbles:true}));
+          }
+        } else if (folder) await appRequest('open',{folder});
+        else {
+          await appRequest('shortcut',{});
+          showError('桌面快捷方式已创建。');
+        }
+      } catch (err) { showError(err.message); }
+      finally { button.disabled = false; }
+    };
+  }
+  byId('exitBtn').onclick = () => requestTransition({
+    confirm:true, title:'退出实时字幕？', action:'退出',
+    info:'将关闭本机字幕服务，其他字幕窗口也会断开。',
+    run:async () => {
+      await hostCommand('exit');
+      exited = true;
+      clearTimeout(pollTimer);
+      presence.close();
+      settingsPanel.close();
+      if (switchPanel.open) switchPanel.close();
+      document.body.inert = true;
+      setStatus('已退出',false);
+      notice('实时字幕已退出，可以关闭此窗口。');
+      window.close();
+    },
+  });
+}
+
+function acceptHost(state) {
+  if (exited) return;
+  const prev = hostState;
+  const wasRunning = desktopRunning();
+  hostState = state;
+  const ready = state.phase === 'ready';
+  const newService = ready && (prev?.port !== state.port || prev?.phase !== 'ready');
+  if (!prev || state.revision !== prev.revision || newService) {
+    if (prev && prev.revision !== state.revision) {
+      // A new engine has its own epoch counter. Keep the current screen as history.
+      if (activeEpoch != null) beginSession('restart-' + state.revision);
+      journalRevision = null;
+    }
+    setSource(state.form.audio_source === 'agent_mix' ? 'agent' : state.form.audio_source);
+    asrLangSel.value = state.form.asr_lang;
+    targetLangSel.value = state.form.target_lang;
+    if (settingsPanel.open) fillForm();
+  }
+  if (!ready) {
+    healthSequence++;
+    desktopAudio = null;
+    if (watchWs) stopWatch();
+    const failed = state.phase === 'failed';
+    if (failed) autoPending = false;
+    setStatus(failed ? '启动失败' : state.phase === 'setup' ? '等待配置' : '正在准备',false,failed);
+    hint.textContent = state.message || '请在设置中完成初次配置。';
+    if (failed || state.phase === 'setup' || state.phase === 'installing') {
+      if (!settingsPanel.open || pane === 'reading') showSettings('setup');
+    }
+  } else if (state.audio === 'error' && prev?.audio !== 'error') {
+    stopWatch();
+    finishPairs();
+    desktopAudio = null;
+    showIdleButton();
+    updateDesktopStatus();
+    setStatus('收音已中断',false,true);
+    notice(state.audio_message);
+  } else if (desktopRunning()) {
+    autoPending = false;
+    if (!watchWs && !ws && state.audio !== 'stopping') {
+      appliedSource = sourceSel.value = 'agent';
+      startWatch();
+    }
+    updateDesktopStatus();
+  } else if (wasRunning) {
+    desktopAudio = null;
+    stopWatch();
+    finishPairs();
+    showIdleButton();
+    updateDesktopStatus();
+    setStatus('已停止',false);
+  }
+  if (settingsPanel.open) refreshSettings();
+  updateControls();
+  if (newService || (ready && autoPending)) {
+    if (autoPending && settingsPanel.open) settingsPanel.close();
+    pollHealth().then(tryAutostart);
+  }
+}
+
+function tryAutostart() {
+  if (!autoPending || busy || exited || hostState?.phase !== 'ready') return;
+  autoPending = false;
+  if (capturing() || watchWs || settingsPanel.open) return;
+  if (appliedSource === 'mix') setStatus('等待选择标签页',false);
+  else btn.click();
+}
+
+async function refreshHost() {
+  if (exited || checkingHost) return;
+  checkingHost = true;
+  const seq = ++hostSequence;
+  try {
+    const state = await appRequest('state');
+    if (seq === hostSequence) acceptHost(state);
+  } catch {
+    if (seq === hostSequence && !exited) setStatus('本地应用连接中断', false, true);
+  } finally { checkingHost = false; }
+}
+
+async function pollApp() {
+  if (exited) return;
+  if (managed && !busy) await refreshHost();
+  if (!document.hidden && !busy) pollHealth();
+  const loading = managed && (hostState?.phase !== 'ready' || hostState.audio === 'starting');
+  if (!exited) pollTimer = setTimeout(pollApp, loading ? 650 : 2500);
+}
+
+async function launch() {
+  if (managed) {
+    updateControls();
+    bindSettings();
+    setStatus('正在连接本地应用…',false);
+    presence = new EventSource('/app/presence');
+    try {
+      const state = await hostCommand('connect');
+      autoPending = !!state.auto_start;
+      acceptHost(state);
+      if (pageQuery.get('setup') === '1') {
+        autoPending = false;
+        showSettings('setup');
+      }
+    } catch (e) {
+      setStatus('无法连接',false,true);
+      notice('本地应用未连接，请重新打开实时字幕。');
+    }
+  } else {
+    const raw = pageQuery.get('source');
+    const src = raw === 'tab' ? 'mix' : raw;
+    setSource(['mic','mix','agent'].includes(src) ? src : sourceSel.value);
+    await pollHealth();
+    if (pageQuery.get('autostart') === '1' && ['agent','mic'].includes(src) && src === appliedSource) btn.click();
+  }
+  pollTimer = setTimeout(pollApp, managed ? 500 : 2500);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || exited || busy) return;
+  if (managed) refreshHost();
+  pollHealth();
+});
+launch();
 </script>
 </body>
 </html>

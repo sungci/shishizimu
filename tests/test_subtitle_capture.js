@@ -9,7 +9,7 @@ const capture = page.slice(page.indexOf('async function acquireStreams'), page.i
 
 test('incremental grouping matches full rendering across revisions, silence, and clear', () => {
   const ctx = {};
-  runInNewContext(page.slice(page.indexOf('const SENTENCE_END_RE'), page.indexOf('function removePending()'))
+  runInNewContext(page.slice(page.indexOf('function speakerSlot'), page.indexOf('function removePending()'))
     + '\nthis.state = transcript;', ctx);
   const rows = [];
   function apply(from, lines, edits = []) {
@@ -20,6 +20,7 @@ test('incremental grouping matches full rendering across revisions, silence, and
   }
   const line = i => ({ speaker: 1, text: `第${i}句。` });
   apply(0, Array.from({ length: 1200 }, (_, i) => line(i)));
+  assert.equal(ctx.state.groups.length, 1200, 'each sentence is its own pair');
   const first = ctx.state.groups[0];
   const middle = ctx.state.groups[100];
   apply(1199, [line(1199)], [[2, { ...line(2), translation: 'late translation' }]]);

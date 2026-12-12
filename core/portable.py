@@ -902,12 +902,19 @@ def _download_file(urls: Sequence[str], dest: Path, log: LogFn) -> bool:
     return False
 
 
-def _copy_tree_merge(src: Path, dst: Path) -> None:
+def _copy_tree_merge(src: Path, dst: Path, *, keep_existing: bool = False) -> None:
     if not src.exists():
         return
     if src.resolve() == dst.resolve():
         return
-    shutil.copytree(src, dst, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    if src.resolve() in dst.resolve().parents:
+        raise ValueError("目标目录不能位于待复制的源目录内。")
+    def copy_item(source, target):
+        if keep_existing and Path(target).exists():
+            return str(target)
+        return shutil.copy2(source, target)
+    shutil.copytree(src, dst, dirs_exist_ok=True, copy_function=copy_item,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
 
 
 def _refine_env_updates(refine_tier: str) -> tuple[bool, str, dict[str, str]]:
@@ -970,14 +977,14 @@ def deploy_app_files(
         if not src_d.is_dir() and (exe_origin_dir / dname).is_dir():
             src_d = exe_origin_dir / dname
         if src_d.is_dir():
-            _copy_tree_merge(src_d, inst / dname)
+            _copy_tree_merge(src_d, inst / dname, keep_existing=dname == "glossaries")
 
     # 若随便携安装包附带了 models/ 或 bin/ 离线资源，一并复制到运行目录避免重复下载
     if exe_origin_dir != inst:
         seed_models = exe_origin_dir / "models"
         if seed_models.is_dir() and any(seed_models.glob("*.gguf")):
             log("[文件] 检测到同目录预置翻译模型，正在迁移到数据目录...")
-            _copy_tree_merge(seed_models, data / "models")
+            _copy_tree_merge(seed_models, data / "models", keep_existing=True)
         seed_bin = exe_origin_dir / "bin"
         if seed_bin.is_dir() and any(seed_bin.iterdir()):
             log("[文件] 检测到同目录预置工具，正在迁移到 bin 目录...")
@@ -1924,6 +1931,7 @@ def run_auto_setup(
             log(f"[警告] 创建桌面快捷方式失败：{exc}")
 
     cfg = {
+        **(load_portable_config(inst) or {}),
         "version": __version__,
         "install_dir": str(inst),
         "data_dir": str(data),

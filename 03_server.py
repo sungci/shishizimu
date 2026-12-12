@@ -25,6 +25,7 @@ from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 try:
@@ -114,6 +115,7 @@ MT_TIMEOUT = float(os.getenv("MT_TIMEOUT", "15.0"))
 MT_RETRIES = int(os.getenv("MT_RETRIES", "1"))
 MT_MAX_CONCURRENCY = int(os.getenv("MT_MAX_CONCURRENCY", "2"))
 MT_DEBOUNCE = float(os.getenv("MT_DEBOUNCE", "0.45"))
+_TAIL_MAX_WAIT = 1.2  # Seconds from the first edit, even while words keep arriving.
 CIRCUIT_THRESHOLD = int(os.getenv("CIRCUIT_THRESHOLD", "5"))
 CIRCUIT_COOLDOWN = float(os.getenv("CIRCUIT_COOLDOWN", "20"))
 ASR_SPLIT_SOFT_CHARS = int(os.getenv("ASR_SPLIT_SOFT_CHARS", "90"))
@@ -895,9 +897,19 @@ class TranslationTaskContext:
     target_lang: str
     key: str
     text_key: str
-    start_key: str
+    source: str
+    speech_idx: int
+    speaker: int | None
+    revision: int
     stable_key: tuple[str, str]
     is_committed: bool = False
+
+
+@dataclass
+class PendingTail:
+    ctx: TranslationTaskContext
+    deadline: float
+    timer: asyncio.TimerHandle | None = None
 
 
 @dataclass
@@ -934,10 +946,9 @@ class SessionState:
     raw_line_count: int = 0
     cleared_line_count: int = 0
     cleared_buffer: str = ""
-    debounce_task: asyncio.Task | None = None
-    debounce_key: str = ""
-    debounce_src: str = ""
-    debounce_start: str = ""
+    pending_tail: PendingTail | None = None
+    tail_task: asyncio.Task | None = None
+    preview: TranslationTaskContext | None = None
     diarizer: Any = None
 
     def reset_prefix(self) -> None:
@@ -1016,7 +1027,10 @@ def _build_task_context(
         target_lang=target_lang,
         key=_cache_key(line, src, target_lang=target_lang, version=ver),
         text_key=_text_cache_key(src, target_lang=target_lang, version=ver),
-        start_key=f"{target_lang}|{ver}|{line.get('start', '')}",
+        source=src,
+        speech_idx=speech_idx,
+        speaker=line.get("speaker"),
+        revision=_journal_revision,
         stable_key=(target_lang, _stable_line_id(line, speech_idx)),
         is_committed=is_committed,
     )
@@ -1074,6 +1088,7 @@ def _payload_signature(payload: dict) -> tuple:
             ln.get("refined_text") or "",
             ln.get("translation") or "",
             bool(ln.get("same_lang")),
+            tuple(ln["preview"].items()) if ln.get("preview") else None,
         ))
     return (tuple(items), payload.get("buffer_transcription") or "",
             bool(payload.get("mt_degraded")), payload.get("target_lang") or "",
@@ -1113,6 +1128,53 @@ def postprocess_payload(payload: dict, *, diarizer: Any = None) -> None:
         payload["buffer_transcription"] = clean_asr_text(buf, simplify_zh=SIMPLIFY_ZH)
 
 
+_PREVIEW_NEGATION = re.compile(
+    r"[不没未非否]|撤回|取消|纠正|更正|\b(?:no|not|never|neither|nor|without|wrong|incorrect)\b|n['’]t\b", re.I
+)
+
+
+def _tail_preview(state: SessionState, line: dict, speech_idx: int,
+                  stable_key: tuple[str, str], version: str) -> dict | None:
+    """Expose an earlier *pair* only while this same utterance is still growing."""
+    ctx = state.preview
+    if (ctx is None or state.input_ended or mt_state.degraded
+            or ctx.target_lang != stable_key[0] or ctx.snapshot.cache_version != version
+            or ctx.speech_idx != speech_idx or ctx.speaker != line.get("speaker")):
+        return None
+    if ctx.stable_key != stable_key:
+        # Split timestamps are rounded to seconds and can shift as the span grows.
+        old_start = _parse_ts_seconds(ctx.stable_key[1].removeprefix("s:"))
+        new_start = _parse_ts_seconds(line.get("start"))
+        if old_start is None or new_start is None or abs(old_start - new_start) > 1:
+            return None
+    src = line["text"].strip()
+    prefix = ctx.source
+    if (not src.startswith(prefix) or len(src) <= len(prefix)
+            or src.endswith(_SENTENCE_END_CHARS) or prefix.endswith(_SENTENCE_END_CHARS)):
+        return None
+    suffix = src[len(prefix):]
+    # Suppress partial words/numbers and obvious reversals, even before punctuation.
+    if (prefix[-1].isascii() and prefix[-1].isalnum()
+            and ((suffix[0].isascii() and suffix[0].isalnum()) or suffix[0] in "'’-")):
+        return None
+    if (prefix[-1].isdigit() and re.match(r"[.,]\d", suffix)) or _PREVIEW_NEGATION.search(suffix):
+        return None
+    translation = state.text_translations.get(ctx.text_key)
+    if not translation:
+        return None
+    refined = state.text_refined.get(ctx.text_key)
+    effective = refined or prefix
+    target = resolve_target_lang(effective, ctx.target_lang)
+    if target != resolve_target_lang(src, ctx.target_lang) or _already_in_target_language(src, target):
+        return None
+    pair = {"text": prefix, "translation": translation}
+    if refined:
+        pair["refined_text"] = refined
+    if conflicting_day(effective, translation, target):
+        pair["date_warning"] = True
+    return pair
+
+
 def fill_translations(payload: dict, state: SessionState, *, speech_offset: int = 0,
                       committed_only: bool = False) -> None:
     """Fill translation from memory (finalized history first, then active snapshot cache)."""
@@ -1126,6 +1188,7 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
     last_idx = len(speech_lines) - 1
 
     for speech_idx, line in enumerate(speech_lines):
+        line.pop("preview", None)
         src = (line.get("text") or "").strip()
         is_committed = committed_only or speech_idx < last_idx
         stable_key = (tgt, _stable_line_id(line, speech_offset + speech_idx))
@@ -1164,6 +1227,10 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
         # A prefix can change meaning (including polarity) when the speaker
         # finishes the sentence. Only exact source matches are safe to export.
         line.pop("translation", None)
+        if not is_committed:
+            pair = _tail_preview(state, line, speech_offset + speech_idx, stable_key, ver)
+            if pair:
+                line["preview"] = pair
     for line in speech_lines:
         translated = line.get("translation")
         src = line.get("refined_text") or line.get("text") or ""
@@ -1183,64 +1250,69 @@ def _launch_translation(
     *,
     ctx: TranslationTaskContext,
     allow_refine: bool = True,
-) -> None:
+) -> asyncio.Task | None:
     if (
         ctx.key in state.translations
-        or ctx.key in state.scheduled
+        or ctx.text_key in state.scheduled
         or ctx.text_key in state.text_translations
         or ctx.text_key in state.text_same_lang
     ):
         return
-    state.scheduled.add(ctx.key)
+    # Identical text shares the result across timestamp jitter and repeated rows.
+    state.scheduled.add(ctx.text_key)
     task = asyncio.create_task(_translate_task(src, state, ctx=ctx, allow_refine=allow_refine))
     state.inflight.add(task)
     task.add_done_callback(state.inflight.discard)
+    return task
 
 
 def _cancel_debounce(state: SessionState) -> None:
-    if state.debounce_task and not state.debounce_task.done():
-        state.debounce_task.cancel()
-    state.debounce_task = None
-    state.debounce_key = ""
-    state.debounce_src = ""
-    state.debounce_start = ""
-
-
-async def _debounced_translate(
-    src: str,
-    state: SessionState,
-    *,
-    ctx: TranslationTaskContext,
-    delay: float | None = None,
-) -> None:
-    try:
-        await asyncio.sleep(MT_DEBOUNCE if delay is None else delay)
-        state.debounce_task = None
-        state.debounce_key = ""
-        state.debounce_src = ""
-        state.debounce_start = ""
-        _launch_translation(src, state, ctx=ctx)
-    except asyncio.CancelledError:
-        return
+    if state.pending_tail and state.pending_tail.timer:
+        state.pending_tail.timer.cancel()
+    state.pending_tail = None
 
 
 def flush_pending_debounce(state: SessionState) -> None:
-    """Immediately promote any pending debounced active line to inflight translation."""
-    key, src, start_key = state.debounce_key, state.debounce_src, state.debounce_start
+    """Run the latest source once there is capacity, or leave it due for the flusher."""
+    pending = state.pending_tail
+    if not pending:
+        return
     _cancel_debounce(state)
-    if key and src:
-        snap = _get_glossary_snapshot()
-        tgt = TARGET_LANG_FULL
-        ctx = TranslationTaskContext(
-            snapshot=snap,
-            target_lang=tgt,
-            key=key,
-            text_key=_text_cache_key(src, target_lang=tgt, version=snap.cache_version),
-            start_key=start_key,
-            stable_key=(tgt, f"debounce:{start_key}"),
-            is_committed=False,
-        )
-        _launch_translation(src, state, ctx=ctx)
+    ctx = pending.ctx
+    if (ctx.revision != _journal_revision or ctx.target_lang != TARGET_LANG_FULL
+            or ctx.snapshot.cache_version != _get_glossary_snapshot().cache_version):
+        return
+    speculative = not state.input_ended and not ctx.source.endswith(_SENTENCE_END_CHARS)
+    if (mt_state.degraded or mt_state.is_compute_congested(len(state.inflight))
+            or (speculative and state.tail_task and not state.tail_task.done())):
+        pending.timer = None
+        state.pending_tail = pending
+        return
+    task = _launch_translation(ctx.source, state, ctx=ctx)
+    if speculative:
+        state.tail_task = task
+
+
+def _schedule_tail(state: SessionState, ctx: TranslationTaskContext) -> None:
+    """Debounce short pauses without extending the deadline on every ASR revision."""
+    now = time.monotonic()
+    pending = state.pending_tail
+    deadline = now + max(_TAIL_MAX_WAIT, MT_DEBOUNCE)
+    if pending and pending.ctx.speech_idx == ctx.speech_idx:
+        # The same speech row may receive adjusted start/end timestamps on every frame.
+        if pending.ctx.text_key == ctx.text_key:
+            pending.ctx = ctx
+            if pending.timer is None or state.input_ended or now >= pending.deadline:
+                flush_pending_debounce(state)
+            return
+        deadline = pending.deadline
+    _cancel_debounce(state)
+    state.pending_tail = PendingTail(ctx, deadline)
+    delay = min(MT_DEBOUNCE, deadline - now)
+    if delay <= 0 or state.input_ended or ctx.source.endswith(_SENTENCE_END_CHARS):
+        flush_pending_debounce(state)
+    else:
+        state.pending_tail.timer = asyncio.get_running_loop().call_later(delay, flush_pending_debounce, state)
 
 
 def _translation_candidates(state: SessionState, lines: list[dict], offset: int, *, include_tail: bool):
@@ -1271,8 +1343,8 @@ def _has_unscheduled_work(payload: dict, state: SessionState, *, include_tail: b
             k not in state.translations
             and tk not in state.text_translations
             and tk not in state.text_same_lang
-            and k not in state.scheduled
-            and state.debounce_key != k
+            and tk not in state.scheduled
+            and not (state.pending_tail and state.pending_tail.timer and state.pending_tail.ctx.text_key == tk)
         ):
             return True
     return False
@@ -1286,7 +1358,6 @@ def schedule_translations(payload: dict, state: SessionState, *, speech_offset: 
         ln for ln in (payload.get("lines") or [])
         if ln.get("speaker") != -2 and (ln.get("text") or "").strip()
     ]
-    busy = mt_state.is_compute_congested(len(state.inflight))
     max_backlog = max(MT_MAX_CONCURRENCY * 2, 4)
 
     # Prioritize committed segments. Congestion delays the tail, not quality settings.
@@ -1296,14 +1367,13 @@ def schedule_translations(payload: dict, state: SessionState, *, speech_offset: 
         if _lookup_finalized(state, stable_key, src) is not None:
             continue
         ctx = _build_task_context(ln, speech_idx, src, snap, tgt, is_committed=True)
-        if state.debounce_key == ctx.key:
-            _cancel_debounce(state)
         if len(state.inflight) >= max_backlog:
             break
         _launch_translation(src, state, ctx=ctx)
 
-    # Under compute congestion, yield GPU to ASR & committed lines; flusher() backfills tail once free.
-    if busy or not speech_lines:
+    # Always replace stale pending text, even if the GPU is currently busy.
+    if not speech_lines:
+        _cancel_debounce(state)
         return
 
     last_idx = len(speech_lines) - 1
@@ -1314,25 +1384,11 @@ def schedule_translations(payload: dict, state: SessionState, *, speech_offset: 
         tail_ctx.key in state.translations
         or tail_ctx.text_key in state.text_translations
         or tail_ctx.text_key in state.text_same_lang
-        or tail_ctx.key in state.scheduled
+        or tail_ctx.text_key in state.scheduled
     ):
-        if state.debounce_key == tail_ctx.key:
-            _cancel_debounce(state)
-        return
-    if MT_DEBOUNCE <= 0 or tail_src.endswith(_SENTENCE_END_CHARS):
         _cancel_debounce(state)
-        _launch_translation(tail_src, state, ctx=tail_ctx, allow_refine=True)
         return
-    if state.debounce_key != tail_ctx.key:
-        _cancel_debounce(state)
-        state.debounce_key = tail_ctx.key
-        state.debounce_src = tail_src
-        state.debounce_start = tail_ctx.start_key
-        # 未落句的长快语音适当拉长防抖，避免半句话高频重复送翻抢占算力；落句标点仍 0 延迟触发
-        debounce_sec = max(MT_DEBOUNCE, 0.85)
-        state.debounce_task = asyncio.create_task(
-            _debounced_translate(tail_src, state, ctx=tail_ctx, delay=debounce_sec)
-        )
+    _schedule_tail(state, tail_ctx)
 
 
 async def _translate_task(
@@ -1355,6 +1411,8 @@ async def _translate_task(
             except TypeError:
                 effective_src = await refine_asr_text(src)
         refined_val = effective_src if (effective_src and effective_src != src) else ""
+        if ctx.revision != _journal_revision:
+            return
         if refined_val:
             state.refined_texts[key] = refined_val
             state.text_refined[tkey] = refined_val
@@ -1380,12 +1438,16 @@ async def _translate_task(
             state.dirty.set()
             return
         result = await translate_one(effective_src, tgt, snapshot=snap)
+        if ctx.revision != _journal_revision:
+            return
         if result:
             state.completed += 1
             state.same_lang_keys.discard(key)
             state.text_same_lang.discard(tkey)
             state.translations[key] = result
             state.text_translations[tkey] = result
+            if not ctx.is_committed and not state.input_ended and not src.endswith(_SENTENCE_END_CHARS):
+                state.preview = ctx
             if (
                 ctx.is_committed
                 and _get_glossary_snapshot().cache_version == snap.cache_version
@@ -1408,7 +1470,7 @@ async def _translate_task(
             # 熔断触发时立即刷新卡片，让字幕区动态提示“翻译暂不可用，仅显示原文”
             state.dirty.set()
     finally:
-        state.scheduled.discard(key)
+        state.scheduled.discard(tkey)
 
 
 def _build_dynamic_initial_prompt(lang: str | None) -> str:
@@ -1691,6 +1753,18 @@ async def _broadcast_watchers(payload: dict, offset: int = 0, *,
 def token_ok(request: Request | WebSocket) -> bool:
     if not ACCESS_TOKEN:
         return True
+    # The managed web window opens a direct socket to this local service.
+    # Its session is scoped to that origin and never grants HTTP write access.
+    if isinstance(request, WebSocket) and request.client and request.client.host in ("127.0.0.1", "::1"):
+        origin = os.getenv("SHISHIZIMU_WEB_ORIGIN")
+        session = os.getenv("SHISHIZIMU_WEB_SESSION")
+        if origin and session and request.headers.get("origin") == origin:
+            try:
+                port = urlparse(origin).port
+            except ValueError:
+                port = None
+            if port and secrets.compare_digest(request.cookies.get(f"ssz_web_{port}", "").encode(), session.encode()):
+                return True
     token = request.query_params.get("token") or ""
     if not token:
         auth = request.headers.get("authorization") or ""
@@ -1747,24 +1821,8 @@ def _desktop_audio() -> dict | None:
             "signal": bool(state.last_signal and now - state.last_signal < 6)}
 
 
-def _desktop_settings_available(request: Request) -> bool:
-    return (os.getenv("SHISHIZIMU_DESKTOP") == "1"
-            and request.client is not None
-            and request.client.host in ("127.0.0.1", "::1")
-            and _is_loopback_url(str(request.url)))
-
-
-@app.post("/desktop/settings")
-async def desktop_settings(request: Request):
-    """Ask the current launcher to display its own settings. No command or path input."""
-    if not write_request_ok(request) or not _desktop_settings_available(request):
-        return JSONResponse({"ok": False}, status_code=403)
-    print("=== OPEN SETTINGS ===", flush=True)
-    return JSONResponse({"ok": True})
-
-
 @app.get("/health")
-async def health(request: Request):
+async def health():
     snap = _get_glossary_snapshot()
     return JSONResponse({
         "status": "ok",
@@ -1794,7 +1852,6 @@ async def health(request: Request):
         "mt_failed": mt_state.failed,
         "sessions": sessions,
         "desktop_audio": _desktop_audio(),
-        "desktop_settings": _desktop_settings_available(request),
     })
 
 
@@ -1981,6 +2038,7 @@ async def clear_live_journal(request: Request):
         state.latest_payload = {}
         state.reset_prefix()
         _cancel_debounce(state)
+        state.preview = None
         state.finalized_results.clear()
         state.translations.clear()
         state.text_translations.clear()
@@ -2196,10 +2254,13 @@ def _refresh_frame(state: SessionState) -> dict:
     return frame
 
 
-async def _publish_frame(state: SessionState, websocket: WebSocket, frame: dict) -> None:
+async def _publish_frame(state: SessionState, websocket: WebSocket, frame: dict, *, from_asr: bool = False) -> None:
     tail_from = len(state.fixed_lines)
     edits = [] if state.pending_lines else None
     offset = _update_frame(state, frame, edits=edits)
+    if from_asr:
+        # Update the queued source before a slow socket can let an obsolete timer fire.
+        schedule_translations(state.active_frame(), state, speech_offset=state.fixed_speech)
     if offset is None:
         return
     payload = state.latest_payload
@@ -2370,6 +2431,9 @@ async def websocket_endpoint(websocket: WebSocket):
                 message = preprocessor.process_pcm_bytes(message)
             if not message:
                 state.input_ended = True
+                if state.preview:
+                    state.preview = None
+                    state.dirty.set()
             await processor.process_audio(message)
             if not message:
                 break
@@ -2380,6 +2444,9 @@ async def websocket_endpoint(websocket: WebSocket):
             if state.latest_payload:
                 _update_frame(state, _refresh_frame(state))
             payload = state.latest_payload or {"lines": [], "journal_revision": _journal_revision}
+            # The recorder can shut down as soon as it receives ready_to_stop.
+            # Deliver a complete snapshot to passive viewers before acknowledging it.
+            await _broadcast_watchers(payload)
             try:
                 await websocket.send_json(payload)
                 incomplete = sum(1 for ln in payload["lines"] if ln.get("speaker") != -2
@@ -2387,8 +2454,12 @@ async def websocket_endpoint(websocket: WebSocket):
                 await websocket.send_json({"type": "ready_to_stop", "untranslated": incomplete})
             except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
                 pass
-        await _broadcast_watchers(payload)
     except (WebSocketDisconnect, StarletteWebSocketDisconnect):
+        if state.preview and state.latest_payload and _latest_broadcast.get("session_epoch") == state.epoch:
+            state.input_ended = True
+            async with state.send_lock:
+                if state.latest_payload and _update_frame(state, _refresh_frame(state)) is not None:
+                    await _broadcast_watchers(state.latest_payload)
         log.info("Client disconnected")
     except Exception as exc:
         log.exception("WebSocket error: %s", exc)
@@ -2434,9 +2505,7 @@ async def _stream_results(websocket, results_generator, state: SessionState):
                         payload["buffer_transcription"] = ""
                     else:
                         state.cleared_buffer = ""
-                await _publish_frame(state, websocket, payload)
-            if payload["journal_revision"] == _journal_revision:
-                schedule_translations(state.active_frame(), state, speech_offset=state.fixed_speech)
+                await _publish_frame(state, websocket, payload, from_asr=True)
         # ready_to_stop is sent by the endpoint after the final translated snapshot
     except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
         pass

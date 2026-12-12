@@ -6,14 +6,16 @@
 
 - `core/asr_runtime.py` 根据本地模型与可用 CUDA 运行库选择识别后端。自动模式下，有完整 faster-whisper 快照即可使用 LocalAgreement。只有具备匹配的 PyTorch CUDA、CTranslate2 CUDA 和通过 SHA256 检查的 Whisper 权重时，才自动组合两者使用 SimulStreaming。仅有匹配的 Whisper 权重时可以走独立 Whisper 后端。
 - 便携安装的快速检查与完整检查都验证所选数据目录中的 HF 版本引用、权重、配置和分词器。完整性检查不能代替真实加载。强制 CPU 仅影响字幕识别进程。
-- 启动器会分开显示观看和桌面收音状态。新版字幕页观看时使用 `/watch?desktop=1`，仅显示桌面来源，普通 `/watch` 仍接收所有来源。音频代理通过 `desktop_source` 标记实际采集模式。
+- 单一字幕窗口管理后台服务、电脑收音和浏览器音源。新版字幕页观看时使用 `/watch?desktop=1`，仅显示桌面来源，普通 `/watch` 仍接收所有来源。音频代理通过 `desktop_source` 标记实际采集模式。
 - 清屏仅作用于本窗口。清空会议记录需要在设置里二次确认。导出读取完整记录。翻译精度取决于音源、识别、语境与模型，原文扩展后不会沿用短句译文。
 
 ### 阅读优化与启动
 
-新配置默认按已保存音源直接启动。浏览器共享仍需用户手动授权。桌面入口支持 `--setup` 单独打开设置。由启动器管理的本机服务通过 `POST /desktop/settings` 请求现有启动器显示配置界面。仅在用户确认应用变更后停止当前服务。命令行独立运行时不显示该按钮。
+初次打开同一个 Web 窗口时会引导配置，后续复用已保存音源和模型。网页会议仍需手动选取共享标签页。默认值位于“设置 → 启动配置”，也可用 `--setup` 直达。查看或原样返回不会重启会议。修复、退出及目录入口位于“设置 → 运行状态”。关闭最后一个窗口后，控制服务会停止自己管理的收音进程与引擎。
 
-紧凑模式减少段落留白，窄屏将时间和发言人移到首行。顶部固定草稿，补译和裁剪旧段落时尽量保持阅读位置。可选的“译文优先”只改变可见内容。页面测试可运行 `node tests/browser_smoke.cjs`，需本机具备 Playwright 和 Chromium。
+`core/web_host.py` 只绑定本机，使用每个端口独立的会话和来源检查。首次配置界面不依赖已安装的识别引擎。管理请求使用 `/app/*`，音频和字幕 WebSocket 直连本地识别服务。单独运行 `start.py` 的页面只提供字幕控制，不管理外部进程。可通过 `--no-browser` 运行无头验证。
+
+原文与译文按句配对。1120 px 起采用左右对照，较窄时上下排列。发言人和时间在独立侧栏，620 px 以下独占一行。顶部保留实时草稿。部分译文只和匹配的原文前缀一起预览，定稿、导出和会议记录沿用完整匹配规则。无译文约 2.4 秒后显示原文，补译到达后在原位更新。“译文优先”仅改变可见内容。界面测试运行 `node tests/browser_smoke.cjs`，需要 Playwright 与 Chromium。
 
 ## 一、结论先行
 
@@ -22,7 +24,7 @@
 | 承载模型           | **Hy-MT3-1.8B Q4_K_M（1.35 GB）**  | 完整装入 RTX 4060 8GB 显存，GPU 全速推理；7B/30B 在本机无速度优势且挤占 ASR 显存                                                                   |
 | 翻译引擎           | **llama-server（llama.cpp）**      | 连续批处理、缓存感知槽位调度、`--jinja` 内置模板、KV cache 量化；原生 OpenAI 兼容 API                                                                |
 | ASR / 流式 / VAD | **WhisperLiveKit（WLK 0.2.19，实测版本）** | 内置 SimulStreaming(AlignAtt)、Silero VAD、说话人分离；省掉自写 VAD / WebSocket / 增量提交逻辑。原方案文档误写为 0.2.28，见「已知版本约束」                        |
-| 应用封装           | **嵌入式 FastAPI + 异步翻译回填（v3）**     | WLK 的 MT 后端仅 `nllb`/`alignatt`/`mlx`，均不适配本机 + Hy MT3；用 `AudioProcessor` 官方 API，**原文先推送、译文后台翻译后回填**，避免阻塞 ASR 流水线（评审 RK-01） |
+| 应用封装           | **嵌入式 FastAPI + 异步翻译回填（v3）**     | WLK 的 MT 后端仅 `nllb`/`alignatt`/`mlx`，均不适配本机 + Hy MT3；用 `AudioProcessor` 官方 API，**草稿先推送，正文在页面内配对，后台继续补译**，避免阻塞 ASR 流水线（评审 RK-01） |
 | 前端 | 本地双语字幕页与 WLK 自带页面 | 主页面支持增量字幕、译文优先、可恢复清屏和全量导出 |
 | 音频采集（v4）       | **麦克风 / 标签页 / 双轨混合 / 本地环回代理**    | 覆盖线下、Web 端、应用端会议；服务端 `/asr` 来源无关，采集端按会议形态选择，见第四节                                                                          |
 | 不引入            | vLLM / SGLang / LiteLLM / Ollama | GGUF 在 vLLM/SGLang 为实验性且冷启动重；单机单用户无路由需求；Ollama 默认串行，字幕场景不占优                                                               |
@@ -112,7 +114,7 @@ python build_exe.py --include-models  # 同时打入本地 models/ 与 bin/ 形�
 ```
 
 设计要点：
-1. **轻量引导壳 + 按硬件就地装配**：`实时字幕1.2.0.exe`内置 Python 启动器、Tkinter 图形向导与全部项目源码/资源，刻意排除 PyTorch/CUDA 等重库，运行后由 `core/portable.py` 探测目标 PC 硬件再安装匹配版本的 `.venv` 依赖。
+1. **轻量引导壳 + 按硬件就地装配**：`实时字幕1.2.0.exe`内置 Python 本机控制服务、网页向导与项目源码和资源，刻意排除 PyTorch/CUDA 等重库，运行后由 `core/portable.py` 探测目标 PC 硬件再安装匹配版本的 `.venv` 依赖。
 2. **无 Python 环境兜底**：目标机无兼容 Python（3.11–3.14）时，向导优先尝试 `winget` 安装 Python 3.12，否则自动下载官方便携 `embeddable` 包并启用 `import site` 与 `pip`（免管理员权限）。
 3. **目录可移植性**：`core/paths.py` 支持 `SHISHIZIMU_HOME` 覆盖及冻结态 `sys.executable` 同级目录定位；便携配置保存在安装目录 `portable.json`（辅以 `%LOCALAPPDATA%\RealtimeSubtitle\install.json` 索引），支持整夹拷贝迁移并在新 PC 上自动复检缺失组件。
 4. **桌面应用体验**：`core/shortcut.py` 使用 PowerShell `-EncodedCommand`（UTF-16LE Base64）调用 `WScript.Shell` 生成中文桌面 `.lnk` 快捷方式；`desktop_app.py` 支持一键托管启停服务、Edge/Chrome `--app` 无地址栏窗口打开字幕页及界面内启停 `audio_agent.py`。
@@ -238,7 +240,7 @@ curl http://localhost:8000/health
 
 - **麦克风（现场会议）** 通过 `getUserMedia` 采集本机声音。
 - **标签页 + 麦克风（网页会议）** 使用 `getDisplayMedia` 捕获所选标签页的音频，在浏览器中与麦克风混音。手动停止共享会结束这一路字幕。
-- **电脑声音 + 麦克风（客户端会议）** 观看桌面代理推送的字幕。在启动器中停止收音后再切换至网页采集，避免重复记录。
+- **电脑声音 + 麦克风（客户端会议）** 采集整台电脑的播放声音和麦克风，包含网页。切换时先提示停止收音，等末句确认后才改变选项。
 
 > 兼容性：`getDisplayMedia` 的音频捕获在 Chrome / Edge 可用；Firefox 对标签页音频支持有限。`getUserMedia` 约束失败时自动降级为无约束音频请求。
 
@@ -400,7 +402,7 @@ python audio_agent.py --source mix --speaker "CABLE Output" --mic "麦克风阵�
 | -------------------------------- | ----------------------- |
 | `README.md` / `使用说明.md`      | 技术方案文档 / 桌面版与命令行快速上手 |
 | **桌面端打包与可移植发布**       |                         |
-| `desktop_app.py`                 | Windows 桌面端 GUI（安装向导 + 控制台 + 独立窗口） |
+| `desktop_app.py`                 | Web 窗口与后台进程管理，配合 `core/web_host.py`、`core/web_setup.py` 运行 |
 | `build_exe.py` / `assets/app_icon.ico` | PyInstaller 单文件 exe 与便携版构建 / 应用图标 |
 | `core/portable.py` / `core/shortcut.py` | PC 环境扫描、自动装依赖/便携运行时、桌面快捷方式生成 |
 | **跨平台引导与配置**             |                            |

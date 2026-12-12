@@ -574,47 +574,16 @@ class TestBundledBinPortableMode(unittest.TestCase):
         from core.hardware import Hardware
 
         hw = Hardware(ram_gb=32.0, gpu_name="RTX 4060", vram_gb=8.0, cpu_cores=16, platform="win32")
-        with tempfile.TemporaryDirectory() as tmp, \
-             mock.patch.object(desktop_app.DesktopApp, "_trigger_setup_probe"):
-            app = desktop_app.DesktopApp(force_setup=True)
-            try:
-                app.existing_cfg = {
-                    "install_dir": tmp,
-                    "data_dir": tmp,
-                    "quality_preset": "accurate",
-                    "tier": "7b",
-                    "asr_model": "small",
-                }
-                app.show_setup_wizard()
-                app.root.update_idletasks()
-                # 打开向导时不把旧的 resolved tier="7b" 当作自定义覆写
-                self.assertEqual(app.var_custom_tier.get(), "auto")
-                self.assertEqual(app.var_custom_asr.get(), "auto")
-
-                # 切换到「性能均衡」与「翻译更快」应立刻解析为 1.8b，而不是被 7b 锁死
-                app.var_preset_zh.set(dict(portable.QUALITY_PRESETS)["balanced"])
-                app._on_preset_changed()
-                prefs = app._selected_preferences()
-                asr_b, tier_b = portable.resolve_quality_preset(
-                    str(prefs["quality_preset"]),
-                    hw,
-                    explicit_tier=None if prefs["custom_tier"] == "auto" else str(prefs["custom_tier"]),
-                    explicit_asr=prefs["custom_asr"],
-                )
-                self.assertEqual((asr_b, tier_b), ("large-v3-turbo", "1.8b"))
-
-                app.var_preset_zh.set(dict(portable.QUALITY_PRESETS)["fast"])
-                app._on_preset_changed()
-                prefs_f = app._selected_preferences()
-                asr_f, tier_f = portable.resolve_quality_preset(
-                    str(prefs_f["quality_preset"]),
-                    hw,
-                    explicit_tier=None if prefs_f["custom_tier"] == "auto" else str(prefs_f["custom_tier"]),
-                    explicit_asr=prefs_f["custom_asr"],
-                )
-                self.assertEqual((asr_f, tier_f), ("small", "1.8b"))
-            finally:
-                app.root.destroy()
+        from core import web_setup
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = {"install_dir": tmp, "data_dir": tmp, "quality_preset": "accurate",
+                   "tier": "7b", "asr_model": "small"}
+            prefs = web_setup.defaults(cfg, Path(tmp))
+            self.assertEqual(prefs["custom_tier"], "auto")
+            self.assertEqual(prefs["custom_asr"], "auto")
+            for preset, expected in (("balanced", ("large-v3-turbo", "1.8b")), ("fast", ("small", "1.8b"))):
+                self.assertEqual(portable.resolve_quality_preset(
+                    preset, hw, explicit_tier=prefs["custom_tier"], explicit_asr=prefs["custom_asr"]), expected)
 
 
 class TestModelDownloadProgressAndMirror(unittest.TestCase):

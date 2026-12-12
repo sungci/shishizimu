@@ -6,8 +6,9 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const html = fs.readFileSync(path.join(__dirname, '..', 'subtitle.html'), 'utf8');
 const output = process.argv[2];
+if (output) fs.mkdirSync(output, {recursive:true});
 const data = {
-  engine:true, desktop_settings:true, asr_lang:'auto', asr_device:'cpu', asr_model:'small', target:'双语互译',
+  engine:true, asr_lang:'auto', asr_device:'cpu', asr_model:'small', target:'双语互译',
   denoise:true, refine_available:true, asr_refine:true, refine_tier:'1.5b',
   glossary:'交通工程', glossaries:[{id:'交通工程',name:'交通工程'}],
 };
@@ -20,7 +21,8 @@ async function run() {
   const browser = await chromium.launch({headless:true});
   try {
     const page = await browser.newPage();
-    let clears = 0, exports = 0, setups = 0, viewer;
+    page.setDefaultTimeout(4500);
+    let clears = 0, exports = 0, viewer;
     const errors = [];
     const shot = name => output && page.screenshot({path:path.join(output,name+'.png')});
     page.on('pageerror',e=>errors.push(e.message));
@@ -30,10 +32,6 @@ async function run() {
       switch (url.pathname) {
         case '/subtitle': return r.fulfill({contentType:'text/html; charset=utf-8',body:html});
         case '/health': return r.fulfill({json:data});
-        case '/desktop/settings':
-          assert.equal(r.request().method(), 'POST');
-          setups++;
-          return r.fulfill({json:{ok:true}});
         case '/config': return r.fulfill({json:{ok:true}});
         case '/export/defaults': return r.fulfill({json:{directory:'D:\\会议\\exports'}});
         case '/export':
@@ -71,9 +69,7 @@ async function run() {
       await checkBounds();
       if (width===911) {
         await shot('settings');
-        await page.click('#setupBtn');
-        await page.getByText(/已请求打开启动器配置/).waitFor({timeout:3000});
-        assert.equal(setups,1);
+        assert.equal(await page.locator('#settingTabs').isVisible(),false);
       }
       await page.click('#clearBtn');
       assert.equal(await page.evaluate(()=>document.activeElement.textContent),'取消');
@@ -116,7 +112,7 @@ async function run() {
     await page.getByText('新发言。',{exact:true}).waitFor({timeout:3000});
     assert.equal(await page.locator('.seg:visible').count(),1);
     await page.click('#hideBtn');
-    assert.equal(await page.locator('.seg:visible').count(),3);
+    assert.equal(await page.locator('.seg:visible').count(),4);
     await page.click('#exportBtn');
     await page.click('#exportDoBtn');
     await page.locator('#exportMsg').filter({hasText:'已保存'}).waitFor({timeout:3000});
@@ -201,9 +197,35 @@ async function run() {
     emit({lines:demo,buffer_transcription:'The next section of the report covers the remaining work.'});
     await page.getByText(demo[demo.length-1].text,{exact:true}).waitFor({timeout:3000});
     await page.evaluate(()=>document.activeElement.blur());
-    await shot('compact-portrait');
+    await page.waitForTimeout(140);
+    await shot('03-portrait');
     await page.setViewportSize({width:1366,height:768});
-    await shot('compact');
+    await page.waitForTimeout(180);
+    await shot('02-bilingual');
+    for(const width of [1366,864,610,390]){
+      await page.setViewportSize({width,height:768});
+      await page.evaluate(()=>{
+        const card = document.querySelector('.seg');
+        const [meta,src,dst] = [...card.children].map(e=>e.getBoundingClientRect());
+        if (innerWidth >= 620 ? meta.right + 10 > src.left : meta.bottom > src.top) throw Error('speaker runs into speech');
+        if (innerWidth >= 1120 ? src.right + 10 > dst.left : src.bottom > dst.top) throw Error('pair overlaps');
+      });
+    }
+    await page.setViewportSize({width:1366,height:768});
+    await page.evaluate(()=>{
+      const first = {speaker:1,text:'First',translation:'第一'};
+      const second = {speaker:1,text:'Second'};
+      const third = {speaker:1,text:'Third',translation:'第三'};
+      renderLines([first,second,third]);
+      const visible = () => [...stage.querySelectorAll('.seg:not([hidden])')].map(e=>[e.children[1].textContent,e.children[2].textContent].join('=')).join('|');
+      if (visible() !== 'First=第一|Third=第三' || liveBarText.textContent!=='Second') throw Error('unpaired second');
+      renderLines([], '', 3, [[1,{...second,translation:'第二'}]]);
+      if (visible() !== 'First=第一|Second=第二|Third=第三') throw Error('out-of-order pair');
+      renderLines([{...first,translation:'',text:'First part',preview:first}]);
+      if (visible()!=='First=第一'||liveBarText.textContent!=='part') throw Error('stale fragment');
+      renderLines([{...first,translation:'',text:'Changed part',preview:first}]);
+      if (visible()!==''||liveBarText.textContent!=='Changed part') throw Error('obsolete preview was shown');
+    });
     await page.evaluate(()=>{
       const items=[{speaker:1,text:'待译内容'},{speaker:2,text:'同语种文本',same_lang:true},
         {speaker:3,text:'明天',translation:'Today',date_warning:true},
@@ -211,6 +233,8 @@ async function run() {
       renderLines(items);
     });
     await page.click('#translationBtn');
+    assert.deepEqual(await page.locator('.src:visible').allTextContents(),['同语种文本','明天']);
+    await page.getByText('等待补译',{exact:true}).waitFor();
     assert.deepEqual(await page.locator('.src:visible').allTextContents(),['待译内容','同语种文本','明天']);
     await page.click('#translationBtn');
     await page.click('#settingsBtn');
@@ -232,14 +256,188 @@ async function run() {
       navigator.mediaDevices.getUserMedia = async () => window.synthetic;
     });
     await page.selectOption('#source','mic');
-    assert.match(await page.locator('#agentNote').textContent(),/可能重复记录/);
+    await page.locator('#switchPanel').waitFor();
+    assert.equal(await page.locator('#source').inputValue(),'agent');
+    assert.equal(await page.locator('#confirmSwitch').isVisible(),false);
+    await page.keyboard.press('Escape');
+    data.desktop_audio=null;
+    await page.evaluate(()=>pollHealth());
+    await page.selectOption('#source','mic');
     await page.click('#btn');
     await page.getByText('麦克风采集中',{exact:true}).waitFor({timeout:4000});
-    await page.click('#btn');
-    await page.getByText('已停止',{exact:true}).waitFor({timeout:4000});
+    await page.selectOption('#source','mix');
+    await page.locator('#switchPanel').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#source').inputValue(),'mic');
+    assert.equal(await page.evaluate(()=>window.synthetic.getAudioTracks()[0].readyState),'live');
+    await page.selectOption('#source','mix');
+    await page.click('#confirmSwitch');
+    await page.waitForFunction(()=>sourceSel.value==='mix' && !ws);
     assert.equal(await page.evaluate(()=>window.synthetic.getAudioTracks()[0].readyState), 'ended');
     assert.deepEqual(errors, []);
     console.log('viewer, patch, keyboard, hide/restore, export, clear and 1200 lines passed');
+    await page.routeWebSocket('**/asr*', socket => socket.onMessage(msg => {
+      if (msg.length === 0) socket.close();
+    }));
+    await page.evaluate(() => {
+      window.synthetic = new AudioContext().createMediaStreamDestination().stream;
+    });
+    await page.selectOption('#source','mic');
+    await page.click('#btn');
+    await page.getByText('麦克风采集中',{exact:true}).waitFor();
+    await page.selectOption('#source','mix');
+    await page.click('#confirmSwitch');
+    await page.locator('#notice').filter({hasText:'已取消操作'}).waitFor();
+    assert.equal(await page.locator('#source').inputValue(),'mic');
+    assert.equal(await page.evaluate(()=>window.synthetic.getAudioTracks()[0].readyState), 'ended');
+
+    // Use the exact packaged page variant, without a live microphone or real configuration.
+    const form = {
+      install_dir:'D:\\实时字幕',data_dir:'D:\\实时字幕',portable_mode:true,quality_preset:'fast',
+      custom_asr:'auto',custom_tier:'auto',asr_lang:'auto',target_lang:'双语互译',
+      audio_source:'agent_mix',denoise:true,refine_tier:'1.5b',download_source:'auto',
+    };
+    const state = {
+      phase:'setup',configured:false,port:0,progress:0,message:'',audio:'idle',audio_message:'',
+      revision:0,form,logs:[],models:{tier:'1.8b',asr_model:'small',refine_tier:'1.5b'},
+    };
+    let posted = 0, starts = 0, stops = 0, refused = false, pendingStop, quit = 0, ready = false;
+    await page.route('**/subtitle',r=>r.fulfill({contentType:'text/html; charset=utf-8',
+      body:html.replace('<head>','<head><meta name="caption-host" content="local">')}));
+    await page.route('**/app/**',async r=>{
+      const action = new URL(r.request().url()).pathname.slice(5);
+      const body = () => r.request().postDataJSON();
+      switch (action) {
+        case 'presence': return r.fulfill({contentType:'text/event-stream',body:': alive\n\n'});
+        case 'state':
+          if(ready && state.phase==='installing'){
+            Object.assign(state,{phase:'ready',message:'字幕服务已就绪',configured:true,port:8111,revision:state.revision+1});
+          }
+          break;
+        case 'connect': return r.fulfill({json:{...state,auto_start:state.configured}});
+        case 'apply':
+          assert.deepEqual(body(),form);
+          posted++;
+          Object.assign(state,{phase:'installing',message:'正在检查当前配置…',progress:5});
+          break;
+        case 'probe':
+          assert.deepEqual(Object.keys(body()).sort(),Object.keys(form).sort());
+          return r.fulfill({json:{hardware:'CPU 16 线程 · 内存 32 GB · NVIDIA RTX 4060',free_gb:88,
+            ready:true,asr_model:'small',tier:'1.8b',refine_tier:'1.5b',refine_choices:['none','1.5b']}});
+        case 'audio/start':
+          starts++;
+          state.audio = 'recording';
+          data.desktop_audio = {receiving:true,source:'mix',signal:true};
+          break;
+        case 'audio/stop':
+          stops++;
+          if (refused) return r.fulfill({status:409,json:{error:'未收到末句确认，未切换音源。'}});
+          await new Promise(resolve=>{pendingStop=resolve;});
+          state.audio = 'idle';
+          data.desktop_audio = null;
+          break;
+        case 'exit': quit++; break;
+        default: throw Error('unexpected request '+action);
+      }
+      return r.fulfill({json:state});
+    });
+    await page.setViewportSize({width:852,height:697});
+    await page.goto('http://127.0.0.1:7999/subtitle');
+    await page.locator('#checkResult').filter({hasText:'已就绪'}).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#settingsPanel').isVisible(),true);
+    assert.equal(starts,0);
+    await checkBounds();
+    await shot('01-setup');
+    await page.click('#advancedSetup summary');
+    await page.uncheck('[name=portable_mode]');
+    await page.locator('#dataRow').waitFor();
+    await page.check('[name=portable_mode]');
+    await page.selectOption('[name=custom_asr]','medium');
+    await page.selectOption('[name=quality_preset]','accurate');
+    assert.equal(await page.inputValue('[name=custom_asr]'),'medium');
+    await page.selectOption('[name=quality_preset]','fast');
+    await page.selectOption('[name=custom_asr]','auto');
+    for(const [width,height] of [[340,510],[390,740],[768,432],[1366,768]]){
+      await page.setViewportSize({width,height});
+      await checkBounds();
+    }
+    await page.selectOption('[name=audio_source]','mix');
+    assert.match(await page.textContent('#sourceInfo'),/标签页/);
+    await page.selectOption('[name=audio_source]','agent_mix');
+    await page.click('#applyBtn');
+    await page.waitForFunction(()=>byId('setupFields').disabled);
+    assert.equal(posted,1);
+    ready=true;
+    await page.waitForFunction(()=>watchWs?.readyState===1 && !settingsPanel.open);
+    assert.equal(starts,1);
+    assert.ok(viewer.url().includes('127.0.0.1:8111/watch'));
+    await page.evaluate(()=>pollHealth());
+    await page.getByText('电脑收音中',{exact:true}).waitFor();
+    emit({lines:demo,buffer_transcription:'The next section of the report covers the remaining work.'});
+    await page.getByText(demo.at(-1).text,{exact:true}).waitFor();
+    await page.waitForTimeout(180);
+    await shot('02-bilingual');
+    await page.setViewportSize({width:864,height:1488});
+    await page.waitForTimeout(180);
+    await shot('03-portrait');
+    await page.setViewportSize({width:852,height:697});
+    await page.selectOption('#source','mix');
+    await page.locator('#switchPanel').waitFor();
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'cancelSwitch');
+    assert.equal(stops,0);
+    assert.equal(await page.locator('#source').inputValue(),'agent');
+    await shot('04-switch');
+    await page.keyboard.press('Escape');
+    assert.equal(stops,0);
+    await page.click('#settingsBtn');
+    await page.click('[data-pane=setup]');
+    await page.locator('#checkResult').filter({hasText:'已就绪'}).waitFor();
+    await shot('05-preferences');
+    await page.click('#applyBtn');
+    assert.equal(stops,0);
+    assert.equal(posted,1);
+    await page.click('#settingsBtn');
+    await page.click('[data-pane=runtime]');
+    await shot('06-runtime');
+    await page.click('#repairBtn');
+    await page.waitForSelector('#switchPanel');
+    await page.click('#cancelSwitch');
+    await page.click('[data-pane=setup]');
+    await page.selectOption('[name=audio_source]','mic');
+    await page.click('#applyBtn');
+    await page.locator('#switchPanel').waitFor();
+    await page.click('#cancelSwitch');
+    assert.equal(posted,1);
+    assert.equal(stops,0);
+    await page.keyboard.press('Escape');
+    refused=true;
+    await page.selectOption('#source','mix');
+    await page.click('#confirmSwitch');
+    await page.locator('#notice').filter({hasText:'未收到末句确认'}).waitFor();
+    assert.equal(await page.locator('#source').inputValue(),'agent');
+    assert.equal(stops,1);
+    assert.equal(starts,1);
+    refused=false;
+    await page.selectOption('#source','mix');
+    await page.click('#confirmSwitch');
+    await page.waitForFunction(()=>byId('confirmSwitch').disabled);
+    assert.equal(await page.locator('#source').inputValue(),'agent');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#switchPanel').isVisible(),true);
+    emit({lines:[{speaker:1,text:'最后一句。',translation:'The final sentence.'}],lines_from:demo.length});
+    await page.getByText('The final sentence.').waitFor();
+    pendingStop();
+    await page.waitForFunction(()=>sourceSel.value==='mix' && !watchWs && !btn.disabled);
+    assert.equal(starts,1);
+    assert.equal(stops,2);
+    assert.equal(await page.locator('#source').inputValue(),'mix');
+    await page.reload();
+    await page.waitForFunction(()=>watchWs?.readyState===1 && !settingsPanel.open);
+    assert.equal(starts,2);
+    assert.equal(posted,1);
+    assert.deepEqual(errors, []);
+    console.log('onboarding, defaults, managed WS, source warning, delayed/failed drain and relaunch passed');
   } finally {
     await browser.close();
   }

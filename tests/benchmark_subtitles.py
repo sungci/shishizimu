@@ -92,7 +92,7 @@ async def replay_backfill(srv):
     holes = range(2, 27)
     for i, row in enumerate(rows):
         if i in holes:
-            state.scheduled.add(srv._cache_key(row, row["text"]))
+            state.scheduled.add(srv._text_cache_key(row["text"]))
         elif i == len(rows) - 1:
             state.text_translations[srv._text_cache_key(row["text"])] = "Already translated."
         else:
@@ -122,12 +122,13 @@ async def replay_backfill(srv):
             row = rows[i]
             key = (srv.TARGET_LANG_FULL, srv._stable_line_id(row, i))
             srv._store_finalized(state, key, src=row["text"], same_lang=False, translation=f"Late result {i}.")
-            state.scheduled.discard(srv._cache_key(row, row["text"]))
+            state.scheduled.discard(srv._text_cache_key(row["text"]))
             start = perf_counter_ns()
             state.dirty.set()
             await asyncio.wait_for(received.wait(), 2)
             received.clear()
             assert rendered == state.latest_payload["lines"] and rendered[i]["translation"] == f"Late result {i}."
+        assert not state.inflight, "the replay must not start any real translation requests"
         records = srv.journal.all_records()[-len(rows):]
         assert all(records[i]["dst"] == f"Late result {i}." for i in holes)
         print(f"backfill   updates={len(holes)} P50={statistics.median(timings):.3f} ms "

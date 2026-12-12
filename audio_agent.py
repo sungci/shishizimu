@@ -215,13 +215,15 @@ async def receiver(ws, args, done: asyncio.Event):
                 continue
             kind = msg.get("type")
             if kind == "ready_to_stop":
+                if getattr(args, "managed", False):
+                    print("=== AUDIO DRAINED ===", flush=True)
                 if msg.get("untranslated"):
                     print(f"[警告] 仍有 {msg['untranslated']} 句没有译文，原文已保留。", flush=True)
                 break
             if kind == "error":
                 print(f"[错误] {msg.get('error')}", flush=True)
                 continue
-            if kind == "config":
+            if kind == "config" or getattr(args, "managed", False):
                 continue
             lines = [line for _, line in msg.get("line_edits", [])]
             lines.extend(msg.get("lines") or [])
