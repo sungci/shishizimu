@@ -332,7 +332,7 @@ def _wrap(label: tk.Label) -> None:
 
 
 class DesktopApp:
-    """实时字幕 1.2.0 桌面端主窗口（前置配置界面 <-> 一键确认启动页）。"""
+    """实时字幕桌面端。首次配置后按偏好启动，运行时也可查看配置。"""
 
     def __init__(self, force_setup: bool = False, initial_dir: str | None = None) -> None:
         enable_windows_dpi_awareness()
@@ -354,12 +354,13 @@ class DesktopApp:
         self._server_proc: subprocess.Popen | None = None
         self._agent_proc: subprocess.Popen | None = None
         self._service_ready = False
+        self._paused_view = None
+        self._apply_after_stop: bool | None = None
         self._agent_stopping = False
         self._stop_after_audio = False
         self._quit_after_audio = False
         self._busy = False
         self._probe_seq = 0
-        self._setup_ready_flag = False
         self._sub_port = "8000"
         self._active_view = ""
         self._canvas = None
@@ -379,7 +380,7 @@ class DesktopApp:
         self.root.after(80, self._drain_ui_queue)
 
         if not force_setup and self.existing_cfg is not None:
-            self.show_launcher(self.existing_cfg)
+            self.show_launcher(self.existing_cfg, auto_start=True)
         else:
             self.show_setup_wizard()
 
@@ -493,10 +494,33 @@ class DesktopApp:
     # ------------------------------------------------------------------
     # 前置配置界面（环境安装 + 语音/翻译/模型一次配齐）
     # ------------------------------------------------------------------
+    def _back_to_launcher(self) -> None:
+        if self._busy:
+            return
+        if self._paused_view is None:
+            self.show_launcher(self.existing_cfg)
+            return
+        self._probe_seq += 1
+        self.container.destroy()
+        self.container, self._canvas = self._paused_view
+        self._paused_view = None
+        self.container.pack(fill="both", expand=True, padx=20, pady=16)
+        self._active_view = "launcher"
+        if self._server_proc is None:
+            self._reset_service_ui("服务已停止。可再次启动字幕。")
+
     def show_setup_wizard(self) -> None:
+        if self._busy or self._active_view == "setup" or self._stop_after_audio:
+            return
+        # Keep the live controls intact. Opening settings must not tear down
+        # the capture session or discard process events while the user edits.
+        if self._server_proc is not None:
+            self._paused_view = self.container, self._canvas
+            self.container.pack_forget()
+            self.container = tk.Frame(self.root, bg=BG)
+            self.container.pack(fill="both", expand=True, padx=20, pady=16)
         self._clear_container()
         self._active_view = "setup"
-        self._setup_ready_flag = False
 
         cfg = self.existing_cfg or {}
         default_inst = str(
@@ -514,7 +538,7 @@ class DesktopApp:
         if self.existing_cfg:
             self._make_btn(
                 top, "返回首页",
-                lambda: self.show_launcher(self.existing_cfg),
+                self._back_to_launcher,
             ).pack(side="right")
 
         foot_card = tk.Frame(self.container, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
@@ -526,6 +550,9 @@ class DesktopApp:
         btn_bar.pack(fill="x", pady=(0, 8))
         self.btn_install = self._make_btn(btn_bar, "一键完成配置", self._start_or_save_setup, kind="primary")
         self.btn_install.grid(row=0, column=0)
+        if self._paused_view:
+            tk.Label(top, text="查看配置不会中断会议", bg=BG, fg=MUTED,
+                     font=("Microsoft YaHei UI", 9)).pack(side="right", padx=8)
         btn_bar.columnconfigure(2, weight=1)
         self.btn_repair = self._make_btn(btn_bar, "修复环境", self._force_reinstall)
         self.btn_repair.grid(row=0, column=1, padx=(8, 0))
@@ -567,7 +594,7 @@ class DesktopApp:
         cur_preset = "balanced" if raw_preset == "auto" else raw_preset
         cur_audio = normalize_audio_source(cfg.get("audio_source"))
         cur_denoise = bool(cfg.get("denoise", env_vals.get("AUDIO_DENOISE", "1") != "0"))
-        cur_autolaunch = bool(cfg.get("auto_launch_subtitle", False))
+        cur_autolaunch = bool(cfg.get("auto_launch_subtitle", True))
         cur_refine_tier = _resolve_cfg_refine_tier(cfg, env_vals)
 
         self.var_asr_lang_zh = tk.StringVar(value=_ASR_LANG_TO_ZH.get(cur_asr_lang, ASR_LANG_LABELS[0][1]))
@@ -617,7 +644,7 @@ class DesktopApp:
             font=("Microsoft YaHei UI", 9),
         ).pack(side="left", padx=(0, 18))
         tk.Checkbutton(
-            chk_row, text="下次自动启动字幕",
+            chk_row, text="打开应用时直接启动字幕",
             variable=self.var_autolaunch,
             bg=CARD, fg=FG, selectcolor="#0f1520", activebackground=CARD, activeforeground=FG,
             font=("Microsoft YaHei UI", 9),
@@ -747,7 +774,8 @@ class DesktopApp:
         )
         self.setup_log.pack(fill="x", pady=(4, 0))
         self._sync_portable_mode()
-
+        self._setup_ready_flag = None
+        self._initial_setup = self._setup_snapshot()
         self._trigger_setup_probe()
 
     def _toggle_advanced(self) -> None:
@@ -868,7 +896,7 @@ class DesktopApp:
         if rep.is_runtime_ready:
             self.lbl_setup_dot.configure(text="● 配置已完成", fg=SUCCESS)
             self.lbl_setup_desc.configure(text="运行组件与离线模型已就绪，保存设置后即可进入字幕", fg=MUTED)
-            self.btn_install.configure(text="保存配置并进入")
+            self.btn_install.configure(text="保存并应用" if self._paused_view else "保存配置并进入")
         else:
             self.lbl_setup_dot.configure(text="● 配置未完成", fg=WARN)
             engines_ready = bool(getattr(rep, "ffmpeg_path", None) and getattr(rep, "llama_server_path", None))
@@ -959,8 +987,16 @@ class DesktopApp:
     def _force_reinstall(self) -> None:
         self._run_setup_worker(force_full=True)
 
+    def _setup_snapshot(self) -> tuple:
+        return (self.var_install_dir.get().strip(), self.var_data_dir.get().strip(),
+                self.var_portable.get(), self._selected_preferences())
+
     def _start_or_save_setup(self) -> None:
-        self._run_setup_worker(force_full=not self._setup_ready_flag)
+        if self._paused_view and self._server_proc and self._setup_snapshot() == self._initial_setup:
+            self._back_to_launcher()
+            return
+        # A quick check also covers a save clicked before the async probe finished.
+        self._run_setup_worker(force_full=self._setup_ready_flag is False)
 
     def _run_setup_worker(self, *, force_full: bool) -> None:
         if self._busy:
@@ -972,6 +1008,18 @@ class DesktopApp:
         portable = self.var_portable.get()
         data = inst if portable else (self.var_data_dir.get().strip() or inst)
         prefs = self._selected_preferences()
+        if self._server_proc is not None:
+            if not messagebox.askokcancel(
+                APP_DISPLAY_NAME, "应用配置需要停止当前字幕服务。请先停止网页收音，确认末句翻译和导出完成。"
+                "\n\n现在停止服务并应用吗？", default="cancel",
+            ):
+                return
+            self._apply_after_stop = force_full
+            self._busy = True
+            self.btn_install.configure(state="disabled", text="正在收尾…")
+            self.btn_repair.configure(state="disabled")
+            self._stop_server()
+            return
 
         # 若本机已就绪，先快速检查用户选定的质量预设对应模型是否也已就绪
         if not force_full:
@@ -1004,7 +1052,7 @@ class DesktopApp:
                     custom_tier=str(prefs["custom_tier"]),
                 )
                 self.existing_cfg = cfg
-                self.show_launcher(cfg)
+                self.show_launcher(cfg, auto_start=True)
                 return
 
         self._busy = True
@@ -1046,9 +1094,12 @@ class DesktopApp:
     # ------------------------------------------------------------------
     # 日常快捷方式确认与直达页面
     # ------------------------------------------------------------------
-    def show_launcher(self, cfg: dict) -> None:
+    def show_launcher(self, cfg: dict, *, auto_start: bool = False) -> None:
         if self._busy:
             return
+        if self._paused_view:
+            self._paused_view[0].destroy()
+            self._paused_view = None
         self._clear_container()
         self._active_view = "launcher"
         self.existing_cfg = cfg
@@ -1063,7 +1114,7 @@ class DesktopApp:
         preset = "balanced" if raw_preset == "auto" else raw_preset
         denoise = bool(cfg.get("denoise", settings.get("AUDIO_DENOISE", "1") != "0"))
         self._audio_source = normalize_audio_source(cfg.get("audio_source"))
-        auto_launch = bool(cfg.get("auto_launch_subtitle", False))
+        auto_launch = bool(cfg.get("auto_launch_subtitle", True))
         refine_tier = _resolve_cfg_refine_tier(cfg, settings)
 
         ready, missing_items = quick_check_installation(
@@ -1077,7 +1128,7 @@ class DesktopApp:
         top = tk.Frame(self.container, bg=BG)
         top.pack(fill="x", pady=(0, 10))
         tk.Label(top, text=APP_DISPLAY_NAME, bg=BG, fg=FG, font=("Microsoft YaHei UI", 15, "bold")).pack(side="left")
-        self.btn_config = self._make_btn(top, "设置与修复", self.show_setup_wizard)
+        self.btn_config = self._make_btn(top, "调整配置", self.show_setup_wizard)
         self.btn_config.pack(side="right")
         self._make_btn(top, "导出目录", self._open_exports).pack(side="right", padx=8)
 
@@ -1110,7 +1161,7 @@ class DesktopApp:
         self.btn_stop_srv = self._make_btn(controls, "停止服务", self._stop_server, kind="danger")
         self.btn_audio = self._make_btn(controls, "停止收音", self._toggle_agent)
         self.source_box = ttk.Combobox(controls, textvariable=self.audio_choice, state="readonly",
-                                       values=tuple(_AUDIO_TO_ZH.values()), width=18)
+                                       values=tuple(_AUDIO_TO_ZH.values()), width=30)
         self.source_box.pack(side="right", fill="x", expand=True, ipady=4)
         self.source_box.bind("<<ComboboxSelected>>", source_changed)
 
@@ -1118,7 +1169,7 @@ class DesktopApp:
         summary = self._make_card(body, "本次会议")
         self.var_skip_confirm = tk.BooleanVar(value=auto_launch)
         tk.Checkbutton(
-            summary, text="下次打开时自动启动字幕", variable=self.var_skip_confirm,
+            summary, text="打开应用时直接启动字幕", variable=self.var_skip_confirm,
             command=self._persist_autolaunch_pref, bg=CARD, fg=MUTED, selectcolor=BG,
             activebackground=CARD, activeforeground=FG, font=("Microsoft YaHei UI", 9),
         ).pack(side="bottom", anchor="w", pady=(8, 0))
@@ -1176,9 +1227,13 @@ class DesktopApp:
         self.run_log.pack(fill="both", expand=True, padx=12, pady=10)
         self._append_log(self.run_log, f"[程序目录] {self.install_dir}")
 
-        if ready and auto_launch:
-            launch_seq = self._probe_seq
-            self.root.after(250, lambda: self._start_server() if self._probe_seq == launch_seq else None)
+        if auto_start and ready and auto_launch:
+            seq = self._probe_seq
+            self.root.after_idle(lambda: self._start_if_current(seq))
+
+    def _start_if_current(self, seq: int) -> None:
+        if self._active_view == "launcher" and self._probe_seq == seq and self.var_skip_confirm.get():
+            self._start_server()
 
     def _toggle_run_log(self) -> None:
         self._log_open = not self._log_open
@@ -1208,7 +1263,7 @@ class DesktopApp:
         py_exe, _, _ = find_best_python(self.install_dir)
         if py_exe:
             return py_exe
-        raise RuntimeError("运行环境不完整，请点击右上角「设置与修复」。")
+        raise RuntimeError("运行环境不完整，请点击右上角「调整配置」。")
 
     def _service_env(self) -> dict[str, str]:
         env = os.environ.copy()
@@ -1264,12 +1319,11 @@ class DesktopApp:
 
         cfg = self.existing_cfg or {}
         settings = read_ui_env_settings(self.install_dir)
-        hw = self._hw or detect()
         raw_preset = str(cfg.get("quality_preset") or "balanced")
         preset = "balanced" if raw_preset == "auto" else raw_preset
         eff_asr, eff_tier = resolve_quality_preset(
             preset,
-            hw,
+            self._hw,
             explicit_tier=(str(cfg.get("tier")) if cfg.get("tier") in ("1.8b", "7b") else None),
             explicit_asr=(str(cfg.get("asr_model") or settings["ASR_MODEL"]) or None),
         )
@@ -1353,6 +1407,7 @@ class DesktopApp:
         self.lbl_srv_hint.configure(text="正在启动引擎，就绪后自动打开字幕窗口…", fg=MUTED)
 
         env = self._service_env()
+        env["SHISHIZIMU_DESKTOP"] = "1"
         self._sub_port = env.get("PORT", "8000")
         tier = (self.existing_cfg or {}).get("tier") or "auto"
         cmd = [py_exe, "-u", str(self.install_dir / "start.py")]
@@ -1374,6 +1429,9 @@ class DesktopApp:
             for raw in proc.stdout:
                 line = raw.decode("utf-8", errors="replace").rstrip()
                 if line:
+                    if line == "[asr] === OPEN SETTINGS ===":
+                        self._ui_queue.put(("srv_settings", (proc, None)))
+                        continue
                     self._ui_queue.put(("run_log", line))
                     m = re.search(r"(?:http://localhost:|subtitle service on :)(\d+)", line)
                     if m:
@@ -1387,6 +1445,8 @@ class DesktopApp:
 
     def _reset_service_ui(self, message: str, *, failed: bool = False) -> None:
         self._service_ready = False
+        self._stop_after_audio = False
+        self._agent_stopping = False
         if self._active_view != "launcher":
             return
         self.btn_start_srv.configure(text="启动字幕", state="normal", bg=PRIMARY, activebackground=PRIMARY_HOVER)
@@ -1394,8 +1454,6 @@ class DesktopApp:
         self.btn_stop_srv.configure(state="normal")
         self.btn_audio.pack_forget()
         self.btn_audio.configure(state="normal")
-        self._stop_after_audio = False
-        self._agent_stopping = False
         self.source_box.configure(state="readonly")
         self.btn_config.configure(state="normal")
         self.lbl_srv_dot.configure(text="●  服务未启动" if failed else "●  准备就绪", fg=WARN if failed else SUCCESS)
@@ -1412,6 +1470,16 @@ class DesktopApp:
         terminate_process_tree(self._server_proc)
         self._server_proc = None
         self._reset_service_ui("服务已停止。可切换音源后再次启动。")
+        self._continue_after_stop()
+
+    def _continue_after_stop(self) -> None:
+        pending, self._apply_after_stop = self._apply_after_stop, None
+        if pending is None or self._quit_after_audio:
+            return
+        self._busy = False
+        self.btn_install.configure(state="normal", text="保存并应用")
+        self.btn_repair.configure(state="normal")
+        self._run_setup_worker(force_full=pending)
 
     def _request_audio_stop(self) -> None:
         if self._agent_stopping:
@@ -1508,7 +1576,7 @@ class DesktopApp:
         try:
             while True:
                 kind, payload = self._ui_queue.get_nowait()
-                if kind in ("srv_port", "srv_ready", "srv_exit", "agent_exit", "agent_started"):
+                if kind in ("srv_port", "srv_ready", "srv_settings", "srv_exit", "agent_exit", "agent_started"):
                     proc, payload = payload
                     current = self._agent_proc if kind.startswith("agent_") else self._server_proc
                     if proc is not current:
@@ -1560,11 +1628,7 @@ class DesktopApp:
                             f"基础设置已保存，但仍有组件未完成就绪：{missing_text}\n\n请展开安装日志查看详细原因，确认网络通畅后再次点击「一键完成配置」补全。",
                         )
                     else:
-                        messagebox.showinfo(
-                            APP_DISPLAY_NAME,
-                            f"全部配置已完成！\n\n软件目录：{cfg['install_dir']}\n后续双击桌面「{APP_DISPLAY_NAME}」图标确认即可开始字幕。",
-                        )
-                        self.show_launcher(cfg)  # type: ignore[arg-type]
+                        self.show_launcher(cfg, auto_start=True)  # type: ignore[arg-type]
                 elif kind == "setup_err":
                     self._busy = False
                     if self._active_view == "setup" and hasattr(self, "btn_install"):
@@ -1593,8 +1657,14 @@ class DesktopApp:
                         self._reset_service_ui("模型准备失败，请检查网络或展开运行详情。", failed=True)
                 elif kind == "srv_port":
                     self._sub_port = str(payload)
+                elif kind == "srv_settings":
+                    if self._service_ready and not self._busy:
+                        self.show_setup_wizard()
+                        self.root.deiconify()
+                        self.root.lift()
                 elif kind == "srv_ready":
                     self._service_ready = True
+                    self.btn_config.configure(state="normal")
                     self.btn_start_srv.configure(text="打开字幕", state="normal", bg=PRIMARY, activebackground=PRIMARY_HOVER)
                     self.lbl_srv_dot.configure(text="●  字幕服务运行中", fg=SUCCESS)
                     self.lbl_srv_hint.configure(text="关闭启动器会同时停止字幕服务。", fg=MUTED)
@@ -1607,6 +1677,7 @@ class DesktopApp:
                     self._server_proc = None
                     self._stop_agent()
                     self._reset_service_ui(f"服务已退出（代码 {payload}），可展开运行详情。", failed=bool(payload))
+                    self._continue_after_stop()
                     if self._quit_after_audio:
                         self.root.after_idle(self._close_window)
                 elif kind == "agent_started" and not self._agent_stopping:

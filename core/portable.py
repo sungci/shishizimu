@@ -133,9 +133,9 @@ QUALITY_PRESETS: tuple[tuple[str, str], ...] = (
 )
 
 AUDIO_SOURCE_CHOICES: tuple[tuple[str, str], ...] = (
-    ("agent_mix", "电脑声音 + 麦克风"),
-    ("mic", "仅麦克风"),
-    ("mix", "标签页 + 麦克风"),
+    ("agent_mix", "电脑声音 + 麦克风（客户端会议）"),
+    ("mic", "仅麦克风（现场会议）"),
+    ("mix", "标签页 + 麦克风（网页会议）"),
 )
 
 
@@ -169,6 +169,12 @@ def resolve_quality_preset(
     explicit_asr: str | None = None,
 ) -> tuple[str, str]:
     """将 3 档质量预设按本机硬件规格自动适配为最佳 (asr_model, translation_tier)。"""
+    # The launcher already has a resolved pair after setup. No blocking probe
+    # is needed on the Tk thread for this common path.
+    explicit_asr = explicit_asr if explicit_asr in ("tiny", "base", "small", "medium", "large-v3-turbo") else None
+    explicit_tier = explicit_tier if explicit_tier in ("1.8b", "7b") else None
+    if explicit_asr and explicit_tier:
+        return explicit_asr, explicit_tier
     hw_obj = hw or detect()
     norm = (preset or "balanced").strip().lower()
     if norm == "auto":
@@ -207,11 +213,7 @@ def resolve_quality_preset(
         }
 
     asr, tier = table[norm]
-    if explicit_tier in ("1.8b", "7b"):
-        tier = explicit_tier
-    if explicit_asr and explicit_asr in ("tiny", "base", "small", "medium", "large-v3-turbo"):
-        asr = explicit_asr
-    return asr, tier
+    return explicit_asr or asr, explicit_tier or tier
 
 
 def _win_flags() -> int:
@@ -1744,7 +1746,7 @@ def save_user_preferences(
     refine_tier: str = "none",
     mirror: bool = True,
     download_source: str | None = None,
-    auto_launch_subtitle: bool = False,
+    auto_launch_subtitle: bool = True,
     custom_asr: str = "auto",
     custom_tier: str = "auto",
 ) -> dict[str, Any]:
@@ -1812,7 +1814,7 @@ def run_auto_setup(
     denoise: bool = True,
     audio_source: str = "agent_mix",
     refine_tier: str = "none",
-    auto_launch_subtitle: bool = False,
+    auto_launch_subtitle: bool = True,
     create_desktop_shortcut: bool = False,
     log: LogFn = lambda _m: None,
     progress: ProgressFn = lambda _pct, _msg: None,

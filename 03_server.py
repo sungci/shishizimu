@@ -1747,8 +1747,24 @@ def _desktop_audio() -> dict | None:
             "signal": bool(state.last_signal and now - state.last_signal < 6)}
 
 
+def _desktop_settings_available(request: Request) -> bool:
+    return (os.getenv("SHISHIZIMU_DESKTOP") == "1"
+            and request.client is not None
+            and request.client.host in ("127.0.0.1", "::1")
+            and _is_loopback_url(str(request.url)))
+
+
+@app.post("/desktop/settings")
+async def desktop_settings(request: Request):
+    """Ask the current launcher to display its own settings. No command or path input."""
+    if not write_request_ok(request) or not _desktop_settings_available(request):
+        return JSONResponse({"ok": False}, status_code=403)
+    print("=== OPEN SETTINGS ===", flush=True)
+    return JSONResponse({"ok": True})
+
+
 @app.get("/health")
-async def health():
+async def health(request: Request):
     snap = _get_glossary_snapshot()
     return JSONResponse({
         "status": "ok",
@@ -1778,6 +1794,7 @@ async def health():
         "mt_failed": mt_state.failed,
         "sessions": sessions,
         "desktop_audio": _desktop_audio(),
+        "desktop_settings": _desktop_settings_available(request),
     })
 
 

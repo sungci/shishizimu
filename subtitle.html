@@ -10,7 +10,7 @@
   --bg: #101419; --panel: #1b222b; --edge: #303944; --text: #f2f5f8;
   --soft: #c1cad4; --muted: #9daab9; --accent: #71e6ce; --ink: #092923;
   --warn: #ffcd86; --bad: #ff9c99; --src-size: 16px; --dst-size: 21px;
-  --pad: clamp(16px, 3.5vw, 64px); --measure: 1100px;
+  --pad: clamp(12px, 1.7vw, 36px); --measure: 1540px;
   font: 14px/1.55 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
   background: var(--bg); color: var(--text);
 }
@@ -40,9 +40,11 @@ button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-v
 svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 [hidden],#sharePreview { display: none !important; }
 header,.brand,nav,.statusLine,.actions,footer,.dialogTitle,.toggleRow,.dock,.tools,.identity { display: flex; align-items: center; gap: 10px; }
-header { min-height: 72px; border-bottom: 1px solid #262e36; padding: 10px var(--pad); gap: 22px; }
+header { height: 48px; flex: none; border-bottom: 1px solid #262e36; padding: 0 var(--pad); gap: 16px; }
+header button { min-height: 34px; border-radius: 7px; }
+header button svg { width: 17px; height: 17px; }
 h1 { font-size: 18px; line-height: 1; letter-spacing: .05em; font-weight: 650; white-space: nowrap; }
-.brand svg { width: 34px; height: 34px; padding: 5px; color: var(--ink); background: var(--accent); border-radius: 10px; stroke-width: 2.2; }
+.brand svg { width: 29px; height: 29px; padding: 4px; color: var(--ink); background: var(--accent); border-radius: 10px; stroke-width: 2.2; }
 .version { color: var(--muted); font-size: 12px; letter-spacing: .02em; }
 .statusLine { border-left: 1px solid var(--edge); padding-left: 22px; color: var(--soft); min-width: 0; font-size: 13px; }
 #status { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -55,7 +57,7 @@ h1 { font-size: 18px; line-height: 1; letter-spacing: .05em; font-weight: 650; w
 nav { margin-left: auto; gap: 4px; }
 #exportBtn { margin-left: 8px; }
 main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
-#stage { flex: 1; min-height: 0; overflow-y: auto; scrollbar-color: #414e5a transparent; padding: 0 var(--pad); }
+#stage { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; scrollbar-color: #414e5a transparent; padding: 0 var(--pad); }
 #empty { min-height: 100%; display: grid; place-content: center; justify-items: center; text-align: center; padding: 16px 0; }
 .wave { width: min(590px,80vw); height: clamp(100px,21vh,210px); display: grid; place-items: center; position: relative; }
 .wave::before { content: ""; position: absolute; inset: -25% 0; background: radial-gradient(ellipse,#37d4ac14,transparent 69%); }
@@ -66,48 +68,63 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 .mic svg { width: 37px; height: 37px; stroke-width: 1.6; }
 #empty h2 { font-size: clamp(23px,2.2vw,32px); font-weight: 600; letter-spacing: .04em; margin: 12px 0 8px; }
 #hint { font-size: 15px; color: var(--muted); max-width: 38em; line-height: 1.8; }
-.tools { width: min(var(--measure),100% - 2 * var(--pad)); margin: 0 auto; justify-content: flex-end; font-size: 13px; padding-top: 8px; }
-.tools button { font-size: 13px; min-height: 34px; padding: 0 12px; }
-.tools .label { margin-right: auto; color: var(--muted); }
+.readingBar { display: flex; align-items: center; gap: 12px; flex: none; margin: 0 auto;
+  width: min(var(--measure),100% - 2 * var(--pad)); height: 38px; border-bottom: 1px solid var(--edge); }
+.tools { display: flex; align-items: center; gap: 4px; }
+.tools button { font-size: 13px; min-height: 29px; padding: 0 9px; border-radius: 6px; }
+#hideBtn { min-width: 72px; }
+#liveBar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; color: var(--soft); font-size: var(--src-size); }
+.tag-pending { flex: none; color: var(--accent); font-size: 13px; }
+#liveBar.empty { color: var(--muted); }
+#liveBar.empty .tag-pending { color: inherit; }
+#draftWindow { flex: 1; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
+#liveBarText { flex: none; min-width: 100%; white-space: nowrap; line-height: 1.3; }
 .seg,.session-sep { max-width: var(--measure); margin: auto; overflow-wrap: anywhere; }
-.seg { --speaker: var(--accent); display: grid; grid-template-columns: 98px 1fr; gap: 5px 16px; padding: 24px 0; border-bottom: 1px solid #29313a; }
-.seg:last-child { border: 0; padding-bottom: 32px; }
+.seg { --speaker: var(--accent); display: grid; grid-template-columns: 78px minmax(0,1fr);
+  gap: 2px 12px; padding: 9px 0; border-bottom: 1px solid #29313a; }
 .seg-spk-2 { --speaker: #a8bfff; }
 .seg-spk-3 { --speaker: #ffc48b; }
 .seg-spk-4 { --speaker: #d6afff; }
-.spk { font-size: 14px; font-weight: 600; color: var(--speaker); grid-row: span 2; padding-top: 3px; }
-.spk::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin: 0 9px 2px 0; background: currentColor; }
-.spk time { display: block; color: var(--muted); font: normal 12px/2 Consolas,monospace; padding-left: 16px; }
-.src { font-size: var(--src-size); color: var(--soft); line-height: 1.65; }
-.dst,.same-lang .src { font-size: var(--dst-size); font-weight: 550; line-height: 1.55; color: var(--text); }
-.date-warning::after { content: "请核对原文日期"; display: block; color: var(--warn); font-size: 14px; }
-.waiting { color: var(--muted); font-weight: normal; font-size: 15px; }
-.session-sep { padding: 16px 0; text-align: center; font-size: 13px; color: var(--muted); }
-#scrollBtn { display: none; position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: #254742; border-color: #407b71; color: #cbfff5; box-shadow: 0 6px 22px #0006; }
+.spk { font-size: 13px; line-height: 1.6; font-weight: 600; color: var(--speaker); grid-row: span 2; }
+.spk::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 2px; margin: 0 6px 2px 0; background: currentColor; }
+.spk time { display: block; color: var(--muted); font: normal 12px/1.6 Consolas,monospace; padding-left: 12px; }
+.src { font-size: var(--src-size); color: var(--soft); line-height: 1.46; }
+.dst,.same-lang .src { font-size: var(--dst-size); line-height: var(--dst-leading,1.45); font-weight: 550; color: var(--text); }
+.date-warning::after { content: "请核对原文日期"; display: inline-block; margin-left: .6em; color: var(--warn); font-size: 14px; }
+.waiting { color: var(--muted); font-weight: normal; font-size: 14px; line-height: calc(var(--dst-size) * var(--dst-leading,1.45)); }
+.translation-first .translated .src { display: none; }
+:root[data-size="sm"]:not(.focus) { --dst-leading: 1.38; }
+:root[data-size="sm"]:not(.focus) .seg { padding-block: 5px; row-gap: 1px; }
+:root[data-size="sm"]:not(.focus) .src:not(.same-lang .src) { line-height: 1.36; }
+@media(max-width:1020px) {
+  .seg { display: flow-root; }
+  .spk { float: left; margin: 0 10px 0 0; }
+  .spk time { display: inline; padding-left: 6px; }
+  .dst { clear: left; }
+  .translation-first .translated .dst { clear: none; }
+}
+.session-sep { padding: 6px 0; text-align: center; font-size: 13px; color: var(--muted); }
+#scrollBtn { display: none; position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: #254742; border-color: #407b71; color: #cbfff5; box-shadow: 0 6px 22px #0006; }
 #scrollBtn.show { display: flex; }
-#liveBar,.notice { width: min(var(--measure),100% - 2 * var(--pad)); margin: 0 auto 10px; overflow-wrap: anywhere; }
-#liveBar { display: flex; align-items: baseline; gap: 15px; color: var(--soft); font-size: var(--src-size); padding: 12px 0; border-top: 1px solid var(--edge); }
-#liveBar.empty { display: none; }
-.tag-pending { color: var(--accent); font-size: 13px; white-space: nowrap; }
-.notice { color: var(--warn); font-size: 13px; text-align: center; }
-.dock { align-self: center; width: min(984px, 100% - 2 * var(--pad)); background: var(--panel);
-  border: 1px solid #343e4a; box-shadow: 0 14px 34px #0002; padding: 12px; gap: 0; border-radius: 18px; }
-.dock label { flex: 1; display: grid; min-width: 0; padding: 1px clamp(8px,1.6vw,24px); gap: 1px; color: var(--muted); font-size: 12px; }
-.dock label:first-child { flex: 1.23; }
-.dock label+label { border-left: 1px solid #38414c; }
-.dock select { margin: 0 -4px; padding: 0; min-height: 29px; width: calc(100% + 8px);
-  background: var(--panel); border: 0; color: var(--text); font-size: 15px; font-weight: 550; border-radius: 4px; }
-.dock select:hover { color: var(--accent); }
-#btn { margin-left: 12px; height: 56px; min-width: clamp(136px,15vw,184px); font-size: 16px; border-radius: 11px; }
-#btn::before { content: ""; width: 13px; height: 15px; background: currentColor; clip-path: polygon(0 0,100% 50%,0 100%); }
+.notice { margin: 0 auto; width: calc(100% - 2 * var(--pad)); font-size: 13px; text-align: center; color: var(--warn); overflow-wrap: anywhere; }
+#agentNote { font-size: 12px; line-height: 22px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.dock { width: 100%; justify-content: center; background: var(--panel); border-top: 1px solid #343e4a;
+  flex: none; padding: 5px var(--pad); gap: 10px; }
+.dock label { min-width: 0; flex: 0 1 225px; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.dock label:first-child { flex-basis: 315px; }
+.dock select { padding: 0 5px; height: 32px; min-height: 32px; background: #151c24; border: 1px solid #364451;
+  color: var(--text); font-size: 14px; font-weight: 500; border-radius: 6px; }
+.dock select:hover { border-color: var(--accent); }
+#btn { height: 34px; min-height: 34px; min-width: 116px; font-size: 14px; border-radius: 7px; }
+#btn::before { content: ""; width: 11px; height: 13px; background: currentColor; clip-path: polygon(0 0,100% 50%,0 100%); }
 #btn.running { background: #472a31; color: #ffb8b6; border-color: #81444a; }
 #btn.running:hover { background: #61333b; }
-#btn.running::before { clip-path: none; width: 12px; height: 12px; border-radius: 3px; }
-footer { padding: 14px var(--pad) 20px; color: var(--muted); font-size: 12px; gap: 16px; width: min(984px + 2 * var(--pad),100%); align-self: center; }
+#btn.running::before { clip-path: none; width: 10px; height: 10px; border-radius: 2px; }
+footer { flex-wrap: wrap; margin: 12px 0; gap: 6px 12px; color: var(--muted); font-size: 13px; }
 footer svg { width: 15px; height: 15px; }
 .identity { gap: 6px; }
-#metaInfo { margin-right: auto; }
-kbd { font: 12px "Segoe UI",sans-serif; border: 1px solid #414b57; border-radius: 5px; padding: 2px 6px; }
+.keys { width: 100%; }
+kbd { font: 12px "Segoe UI",sans-serif; border: 1px solid #414b57; border-radius: 4px; padding: 0 4px; }
 dialog { width: min(478px,93vw); max-height: 91vh; max-height: 91dvh; padding: 24px; border: 1px solid #394553; color: inherit;
   border-radius: 18px; background: var(--panel); box-shadow: 0 22px 80px #0008; }
 dialog::backdrop { background: #03070caa; }
@@ -123,59 +140,60 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
 #exportMsg:not(:empty),#settingsMsg:not(:empty),#clearMsg:not(:empty) { margin-top: 14px; color: var(--warn); }
 #exportDoBtn { margin-left: auto; }
 #deviceInfo,.fine { color: var(--muted); font-size: 13px; margin-top: 14px; }
-.focus .dock,.focus footer,.focus nav button:not(#focusBtn),.focus .tools,.focus .version { display: none; }
-.focus { --src-size: clamp(20px,2vw,36px) !important; --dst-size: clamp(28px,2.8vw,48px) !important; --measure: 91vw; }
-.focus header { min-height: 52px; padding-block: 5px; }
-.focus .seg { padding: 18px 0; }
-@media(max-width:850px) {
-  header { min-height: 60px; gap: 14px; }
-  .version,.keys { display: none; }
-  .statusLine { padding-left: 14px; }
-  .dock select { font-size: 14px; }
-  #btn { min-width: 122px; }
+.focus .dock,.focus nav button:not(#focusBtn),.focus .tools,.focus .version { display: none; }
+.focus { --src-size: clamp(20px,2vw,36px) !important; --dst-size: clamp(28px,2.8vw,48px) !important; --measure: 95vw; }
+.focus .readingBar { height: calc(var(--src-size) * 1.5 + 8px); }
+.focus .seg { padding-block: 13px; }
+@media(max-width:1020px) {
+  .version,.dock label span { display: none; }
+  .statusLine { padding-left: 12px; }
+  .dock label { flex-basis: 150px; }
+  .dock label:first-child { flex-basis: 252px; }
 }
-@media(max-width:690px) {
-  :root { --pad: 12px; }
-  header { padding-block: 6px; gap: 10px; }
-  header button .label,.brand .version,.tools .label { display: none; }
-  nav button,nav button.ghost { width: 40px; padding: 0; }
+@media(max-width:720px) {
+  :root { --pad: 10px; }
+  header { gap: 10px; }
+  header button .label { display: none; }
+  nav button,nav button.ghost { width: 36px; padding: 0; }
   #exportBtn { margin-left: 0; }
   h1 { font-size: 16px; }
   .brand { gap: 6px; }
-  .dock { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 9px; gap: 8px; border-radius: 12px; }
-  .dock label:first-child { grid-row: 1; grid-column: 1; }
-  #btn { grid-row: 1; grid-column: 2; margin: 0; height: 44px; min-width: 0; font-size: 15px; }
-  .dock label:nth-child(2) { border: 0; }
-  .dock select { min-height: 26px; }
-  .dock label { gap: 0; }
-  .seg { display: block; padding: 16px 0; }
-  .spk { display: flex; align-items: center; margin-bottom: 6px; }
-  .dst { margin-top: 5px; }
-  footer { padding-block: 8px; flex-wrap: wrap; gap: 8px; }
+  .tools button { padding-inline: 6px; font-size: 12px; }
+  #hideBtn { min-width: 0; }
+  .readingBar,#liveBar { gap: 6px; }
   .mic { width: 64px; }
   .mic svg { width: 28px; height: 28px; }
   #hint { font-size: 14px; }
+  .dock { gap: 6px; }
+  #btn { min-width: 100px; padding-inline: 9px; }
 }
-@media(max-width:430px) {
-  .brand h1,footer .identity { display: none; }
-  .tools { justify-content: center; gap: 4px; }
-  .tools button { padding: 0 8px; }
+@media(max-width:665px) {
+  .dock { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 98px; gap: 4px 6px; }
+  .dock label:first-child { grid-column: span 2; }
+  .dock label:nth-child(3) { grid-column: span 2; }
+  #btn { grid-area: 1 / 3; min-width: 0; height: 32px; min-height: 32px; }
+  .dock select { font-size: 13px; }
+}
+@media(max-width:510px) {
+  .brand h1 { display: none; }
+  .statusLine { gap: 6px; padding-left: 0; border: 0; }
+  .tag-pending { font-size: 12px; }
+  .tools { gap: 2px; }
+  .tools button { padding-inline: 4px; }
+  .dock select { font-size: 12px; padding-inline: 2px; }
+  #meter { width: 24px; }
 }
 @media(max-height:600px) {
-  header { min-height: 52px; padding-block: 5px; }
+  header { height: 42px; }
+  .readingBar { height: 34px; }
   .wave { height: 94px; }
   .mic { width: 64px; }
   .mic svg { width: 28px; height: 28px; }
   #empty h2 { margin: 8px 0 2px; }
-  .dock { padding-block: 8px; }
-  #btn { height: 46px; }
-  footer { padding-block: 7px; }
-  .seg { padding: 12px 0; }
 }
 @media(max-height:415px) {
-  .wave,footer { display: none; }
+  .wave { display: none; }
   #empty { padding: 6px 0; }
-  #liveBar { margin: 0 auto; padding-block: 4px; }
 }
 @media(forced-colors:active) { #dot,.spk::before,#btn::before { background: ButtonText; } }
 </style>
@@ -203,10 +221,16 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
   </nav>
 </header>
 <main>
-  <div class="tools" id="readTools" hidden>
-    <span class="label">会议字幕</span>
-    <button id="scrollLockBtn" aria-pressed="false" title="暂停或恢复自动滚动">锁定位置</button>
-    <button id="hideBtn" title="暂时隐藏已显示的字幕，完整记录仍可导出">清屏</button>
+  <div class="readingBar">
+    <div id="liveBar" class="empty" role="status">
+      <span class="tag-pending">草稿区</span>
+      <span id="draftWindow"><span id="liveBarText">等待语音输入…</span></span>
+    </div>
+    <div class="tools" id="readTools" hidden>
+      <button id="translationBtn" aria-pressed="false" title="优先显示译文，待译和需要核对日期的段落保留原文">译文优先</button>
+      <button id="scrollLockBtn" aria-pressed="false" title="暂停或恢复自动滚动">锁定位置</button>
+      <button id="hideBtn" title="暂时隐藏已显示的字幕，完整记录仍可导出">清屏</button>
+    </div>
   </div>
   <div id="stage" tabindex="0" role="region" aria-label="会议字幕">
     <section id="empty">
@@ -223,37 +247,28 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
   </div>
   <button id="scrollBtn">回到最新字幕 ↓</button>
 </main>
-<div id="liveBar" class="empty" role="status">
-  <span class="tag-pending">识别中</span>
-  <span id="liveBarText">等待语音输入…</span>
-</div>
 <p id="notice" class="notice" role="alert" hidden></p>
 <p id="agentNote" class="notice" role="status" hidden></p>
 <section class="dock" aria-label="音频与语言">
-  <label>音频来源<select id="source">
-    <option value="mic">麦克风</option>
-    <option value="mix">标签页 + 麦克风</option>
-    <option value="agent">桌面端字幕</option>
+  <label><span>音频来源</span><select id="source" aria-label="音频来源">
+    <option value="mic">麦克风（现场会议）</option>
+    <option value="mix">标签页 + 麦克风（网页会议）</option>
+    <option value="agent">电脑声音 + 麦克风（客户端会议）</option>
   </select></label>
-  <label>识别语言<select id="asrLang">
+  <label><span>识别语言</span><select id="asrLang" aria-label="识别语言">
     <option value="auto">中英自动识别</option><option value="zh">中文为主</option><option value="en">英文为主</option>
   </select></label>
-  <label>翻译模式<select id="targetLang">
+  <label><span>翻译模式</span><select id="targetLang" aria-label="翻译模式">
     <option value="双语互译">中英双语互译</option><option value="英语">译为英语</option>
     <option value="简体中文">译为简体中文</option><option value="不翻译">仅原文</option>
   </select></label>
   <button id="btn" aria-keyshortcuts="Control+Enter">开始字幕</button>
 </section>
-<footer>
-  <span class="identity" id="engineState"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H4zM8 20h8m-4-4v4"/></svg><span>连接服务中</span></span>
-  <span id="metaInfo"></span>
-  <span class="keys"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 开始或停止</span>
-</footer>
 <video id="sharePreview" autoplay muted playsinline></video>
 
 <dialog id="settingsPanel" aria-labelledby="settingsTitle">
   <div class="dialogTitle"><h2 id="settingsTitle">字幕设置</h2><button class="close ghost" aria-label="关闭设置">×</button></div>
-  <label>字幕字号<select id="fontSize">
+  <label>字号与排版<select id="fontSize">
     <option value="sm">紧凑</option><option value="md" selected>标准</option><option value="lg">大号</option>
   </select></label>
   <label>术语表<select id="glossarySel">
@@ -264,6 +279,12 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
     <button id="refineBtn" aria-pressed="false" style="display:none">润色 · 关</button>
   </div>
   <p id="deviceInfo"></p>
+  <footer>
+  <span class="identity" id="engineState"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H4zM8 20h8m-4-4v4"/></svg><span>连接服务中</span></span>
+  <span id="metaInfo"></span>
+  <span class="keys"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 开始或停止</span>
+</footer>
+  <button id="setupBtn" hidden>调整启动配置…</button>
   <p class="fine">按 F 切换投屏，按 Esc 退出投屏或关闭面板。</p>
   <p id="settingsMsg" role="alert"></p>
   <div class="actions"><button id="clearBtn" class="danger">清空会议记录…</button><button class="closePanel primary">完成</button></div>
@@ -356,6 +377,7 @@ function notice(text = '') {
 }
 
 function showIdleButton() {
+  removePending();
   btn.textContent = sourceSel.value === 'agent' ? '查看字幕' : '开始字幕';
   btn.classList.remove('running');
   byId('meter').hidden = true;
@@ -369,12 +391,17 @@ function updateDesktopStatus() {
   const note = byId('agentNote');
   note.hidden = !desktopAudio && !viewing;
   if (desktopAudio) {
-    const signal = desktopAudio.signal === false ? '，暂未检测到声音' : '';
-    note.textContent = receiving
-      ? '桌面端正在采集 ' + label[desktopAudio.source] + signal + '。请在启动器中停止收音。'
-      : '桌面端已连接，暂未收到音频。请检查设备或重新开启收音。';
+    const signal = desktopAudio.signal === false ? ' · 暂无声音' : '';
+    const other = sourceSel.value !== 'agent';
+    note.textContent = other
+      ? '桌面也在收音，可能重复记录。请在启动器停止收音。'
+      : receiving ? label[desktopAudio.source] + signal + ' · 请在启动器停止收音'
+      : '暂未收到桌面音频，请检查收音设备。';
+    if (other) note.title = label[desktopAudio.source] + ' · 在启动器停止收音后可单独使用浏览器音源。';
+    else note.title = note.textContent;
   } else {
-    note.textContent = '暂无桌面音频，请在启动器开启收音或切换音频来源。';
+    note.textContent = '暂无桌面音频，请在启动器开启收音。';
+    note.title = note.textContent;
   }
   if (viewing) {
     setStatus(receiving ? '正在观看' : '等待桌面收音', !!receiving, !receiving);
@@ -386,15 +413,28 @@ function updateDesktopStatus() {
 }
 
 function toggleFocus() {
-  const on = document.documentElement.classList.toggle('focus');
+  changeReadingLayout(() => document.documentElement.classList.toggle('focus'));
+  const on = document.documentElement.classList.contains('focus');
   focusBtn.querySelector('.label').textContent = on ? '退出投屏' : '投屏';
   focusBtn.title = on ? '退出投屏 (Esc)' : '投屏模式 (F)';
   focusBtn.setAttribute('aria-label', focusBtn.title);
   focusBtn.setAttribute('aria-pressed', String(on));
-  scrollToBottom();
 }
 focusBtn.addEventListener('click', toggleFocus);
 byId('settingsBtn').addEventListener('click', () => settingsPanel.showModal());
+byId('setupBtn').addEventListener('click', async e => {
+  const button = e.currentTarget;
+  button.disabled = true;
+  try {
+    const response = await fetch('/desktop/settings' + tokenQuery(), {method:'POST'});
+    if (!response.ok) throw new Error();
+    byId('settingsMsg').textContent = '已请求打开启动器配置。当前会议继续运行。';
+  } catch {
+    byId('settingsMsg').textContent = '请在桌面启动器中点击「调整配置」。';
+  } finally {
+    button.disabled = false;
+  }
+});
 for (const close of document.querySelectorAll('.close,.closePanel')) {
   close.addEventListener('click', () => close.closest('dialog').close());
 }
@@ -417,13 +457,14 @@ let refineEnabled = false;
 const MAX_VISIBLE_CARDS = 120;
 
 const FONT_PRESETS = {
-  sm: ['15px', '18px'],
+  sm: ['15px', '17px'],
   md: ['16px', '21px'],
   lg: ['21px', '28px'],
 };
 
 function applyFontPreset(key) {
   const pair = FONT_PRESETS[key] || FONT_PRESETS.md;
+  document.documentElement.dataset.size = key;
   document.documentElement.style.setProperty('--src-size', pair[0]);
   document.documentElement.style.setProperty('--dst-size', pair[1]);
 }
@@ -434,7 +475,7 @@ if (FONT_PRESETS[savedFont]) fontSel.value = savedFont;
 applyFontPreset(fontSel.value);
 fontSel.addEventListener('change', () => {
   try { localStorage.setItem('subtitleFontSize', fontSel.value); } catch {}
-  applyFontPreset(fontSel.value);
+  changeReadingLayout(() => applyFontPreset(fontSel.value));
 });
 
 function setStatus(text, on, warn = false) {
@@ -453,7 +494,7 @@ function setMtDegraded(flag) {
   if (mtDegraded === next) return;
   mtDegraded = next;
   for (const entry of sessionNodes.values()) {
-    if (!entry.hasTrans) {
+    if (!entry.hasTrans && !entry.sameLang) {
       entry.d.className = 'dst waiting';
       entry.d.textContent = mtDegraded ? '（翻译暂不可用，仅显示原文）' : '翻译中…';
     }
@@ -543,10 +584,56 @@ function downsampleTo16k(input, inputRate) {
   return out;
 }
 
+// Anchor the visible text, not its absolute scroll offset. Backfills and pruning
+// can change the height of older rows while someone is reading the middle.
+function readingAnchor() {
+  if (!scrollLocked && autoScroll) return null;
+  const r = stage.getBoundingClientRect();
+  const hit = document.elementsFromPoint(r.left + r.width / 2, r.top + 2);
+  const text = hit.find(el => el.matches('.seg .src,.seg .dst'));
+  const card = hit.find(el => el.classList.contains('seg'));
+  if (!card) return null;
+  return [text, card, card.nextElementSibling].filter(Boolean)
+    .map(el => [el, el.getBoundingClientRect().top - r.top]);
+}
+
+function restoreReading(anchor) {
+  if (!anchor) {
+    scrollToBottom();
+    return;
+  }
+  const saved = anchor.find(([el]) => el.isConnected && el.getClientRects().length);
+  if (saved) {
+    const [el, offset] = saved;
+    stage.scrollTop += el.getBoundingClientRect().top - stage.getBoundingClientRect().top - offset;
+  }
+  updateScrollUi();
+}
+
+function changeReadingLayout(fn) {
+  const anchor = readingAnchor();
+  fn();
+  restoreReading(anchor);
+}
+
+const translationBtn = byId('translationBtn');
+function preferTranslation(on) {
+  translationBtn.setAttribute('aria-pressed', String(on));
+  translationBtn.classList.toggle('toggle-on', on);
+  stage.classList.toggle('translation-first', on);
+}
+try { preferTranslation(localStorage.getItem('subtitleTranslationFirst') === '1'); } catch {}
+translationBtn.addEventListener('click', () => {
+  const on = translationBtn.getAttribute('aria-pressed') !== 'true';
+  changeReadingLayout(() => preferTranslation(on));
+  try { localStorage.setItem('subtitleTranslationFirst', on ? '1' : '0'); } catch {}
+});
+new ResizeObserver(() => scrollToBottom()).observe(stage);
+
 const SENTENCE_END_RE = /[。！？.!?…]$/;
 const CJK_CHAR_RE = /[\u4e00-\u9fff]/g;
 const MAX_BLOCK_LINES = 6;
-const MAX_BLOCK_WEIGHTED = 260;
+const MAX_BLOCK_WEIGHTED = 110;
 const HARD_BLOCK_WEIGHTED = 380;
 
 function speakerSlot(spkId) {
@@ -654,14 +741,17 @@ function updateTranscript(lines, from = 0, edits = []) {
 }
 
 function removePending() {
-  if (liveBar) liveBar.classList.add('empty');
-  if (liveBarText) liveBarText.textContent = '等待语音输入…';
+  if (!liveBar.classList.contains('empty')) {
+    liveBar.classList.add('empty');
+    liveBar.querySelector('.tag-pending').textContent = '草稿区';
+  }
+  if (liveBarText.textContent !== '等待语音输入…') liveBarText.textContent = '等待语音输入…';
 }
 
 function beginSession(epoch) {
   if (epoch == null || epoch === activeEpoch) return;
   if (activeEpoch !== null) {
-    for (const entry of sessionNodes.values()) historyCards.push(entry.card);
+    for (const idx of [...sessionNodes.keys()].sort((a,b) => a-b)) historyCards.push(sessionNodes.get(idx).card);
     sessionNodes.clear();
     updateTranscript([]);
     hiddenThrough = 0;
@@ -726,7 +816,26 @@ function applyJournalRevision(revision, clearOnFirst = false) {
   return true;
 }
 
+function showDraft(pendingText) {
+  const draft = String(pendingText || '').replace(/\s+/g, ' ').trim();
+  if (!draft) return removePending();
+  // CSS aligns the tail to the right when it no longer fits on one line.
+  const tail = draft.length > 320 ? '…' + draft.slice(-320) : draft;
+  if (liveBarText.textContent !== tail) liveBarText.textContent = tail;
+  if (liveBar.classList.contains('empty')) {
+    liveBar.classList.remove('empty');
+    liveBar.querySelector('.tag-pending').textContent = '识别中';
+  }
+}
+
 function renderLines(lines, pendingText = '', from = 0, edits = []) {
+  // Avoid touching the transcript or scrolling for a draft-only change.
+  if (from === transcript.lines.length && !lines.length && !edits.length &&
+      transcript.degraded === mtDegraded && transcript.lines.length) {
+    showDraft(pendingText);
+    return;
+  }
+  const anchor = readingAnchor();
   const firstChanged = updateTranscript(lines, from, edits);
   if (firstChanged === null) return;
   const groups = transcript.groups;
@@ -777,7 +886,9 @@ function renderLines(lines, pendingText = '', from = 0, edits = []) {
     const dstText = joinParagraph(transParts);
     const isSameLang = allSameLang && !dstText;
     const hasTrans = !!dstText;
-    const cardCls = `seg seg-spk-${speakerSlot(spkId)}${isSameLang ? ' same-lang' : ''}`;
+    const dateWarning = visible.some(line => line.date_warning);
+    const complete = hasTrans && !hasWaiting && !dateWarning && visible.every(l => l.translation?.trim());
+    const cardCls = `seg seg-spk-${speakerSlot(spkId)}${isSameLang ? ' same-lang' : complete ? ' translated' : ''}`;
 
     let entry = sessionNodes.get(idx);
     if (!entry) {
@@ -787,7 +898,13 @@ function renderLines(lines, pendingText = '', from = 0, edits = []) {
       s.className = 'src';
       const d = document.createElement('div');
       card.append(spkEl, s, d);
-      stage.appendChild(card);
+      // Restoring a previously pruned paragraph must preserve chronological order.
+      const previous = sessionNodes.get(idx - 1);
+      if (previous) previous.card.after(card);
+      else if (sessionNodes.size) {
+        const first = Math.min(...sessionNodes.keys());
+        stage.insertBefore(card, sessionNodes.get(first).card);
+      } else stage.appendChild(card);
       entry = { card, spkEl, s, d };
       sessionNodes.set(idx, entry);
     }
@@ -796,24 +913,17 @@ function renderLines(lines, pendingText = '', from = 0, edits = []) {
     if (entry.s.textContent !== srcText) entry.s.textContent = srcText;
     entry.sameLang = isSameLang;
     entry.hasTrans = hasTrans;
-    entry.d.hidden = isSameLang;
-    entry.d.className = hasTrans ? 'dst' : 'dst waiting';
-    entry.d.classList.toggle('date-warning', visible.some(line => line.date_warning));
+    if (entry.d.hidden !== isSameLang) entry.d.hidden = isSameLang;
+    const dstClass = (hasTrans ? 'dst' : 'dst waiting') + (dateWarning ? ' date-warning' : '');
+    if (entry.d.className !== dstClass) entry.d.className = dstClass;
     const display = hasTrans ? dstText + (hasWaiting && !mtDegraded ? ' …' : '')
       : isSameLang ? '' : mtDegraded ? '（翻译暂不可用，仅显示原文）' : '翻译中…';
     if (entry.d.textContent !== display) entry.d.textContent = display;
   }
   updateEmptyView();
 
-  if (pendingText) {
-    const cleanDraft = String(pendingText).replace(/\s+/g, ' ').trim();
-    const shownDraft = cleanDraft.length > 140 ? `…${cleanDraft.slice(-140)}` : cleanDraft;
-    if (liveBar) liveBar.classList.remove('empty');
-    if (liveBarText && liveBarText.textContent !== shownDraft) liveBarText.textContent = shownDraft;
-  } else {
-    removePending();
-  }
-  scrollToBottom();
+  showDraft(pendingText);
+  restoreReading(anchor);
 }
 
 async function acquireStreams(mode, opts = {}) {
@@ -963,6 +1073,7 @@ function finalizeWsClose() {
 
 function stopWatch() {
   if (watchWs) {
+    removePending();
     try { watchWs.close(); } catch (e) {}
     watchWs = null;
   }
@@ -1285,6 +1396,7 @@ refineBtn.addEventListener('click', () => {
 sourceSel.addEventListener('change', () => {
   const nextMode = sourceSel.value;
   hint.textContent = tips[nextMode];
+  updateDesktopStatus();
   notice();
   const needsUserClick = nextMode === 'mix';
   // 若正在等待浏览器授权弹窗期间切换音源，立即使旧采集令牌失效以释放在途音轨
@@ -1459,7 +1571,7 @@ function syncGlossaryOptions(list, activeId) {
       glossarySel.appendChild(opt);
     }
   }
-  if (activeId && Array.from(glossarySel.options).some((o) => o.value === activeId)) {
+  if (activeId && activeId !== glossarySel.value && Array.from(glossarySel.options).some((o) => o.value === activeId)) {
     glossarySel.value = activeId;
   }
 }
@@ -1478,14 +1590,15 @@ async function pollHealth() {
     byId('engineState').querySelector('span').textContent = h.engine ? '服务就绪' : '引擎启动中';
     byId('deviceInfo').textContent = '语音识别  ·  Whisper ' + h.asr_model + '  /  ' +
       (h.asr_device || 'auto').toUpperCase() + (h.refine_tier ? '  ·  润色 ' + h.refine_tier : '');
+    byId('setupBtn').hidden = !h.desktop_settings;
     desktopAudio = h.desktop_audio;
     updateDesktopStatus();
     if (appliedConfig !== configSequence) return;
     setMtDegraded(h.mt_degraded);
-    if (h.asr_lang && ['auto', 'zh', 'en'].includes(h.asr_lang)) {
+    if (h.asr_lang !== asrLangSel.value && ['auto', 'zh', 'en'].includes(h.asr_lang)) {
       asrLangSel.value = h.asr_lang;
     }
-    if (h.target && ['英语', '简体中文', '双语互译', '不翻译'].includes(h.target)) {
+    if (h.target !== targetLangSel.value && ['英语', '简体中文', '双语互译', '不翻译'].includes(h.target)) {
       targetLangSel.value = h.target;
     }
     syncGlossaryOptions(h.glossaries, h.glossary);

@@ -159,6 +159,25 @@ class TestServerApp(unittest.TestCase):
             )
             self.assertEqual(response.status_code, 200)
 
+    def test_settings_request_requires_own_launcher_and_local_session(self):
+        client, _ = self._make_client()
+        with client, mock.patch.dict("os.environ", {"SHISHIZIMU_DESKTOP": "1"}), \
+                mock.patch("builtins.print") as signal:
+            client.get("/subtitle")
+            self.assertFalse(client.get("/health").json()["desktop_settings"])
+            self.assertEqual(client.post("/desktop/settings").status_code, 403)
+            with self.TestClient(self.srv.app, base_url="http://localhost:8000",
+                                 client=("127.0.0.1", 53900)) as local:
+                self.assertTrue(local.get("/health").json()["desktop_settings"])
+                self.assertEqual(local.post("/desktop/settings").status_code, 403)
+                local.get("/subtitle")
+                self.assertEqual(local.post("/desktop/settings", headers={"Origin": "https://example.org"}).status_code, 403)
+                with mock.patch.dict("os.environ", {"SHISHIZIMU_DESKTOP": "0"}):
+                    self.assertEqual(local.post("/desktop/settings").status_code, 403)
+                signal.reset_mock()
+                self.assertEqual(local.post("/desktop/settings").status_code, 200)
+                signal.assert_called_once_with("=== OPEN SETTINGS ===", flush=True)
+
     def test_clear_during_capture_only_journals_subsequent_lines(self):
         import asyncio
 
@@ -622,8 +641,9 @@ class TestServerApp(unittest.TestCase):
         asyncio.run(scenario())
 
     def test_runtime_policy_and_device_in_health(self):
-        health = asyncio.run(self.srv.health())
-        data = json.loads(health.body)
+        client, _ = self._make_client()
+        with client:
+            data = client.get("/health").json()
         self.assertIn(data["asr_device"], ("cuda", "cpu"))
         self.assertEqual(data["policy"], self.srv._runtime.policy)
 

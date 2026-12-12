@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const html = fs.readFileSync(path.join(__dirname, '..', 'subtitle.html'), 'utf8');
 const output = process.argv[2];
 const data = {
-  engine:true, asr_lang:'auto', asr_device:'cpu', asr_model:'small', target:'双语互译',
+  engine:true, desktop_settings:true, asr_lang:'auto', asr_device:'cpu', asr_model:'small', target:'双语互译',
   denoise:true, refine_available:true, asr_refine:true, refine_tier:'1.5b',
   glossary:'交通工程', glossaries:[{id:'交通工程',name:'交通工程'}],
 };
@@ -20,7 +20,7 @@ async function run() {
   const browser = await chromium.launch({headless:true});
   try {
     const page = await browser.newPage();
-    let clears = 0, exports = 0, viewer;
+    let clears = 0, exports = 0, setups = 0, viewer;
     const errors = [];
     const shot = name => output && page.screenshot({path:path.join(output,name+'.png')});
     page.on('pageerror',e=>errors.push(e.message));
@@ -30,6 +30,10 @@ async function run() {
       switch (url.pathname) {
         case '/subtitle': return r.fulfill({contentType:'text/html; charset=utf-8',body:html});
         case '/health': return r.fulfill({json:data});
+        case '/desktop/settings':
+          assert.equal(r.request().method(), 'POST');
+          setups++;
+          return r.fulfill({json:{ok:true}});
         case '/config': return r.fulfill({json:{ok:true}});
         case '/export/defaults': return r.fulfill({json:{directory:'D:\\会议\\exports'}});
         case '/export':
@@ -44,7 +48,7 @@ async function run() {
     });
     await page.routeWebSocket('**/watch*', socket=> {viewer = socket;});
     await page.goto('http://127.0.0.1:7999/subtitle');
-    await page.getByText('服务就绪').waitFor({timeout:3000});
+    await page.getByText('服务就绪').waitFor({state:'attached',timeout:3000});
     async function checkBounds() {
       const issues = await page.evaluate(() => {
         const out = [];
@@ -58,14 +62,19 @@ async function run() {
       });
       assert.deepEqual(issues, []);
     }
-    for (const [width,height] of [[1920,1080],[1366,768],[911,512],[768,432],[390,740],[340,510]]) {
+    for (const [width,height] of [[1920,1080],[1366,768],[864,1488],[911,512],[768,432],[680,440],[390,740],[340,510]]) {
       await page.setViewportSize({width,height});
       await checkBounds();
       await page.evaluate(()=>document.activeElement.blur());
       if (width===1366 || width===911) await shot('idle-'+width);
       await page.click('#settingsBtn');
       await checkBounds();
-      if (width===911) await shot('settings');
+      if (width===911) {
+        await shot('settings');
+        await page.click('#setupBtn');
+        await page.getByText(/已请求打开启动器配置/).waitFor({timeout:3000});
+        assert.equal(setups,1);
+      }
       await page.click('#clearBtn');
       assert.equal(await page.evaluate(()=>document.activeElement.textContent),'取消');
       await page.keyboard.press('Escape');
@@ -77,6 +86,8 @@ async function run() {
     }
     assert.equal(clears,0);
     await page.setViewportSize({width:1366,height:768});
+    const labels=await page.locator('#source option').allTextContents();
+    assert.match(labels.join(' '), /现场会议.*网页会议.*客户端会议/);
     await page.selectOption('#source','agent');
     await page.keyboard.press('Control+Enter');
     await page.getByText('停止观看').waitFor({timeout:4000});
@@ -88,6 +99,10 @@ async function run() {
     await page.locator('.seg').nth(2).waitFor({timeout:3000});
     await page.evaluate(()=>document.activeElement.blur());
     await shot('meeting');
+    await page.click('#translationBtn');
+    assert.equal(await page.locator('.src:visible').count(),0);
+    assert.equal(await page.locator('.dst:visible').count(),3);
+    await page.click('#translationBtn');
     await page.click('#focusBtn');
     await shot('projection');
     await page.keyboard.press('Escape');
@@ -110,13 +125,98 @@ async function run() {
     emit({lines:[],lines_from:1200,line_edits:[[1199,{...lines[1],text:'第1199句。',translation:'迟到补译'}]]});
     await page.getByText('迟到补译').waitFor({timeout:3000});
     await page.click('#settingsBtn');
+    await page.selectOption('#fontSize','sm');
+    await page.keyboard.press('Escape');
+    for (const [width,height] of [[1366,768],[864,1488],[911,512],[680,440],[390,740],[340,510]]) {
+      await page.setViewportSize({width,height});
+      await checkBounds();
+      const dims=await page.evaluate(async()=>{
+        const paint=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+        const frames=[];
+        await paint();
+        for (const draft of ['','短句','A long draft '.repeat(20),'','字'.repeat(160)]) {
+          renderLines([],draft,transcript.lines.length);
+          await paint();
+          const stageRect=stage.getBoundingClientRect();
+          const last=stage.querySelector('.seg:last-child').getBoundingClientRect();
+          const preview=liveBarText.getBoundingClientRect();
+          const clip=byId('draftWindow').getBoundingClientRect();
+          if (Math.abs(preview.right-clip.right)>1 || clip.width<=0) throw Error('draft tail not visible');
+          frames.push([stageRect.top,stageRect.bottom,last.top,document.querySelector('.dock').offsetHeight]);
+        }
+        return frames;
+      });
+      assert.deepEqual(dims,Array(dims.length).fill(dims[0]));
+      if (width>=680) assert.ok(dims[0][3]<=48);
+      assert.ok(dims[0][0]<95);
+    }
+    await page.setViewportSize({width:864,height:1488});
+    await page.click('#scrollLockBtn');
+    const drift=await page.evaluate(async()=>{
+      const paint=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      stage.scrollTop=stage.scrollHeight/2;
+      await paint();
+      const anchor=stage.querySelectorAll('.seg')[65];
+      const top=anchor.getBoundingClientRect().top;
+      const above=transcript.lines.length-115;
+      renderLines([],'',transcript.lines.length,[[above,{...transcript.lines[above],translation:'修订内容'.repeat(170)}]]);
+      await paint();
+      const delta=Math.abs(anchor.getBoundingClientRect().top-top);
+      renderLines([{speaker:1,text:'新发言',translation:'New statement'}],'',transcript.lines.length);
+      await paint();
+      return [delta,Math.abs(anchor.getBoundingClientRect().top-top)];
+    });
+    for (const amount of drift) assert.ok(amount<=1,'reading position changed by '+amount);
+    await page.click('#scrollBtn');
+    // Roll back several rows at the DOM limit. Restored entries belong at the top.
+    await page.evaluate(()=>{
+      renderLines([], '', 1190);
+      const first=stage.querySelector('.seg .src').textContent;
+      if(first!=='第1070句。') throw Error('restored rows out of order');
+    });
+    const demo=[
+      [1,'我们先核对这周的施工进度，再看下周需要协调的事项。','Let’s review progress this week and flag anything that needs coordination next week.'],
+      [2,'The first section of the bridge will open to traffic this Friday.','大桥第一段将在本周五通车。'],
+      [1,'引桥的照明测试完成了吗？','Have we finished testing the approach lighting?'],
+      [2,'Yes. We tested all the lights last night. Two signs still need to be moved.','完成了。昨晚所有照明设备都做了测试，还有两块标志牌需要移位。'],
+      [3,'标志牌的位置已经确认，今天下午可以完成调整。','The locations have been confirmed. We can move the signs this afternoon.'],
+      [1,'好的。请把验收报告和现场照片一起发给我。','Please send me the inspection report along with the site photos.'],
+      [3,'I’ll send both before noon tomorrow.','我明天中午前把两份材料一起发过去。'],
+      [1,'我们再看一下排水工程。','Let’s move on to drainage.'],
+      [2,'After the rain we found standing water near the west entrance.','雨后我们在西入口附近发现了积水。'],
+      [1,'西入口的排水沟这周能清理完吗？','Can we clear the drainage ditch at the west entrance this week?'],
+      [3,'The crew will be there on Thursday morning.','施工队周四上午到场。'],
+      [1,'请同时检查出水口，避免下次降雨时出现同样的问题。','Please check the outlet as well, so this doesn’t happen again next time it rains.'],
+      [2,'We’ll check it and record the water level after the next rainfall.','我们会检查，并在下次降雨后记录水位。'],
+      [1,'还有哪些工作需要桥面封闭？','What other work requires a full bridge closure?'],
+      [3,'Only the final road markings. We can finish them overnight.','只剩最后的路面标线，可以在夜间完成。'],
+      [1,'那就按周四晚上的计划执行。','Let’s proceed as scheduled on Thursday night.'],
+      [2,'The traffic team has already approved the diversion plan.','交管部门已经批准了交通导改方案。'],
+      [1,'请在明天下午三点之前把通知发给沿线各单位。','Please notify everyone along the route by three tomorrow afternoon.'],
+    ].map(([speaker,text,translation],i)=>({speaker,text,translation,start:'00:0'+Math.floor(i/6)+':'+(i%6)+'0'}));
+    emit({lines:demo,buffer_transcription:'The next section of the report covers the remaining work.'});
+    await page.getByText(demo[demo.length-1].text,{exact:true}).waitFor({timeout:3000});
+    await page.evaluate(()=>document.activeElement.blur());
+    await shot('compact-portrait');
+    await page.setViewportSize({width:1366,height:768});
+    await shot('compact');
+    await page.evaluate(()=>{
+      const items=[{speaker:1,text:'待译内容'},{speaker:2,text:'同语种文本',same_lang:true},
+        {speaker:3,text:'明天',translation:'Today',date_warning:true},
+        {speaker:4,text:'试验',translation:'Test'}];
+      renderLines(items);
+    });
+    await page.click('#translationBtn');
+    assert.deepEqual(await page.locator('.src:visible').allTextContents(),['待译内容','同语种文本','明天']);
+    await page.click('#translationBtn');
+    await page.click('#settingsBtn');
     await page.click('#clearBtn');
     await page.click('#confirmClear');
     await page.locator('#settingsPanel').waitFor({state:'hidden',timeout:3000});
     assert.equal(clears,1);
     assert.equal(await page.locator('.seg').count(),0);
     await page.click('#btn');
-    assert.match(await page.locator('#agentNote').textContent(),/正在采集/);
+    assert.match(await page.locator('#agentNote').textContent(),/停止收音/);
     // Exercise the real capture graph with an in-memory track and no physical device.
     await page.routeWebSocket('**/asr*', socket => socket.onMessage(msg => {
       if (msg.length === 0) socket.send(JSON.stringify({type:'ready_to_stop', untranslated:0}));
@@ -128,6 +228,7 @@ async function run() {
       navigator.mediaDevices.getUserMedia = async () => window.synthetic;
     });
     await page.selectOption('#source','mic');
+    assert.match(await page.locator('#agentNote').textContent(),/可能重复记录/);
     await page.click('#btn');
     await page.getByText('麦克风采集中',{exact:true}).waitFor({timeout:4000});
     await page.click('#btn');
