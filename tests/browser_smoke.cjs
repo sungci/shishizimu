@@ -56,6 +56,21 @@ async function run() {
           const r=e.getBoundingClientRect();
           if (r.left<0 || r.right>innerWidth+1 || (!e.closest('dialog') && r.bottom>innerHeight+1)) out.push(e.id||e.className);
         }
+        const bar = document.querySelector('header').getBoundingClientRect();
+        const controls = [...document.querySelectorAll('header select,header button')].map(e=>e.getBoundingClientRect());
+        // Allow space for the native arrow as well as both sides of the select.
+        const ctx = document.createElement('canvas').getContext('2d');
+        for (const select of document.querySelectorAll('header select')) {
+          const style = getComputedStyle(select);
+          ctx.font = [style.fontWeight,style.fontSize,style.fontFamily].join(' ');
+          const text = Math.max(...Array.from(select.options, o=>ctx.measureText(o.textContent).width));
+          if (text + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 18 > select.clientWidth)
+            out.push(select.id+' clipped at '+innerWidth);
+        }
+        if (controls.length !== 6 || controls.some(r=>!r.width || r.bottom>bar.bottom || r.top<0)) out.push('missing top control');
+        if (innerWidth>=840 && Math.max(...controls.map(r=>r.top)) - Math.min(...controls.map(r=>r.top))>3) out.push('toolbar wrapped');
+        if (controls.some((a,i)=>controls.slice(i+1).some(b=>a.left<b.right && b.left<a.right && a.top<b.bottom && b.top<a.bottom))) out.push('toolbar overlap');
+        if (!document.querySelector('.notice:not([hidden])') && Math.abs(byId('stage').getBoundingClientRect().bottom-innerHeight)>1) out.push('space below captions');
         return out;
       });
       assert.deepEqual(issues, []);
@@ -142,13 +157,14 @@ async function run() {
           const preview=liveBarText.getBoundingClientRect();
           const clip=byId('draftWindow').getBoundingClientRect();
           if (Math.abs(preview.right-clip.right)>1 || clip.width<=0) throw Error('draft tail not visible');
-          frames.push([stageRect.top,stageRect.bottom,last.top,document.querySelector('.dock').offsetHeight]);
+          frames.push([stageRect.top,stageRect.bottom,last.top,document.querySelector('.dock').offsetHeight,byId('agentNote').offsetHeight]);
         }
         return frames;
       });
       assert.deepEqual(dims,Array(dims.length).fill(dims[0]));
       if (width>=680) assert.ok(dims[0][3]<=48);
-      assert.ok(dims[0][0]<95);
+      const maxTop = width>=840 ? 95 : width>=610 ? 125 : 160;
+      assert.ok(dims[0][0]-dims[0][4]<=maxTop, 'controls occupy '+(dims[0][0]-dims[0][4])+' at '+width);
     }
     await page.setViewportSize({width:864,height:1488});
     await page.click('#scrollLockBtn');
@@ -213,6 +229,7 @@ async function run() {
     }
     await page.setViewportSize({width:1366,height:768});
     await page.evaluate(()=>{
+      clearRenderedSubtitles();
       const first = {speaker:1,text:'First',translation:'第一'};
       const second = {speaker:1,text:'Second'};
       const third = {speaker:1,text:'Third',translation:'第三'};
@@ -224,9 +241,10 @@ async function run() {
       renderLines([{...first,translation:'',text:'First part',preview:first}]);
       if (visible()!=='First=第一'||liveBarText.textContent!=='part') throw Error('stale fragment');
       renderLines([{...first,translation:'',text:'Changed part',preview:first}]);
-      if (visible()!==''||liveBarText.textContent!=='Changed part') throw Error('obsolete preview was shown');
+      if (visible()!=='Changed part=等待补译') throw Error('obsolete preview was shown or source vanished');
     });
     await page.evaluate(()=>{
+      clearRenderedSubtitles();
       const items=[{speaker:1,text:'待译内容'},{speaker:2,text:'同语种文本',same_lang:true},
         {speaker:3,text:'明天',translation:'Today',date_warning:true},
         {speaker:4,text:'试验',translation:'Test'}];
@@ -381,6 +399,31 @@ async function run() {
     await page.setViewportSize({width:864,height:1488});
     await page.waitForTimeout(180);
     await shot('03-portrait');
+    const last = {speaker:12, start:'00:03:00', text:'下一段报告涉及剩余工程，', translation:'The next section of the report covers the remaining work.'};
+    const extra = {...last, text:last.text+'我们会把时间表发给大家', translation:'', preview:last};
+    emit({lines:[...demo,extra]});
+    await page.locator('.seg.preview').waitFor();
+    await page.evaluate(() => {
+      const tag = stage.querySelector('.preview .spk');
+      if (tag.offsetHeight > stage.querySelector('.spk').offsetHeight + 1) throw Error('speaker badge wrapped');
+    });
+    await page.setViewportSize({width:1366,height:768});
+    await page.waitForFunction(()=>stage.scrollHeight - stage.clientHeight - stage.scrollTop < 1);
+    await shot('07-preview');
+    for(const width of [1440,1400,1399,1290,1289,1200,1199,1140,1139,1024,1023,990,989,840,839,610,609,390,340]){
+      await page.setViewportSize({width,height:720});
+      await checkBounds();
+      if (width===1024 || width===839 || width===390) {
+        await page.waitForFunction(()=>autoScroll && stage.scrollHeight - stage.clientHeight - stage.scrollTop <= 1);
+        await shot('menu-'+width);
+      }
+    }
+    await page.waitForFunction(()=>autoScroll && stage.scrollHeight - stage.clientHeight - stage.scrollTop <= 1);
+    await page.mouse.move(160,480);
+    await page.mouse.wheel(0,-260);
+    await page.waitForFunction(()=>!autoScroll && stage.scrollHeight - stage.clientHeight - stage.scrollTop > 40);
+    await page.click('#scrollBtn');
+    await page.waitForFunction(()=>autoScroll && stage.scrollHeight - stage.clientHeight - stage.scrollTop <= 1);
     await page.setViewportSize({width:852,height:697});
     await page.selectOption('#source','mix');
     await page.locator('#switchPanel').waitFor();

@@ -114,8 +114,9 @@ MT_MAX_TOKENS = int(os.getenv("MT_MAX_TOKENS", "320"))
 MT_TIMEOUT = float(os.getenv("MT_TIMEOUT", "15.0"))
 MT_RETRIES = int(os.getenv("MT_RETRIES", "1"))
 MT_MAX_CONCURRENCY = int(os.getenv("MT_MAX_CONCURRENCY", "2"))
-MT_DEBOUNCE = float(os.getenv("MT_DEBOUNCE", "0.45"))
-_TAIL_MAX_WAIT = 1.2  # Seconds from the first edit, even while words keep arriving.
+MT_DEBOUNCE = float(os.getenv("MT_DEBOUNCE", "0.18"))
+_TAIL_MAX_WAIT = 0.6
+_TAIL_SETTLE = 1.8  # A long line should outlast a normal ASR update before a full pass.
 CIRCUIT_THRESHOLD = int(os.getenv("CIRCUIT_THRESHOLD", "5"))
 CIRCUIT_COOLDOWN = float(os.getenv("CIRCUIT_COOLDOWN", "20"))
 ASR_SPLIT_SOFT_CHARS = int(os.getenv("ASR_SPLIT_SOFT_CHARS", "90"))
@@ -549,6 +550,22 @@ def _already_in_target_language(source_text: str, target_lang: str) -> bool:
     return False
 
 
+_DAY_PERIOD = re.compile(r"(昨天|今天|明天)(早上|上午|下午|晚上)")
+_RELATIVE_DAY = re.compile(r"[昨今明前后]天")
+
+
+def _day_period_hint(text: str, target: str, terms: str) -> str:
+    """Bind the day to its time of day without changing source, result or glossary."""
+    if target not in ("英语", "English") or "天" not in text:
+        return terms
+    match = _DAY_PERIOD.search(text)
+    if not match or match[0] in terms or len(_RELATIVE_DAY.findall(text)) != 1:
+        return terms
+    day = {"昨天": "yesterday", "今天": "this", "明天": "tomorrow"}[match[1]]
+    period = {"早上": "morning", "上午": "morning", "下午": "afternoon", "晚上": "evening"}[match[2]]
+    return (terms or "参考下面的翻译：\n") + f"{match[0]} 翻译成 {day} {period}\n"
+
+
 def build_prompt(
     source_text: str,
     target_lang: str | None = None,
@@ -567,6 +584,7 @@ def build_prompt(
             prefix = get_terms_prompt(source_text, tgt)
         except TypeError:
             prefix = get_terms_prompt()
+    prefix = _day_period_hint(source_text, tgt, prefix)
     return (f"{prefix}"
             f"将以下文本翻译为{tgt_desc}，注意只需要输出翻译后的结果，不要额外解释：\n"
             f"{source_text}")
@@ -909,7 +927,24 @@ class TranslationTaskContext:
 class PendingTail:
     ctx: TranslationTaskContext
     deadline: float
+    settle_at: float
     timer: asyncio.TimerHandle | None = None
+
+
+@dataclass(frozen=True)
+class TailPreview:
+    """One source prefix with its own draft translation, never a journal entry."""
+    ctx: TranslationTaskContext
+    text: str
+    translation: str
+    refined: str = ""
+
+
+@dataclass
+class TailWork:
+    task: asyncio.Task
+    ctx: TranslationTaskContext
+    prefix: str = ""  # Empty for a whole-sentence pass.
 
 
 @dataclass
@@ -947,8 +982,9 @@ class SessionState:
     cleared_line_count: int = 0
     cleared_buffer: str = ""
     pending_tail: PendingTail | None = None
-    tail_task: asyncio.Task | None = None
-    preview: TranslationTaskContext | None = None
+    tail_work: TailWork | None = None
+    preview: TailPreview | None = None
+    preview_base: TailPreview | None = None  # Last complete clause, excluding a tentative ending.
     diarizer: Any = None
 
     def reset_prefix(self) -> None:
@@ -1129,48 +1165,101 @@ def postprocess_payload(payload: dict, *, diarizer: Any = None) -> None:
 
 
 _PREVIEW_NEGATION = re.compile(
-    r"[不没未非否]|撤回|取消|纠正|更正|\b(?:no|not|never|neither|nor|without|wrong|incorrect)\b|n['’]t\b", re.I
+    r"[不没否]|未(?!来)|非(?!常|洲)|撤回|取消|纠正|更正|改为|改成|有误|错了|应为|应该是|而是|实际[上是]|"
+    r"\b(?:no|not|never|neither|nor|without|wrong|incorrect|instead|correction|actually|rather than|should be)\b|n['’]t\b", re.I
 )
+_ZH_NUMBERS = "零〇一二两三四五六七八九十百千万亿"
+_NUMBER_EXTENSION = re.compile(
+    rf"\s*(?:[\d{_ZH_NUMBERS}%％年月日号点时分秒元块角圆]|[.,:/-]\s*[\d{_ZH_NUMBERS}]"
+    r"|(?:hundred|thousand|million|billion|percent)\b)", re.I
+)
+_PREVIEW_TOKEN = re.compile(r"[\u4e00-\u9fff]|[A-Za-z]+(?:['’-][A-Za-z]+)*|\d+(?:[.,:/-]\d+)*")
+_PREVIEW_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_CLAUSE_BREAKS = ("，", ",", "；", ";", "：", ":", *_SENTENCE_END_CHARS)
+_CLAUSE_START = re.compile(
+    r"然后|接下来|同时|随后|最后|另外|此外|因此|所以|但是|不过|并且|其中|以便|我们|他们|"
+    r"(?:and|then|while|before|after|when|because|which|although|however|so|we|they)\b", re.I
+)
+_UNFINISHED = re.compile(
+    r"[的把被将与和及在从正已还为对向不没未无非否]$|"
+    r"\b(?:the|a|an|and|or|with|for|of|at|in|to|on|is|are|was|were|will|can|not|no|never|"
+    r"before|after|while|then|because|when|which|that|who|if|until|but|although)\b$", re.I
+)
+
+
+def _same_utterance(ctx: TranslationTaskContext, stable_key: tuple[str, str],
+                    speech_idx: int, speaker: int | None, version: str) -> bool:
+    if (ctx.revision != _journal_revision or ctx.target_lang != stable_key[0]
+            or ctx.snapshot.cache_version != version or ctx.speech_idx != speech_idx or ctx.speaker != speaker):
+        return False
+    if ctx.stable_key == stable_key:
+        return True
+    # Split timestamps are rounded to seconds and can shift as the span grows.
+    old = _parse_ts_seconds(ctx.stable_key[1].removeprefix("s:"))
+    new = _parse_ts_seconds(stable_key[1].removeprefix("s:"))
+    return old is not None and new is not None and abs(old - new) <= 1
+
+
+def _matches_tail(old: TranslationTaskContext, new: TranslationTaskContext) -> bool:
+    return _same_utterance(old, new.stable_key, new.speech_idx, new.speaker, new.snapshot.cache_version)
+
+
+def _safe_extension(prefix: str, src: str) -> bool:
+    if not prefix or not src.startswith(prefix):
+        return False
+    suffix = src[len(prefix):]
+    if not suffix:
+        return True
+    if (prefix[-1].isascii() and prefix[-1].isalnum()
+            and ((suffix[0].isascii() and suffix[0].isalnum()) or suffix[0] in "'’-")):
+        return False
+    numeric = prefix[-1].isdigit() or prefix[-1] in _ZH_NUMBERS
+    if (numeric or prefix[-1] in "年月日号点时分") and _NUMBER_EXTENSION.match(suffix):
+        return False
+    if re.search(r"\d[.,:/-]$", prefix) and re.match(r"\s*\d", suffix):
+        return False
+    if prefix[-1] in "今明昨前后" and suffix.startswith("天"):
+        return False
+    return not _PREVIEW_NEGATION.search(suffix)
+
+
+def _save_preview(state: SessionState, pair: TailPreview, *, reusable: bool) -> None:
+    live = state.pending_tail or state.tail_work
+    if live and (not _matches_tail(pair.ctx, live.ctx) or not live.ctx.source.startswith(pair.text)):
+        return
+    prior = state.preview
+    if (prior and _matches_tail(prior.ctx, pair.ctx) and prior.text.startswith(pair.text)
+            and len(prior.text) > len(pair.text)):
+        # A natural boundary can be just before an already displayed provisional ending.
+        if reusable and (not state.preview_base or len(state.preview_base.text) < len(pair.text)):
+            state.preview_base = pair
+        return
+    state.preview = pair
+    if reusable:
+        state.preview_base = pair
 
 
 def _tail_preview(state: SessionState, line: dict, speech_idx: int,
                   stable_key: tuple[str, str], version: str) -> dict | None:
     """Expose an earlier *pair* only while this same utterance is still growing."""
-    ctx = state.preview
-    if (ctx is None or state.input_ended or mt_state.degraded
-            or ctx.target_lang != stable_key[0] or ctx.snapshot.cache_version != version
-            or ctx.speech_idx != speech_idx or ctx.speaker != line.get("speaker")):
+    if state.input_ended or mt_state.degraded:
         return None
-    if ctx.stable_key != stable_key:
-        # Split timestamps are rounded to seconds and can shift as the span grows.
-        old_start = _parse_ts_seconds(ctx.stable_key[1].removeprefix("s:"))
-        new_start = _parse_ts_seconds(line.get("start"))
-        if old_start is None or new_start is None or abs(old_start - new_start) > 1:
-            return None
     src = line["text"].strip()
-    prefix = ctx.source
-    if (not src.startswith(prefix) or len(src) <= len(prefix)
-            or src.endswith(_SENTENCE_END_CHARS) or prefix.endswith(_SENTENCE_END_CHARS)):
+    if src.endswith(_SENTENCE_END_CHARS):
         return None
-    suffix = src[len(prefix):]
-    # Suppress partial words/numbers and obvious reversals, even before punctuation.
-    if (prefix[-1].isascii() and prefix[-1].isalnum()
-            and ((suffix[0].isascii() and suffix[0].isalnum()) or suffix[0] in "'’-")):
+    draft = next((p for p in (state.preview, state.preview_base) if p
+                  and _same_utterance(p.ctx, stable_key, speech_idx, line.get("speaker"), version)
+                  and _safe_extension(p.text, src)), None)
+    if not draft:
         return None
-    if (prefix[-1].isdigit() and re.match(r"[.,]\d", suffix)) or _PREVIEW_NEGATION.search(suffix):
+    effective = draft.refined or draft.text
+    target = resolve_target_lang(effective, draft.ctx.target_lang)
+    if target != resolve_target_lang(src, draft.ctx.target_lang) or _already_in_target_language(src, target):
         return None
-    translation = state.text_translations.get(ctx.text_key)
-    if not translation:
-        return None
-    refined = state.text_refined.get(ctx.text_key)
-    effective = refined or prefix
-    target = resolve_target_lang(effective, ctx.target_lang)
-    if target != resolve_target_lang(src, ctx.target_lang) or _already_in_target_language(src, target):
-        return None
-    pair = {"text": prefix, "translation": translation}
-    if refined:
-        pair["refined_text"] = refined
-    if conflicting_day(effective, translation, target):
+    pair = {"text": draft.text, "translation": draft.translation}
+    if draft.refined:
+        pair["refined_text"] = draft.refined
+    if conflicting_day(effective, draft.translation, target):
         pair["date_warning"] = True
     return pair
 
@@ -1263,6 +1352,8 @@ def _launch_translation(
     task = asyncio.create_task(_translate_task(src, state, ctx=ctx, allow_refine=allow_refine))
     state.inflight.add(task)
     task.add_done_callback(state.inflight.discard)
+    # A superseded task may be cancelled before entering its coroutine's finally block.
+    task.add_done_callback(lambda done: state.scheduled.discard(ctx.text_key) if done.cancelled() else None)
     return task
 
 
@@ -1270,6 +1361,167 @@ def _cancel_debounce(state: SessionState) -> None:
     if state.pending_tail and state.pending_tail.timer:
         state.pending_tail.timer.cancel()
     state.pending_tail = None
+
+
+def _phrase_weight(text: str) -> int:
+    # Roughly 15–30 Chinese characters or 8–16 English words per draft clause.
+    weight = 0
+    for match in _PREVIEW_TOKEN.finditer(text):
+        weight += 1 if _CJK_RE.match(match[0]) else 2
+        if weight > 32:
+            break
+    return weight
+
+
+def _phrase_end(text: str, ctx: TranslationTaskContext, target: str) -> int:
+    """Choose a draft boundary only. Never change ASR rows, offsets or export units."""
+    tokens = list(_PREVIEW_TOKEN.finditer(text))
+    candidates = []
+    weight = 0
+    for i, token in enumerate(tokens):
+        weight += 1 if _CJK_RE.match(token[0]) else 2
+        if weight > 32:
+            break
+        if i + 1 == len(tokens):
+            # The last, unfinished piece will be replaced on growth, not appended to.
+            if any(rank < 2 and _phrase_weight(text[end:]) >= 6 for rank, _, end in candidates):
+                break
+            return len(text) if weight >= 8 else 0
+        if weight < 12:
+            continue
+        right = text[tokens[i + 1].start():]
+        left = text[:tokens[i + 1].start()].rstrip()
+        if left.endswith(_CLAUSE_BREAKS) and not (left[-2:-1].isdigit() and right[0].isdigit()):
+            rank = 0
+        elif (weight < 15 or _UNFINISHED.search(left) or _PREVIEW_NEGATION.match(right)
+              or left[-1].isdigit() or right[0].isdigit()
+              or left[-1] in "今昨明前后" + _ZH_NUMBERS or right[0] in "年月日号点时分秒"):
+            continue
+        elif _CLAUSE_START.match(right):
+            rank = 1
+        elif left.endswith(("了", "后", "时", "中", "上", "下")) or text[len(left):].startswith(" "):
+            rank = 2
+        else:
+            rank = 3
+        candidates.append((rank, abs(weight - 26), len(left)))
+    if not candidates:
+        return 0
+    # Keep matched multi-word terms intact in both translation directions.
+    terms = match_terms_for_text(text, ctx.snapshot.entries, target, max_terms=12)
+    spans = [match.span() for term in terms for field in ("src", "dst")
+             for value in term[field].split(";") if len(value.strip()) > 1
+             for match in re.finditer(re.escape(value.strip()), text, re.I)]
+    return next((end for _, _, end in sorted(candidates)
+                 if not any(start < end < stop for start, stop in spans)), 0)
+
+
+def _draft_facts_match(src: str, result: str, target: str) -> bool:
+    def numbers(text):
+        return _PREVIEW_NUMBER.findall(re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text))
+
+    if conflicting_day(src, result, target) or numbers(src) != numbers(result):
+        return False
+    if target in ("英语", "English") or _is_zh_target(target):
+        return bool(_PREVIEW_NEGATION.search(src)) == bool(_PREVIEW_NEGATION.search(result))
+    return True
+
+
+async def _translate_phrase(state: SessionState, pending: PendingTail,
+                            base: TailPreview | None, prefix: str, target: str) -> None:
+    """Accumulate one verified pair without touching either whole-sentence cache."""
+    ctx = pending.ctx
+    started = time.monotonic()
+    start = len(base.text) if base else 0
+    piece = prefix[start:].strip()
+
+    def current():
+        active = state.pending_tail
+        return (active and not state.input_ended and _matches_tail(ctx, active.ctx)
+                and state.tail_work and state.tail_work.task is asyncio.current_task()
+                and active.ctx.source.startswith(prefix) and TARGET_LANG_FULL == ctx.target_lang
+                and _get_glossary_snapshot().cache_version == ctx.snapshot.cache_version
+                and resolve_target_lang(active.ctx.source, ctx.target_lang) == target)
+
+    if not current():
+        return
+    refined = await refine_asr_text(piece, snapshot=ctx.snapshot)
+    if not current():
+        return
+    if not _draft_facts_match(piece, refined, target):
+        refined = piece
+    result = await translate_one(refined, target, snapshot=ctx.snapshot)
+    if not current() or not result or not _draft_facts_match(piece, result, target):
+        if mt_state.degraded:
+            state.dirty.set()
+        return
+    if base:
+        gap = prefix[start:len(prefix) - len(piece)]
+        refined = (base.refined or base.text) + gap + refined
+        result = base.translation + ("" if _is_zh_target(target) else " ") + result
+    more = len(prefix) < len(ctx.source)
+    pair = TailPreview(ctx, prefix, result, refined if refined != prefix else "")
+    _save_preview(state, pair, reusable=more or prefix.endswith(_CLAUSE_BREAKS))
+    state.dirty.set()
+    # Catch up one clause at a time, yielding to finalized rows and later revisions.
+    if more and state.pending_tail is pending and pending.timer:
+        pending.timer.cancel()
+        # Count inference time towards the minimum spacing between preview starts.
+        # Slow engines can continue immediately. Fast ones leave room for ASR edits.
+        due = min(started + MT_DEBOUNCE, pending.settle_at)
+        delay = max(0, due - time.monotonic())
+        pending.timer = asyncio.get_running_loop().call_later(delay, flush_pending_debounce, state)
+
+
+def _preview_next(state: SessionState, pending: PendingTail, target: str, now: float) -> None:
+    ctx = pending.ctx
+    # Even if the draft fails or there is no safe boundary, schedule a whole-line pass.
+    pending.deadline = pending.settle_at
+    pending.timer = asyncio.get_running_loop().call_later(pending.settle_at - now, flush_pending_debounce, state)
+    state.pending_tail = pending
+    if state.preview and state.preview.text == ctx.source and _matches_tail(state.preview.ctx, ctx):
+        return
+    base = state.preview_base
+    if base and (not _matches_tail(base.ctx, ctx) or not ctx.source.startswith(base.text)
+                 or resolve_target_lang(base.text, ctx.target_lang) != target):
+        base = None
+    if base and not _safe_extension(base.text, ctx.source):
+        return
+    start = len(base.text) if base else 0
+    length = _phrase_end(ctx.source[start:], ctx, target)
+    if not length:
+        return
+    prefix = ctx.source[:start + length]
+    if resolve_target_lang(prefix, ctx.target_lang) != target:
+        # A mixed-language opening could repeatedly choose the opposite MT direction.
+        return
+    task = asyncio.create_task(_translate_phrase(state, pending, base, prefix, target))
+    state.tail_work = TailWork(task, ctx, prefix)
+    state.inflight.add(task)
+    task.add_done_callback(state.inflight.discard)
+
+
+def _sync_tail(state: SessionState, ctx: TranslationTaskContext | None) -> None:
+    """Drop revised drafts and retire obsolete inference without cancelling committed work."""
+    for attr in ("preview", "preview_base"):
+        pair = getattr(state, attr)
+        if pair and (not ctx or not _matches_tail(pair.ctx, ctx) or not ctx.source.startswith(pair.text)):
+            setattr(state, attr, None)
+    work = state.tail_work
+    if not work or work.task.done():
+        return
+    if work.prefix:
+        obsolete = (not ctx or state.input_ended or not _matches_tail(work.ctx, ctx)
+                    or not ctx.source.startswith(work.prefix) or ctx.source.endswith(_SENTENCE_END_CHARS))
+    elif not ctx or work.ctx.speech_idx != ctx.speech_idx:
+        # An exact previous tail may have become committed. Leave it in the normal queue.
+        state.tail_work = None
+        return
+    else:
+        obsolete = (not _matches_tail(work.ctx, ctx) or (work.ctx.source != ctx.source and
+                    (_phrase_weight(work.ctx.source) > 32 or not _safe_extension(work.ctx.source, ctx.source))))
+    if obsolete:
+        work.task.cancel()
+        state.tail_work = None
 
 
 def flush_pending_debounce(state: SessionState) -> None:
@@ -1284,13 +1536,19 @@ def flush_pending_debounce(state: SessionState) -> None:
         return
     speculative = not state.input_ended and not ctx.source.endswith(_SENTENCE_END_CHARS)
     if (mt_state.degraded or mt_state.is_compute_congested(len(state.inflight))
-            or (speculative and state.tail_task and not state.tail_task.done())):
+            or (speculative and state.tail_work and not state.tail_work.task.done())):
         pending.timer = None
         state.pending_tail = pending
         return
+    now = time.monotonic()
+    if speculative and now < pending.settle_at and _phrase_weight(ctx.source) > 32:
+        target = resolve_target_lang(ctx.source, ctx.target_lang)
+        if not _already_in_target_language(ctx.source, target):
+            _preview_next(state, pending, target, now)
+            return
     task = _launch_translation(ctx.source, state, ctx=ctx)
-    if speculative:
-        state.tail_task = task
+    if speculative and task:
+        state.tail_work = TailWork(task, ctx)
 
 
 def _schedule_tail(state: SessionState, ctx: TranslationTaskContext) -> None:
@@ -1305,10 +1563,16 @@ def _schedule_tail(state: SessionState, ctx: TranslationTaskContext) -> None:
             if pending.timer is None or state.input_ended or now >= pending.deadline:
                 flush_pending_debounce(state)
             return
-        deadline = pending.deadline
+        deadline = min(deadline, pending.deadline)
     _cancel_debounce(state)
-    state.pending_tail = PendingTail(ctx, deadline)
+    state.pending_tail = PendingTail(ctx, deadline, now + _TAIL_SETTLE)
     delay = min(MT_DEBOUNCE, deadline - now)
+    prior = state.preview
+    if (delay > 0 and prior and not ctx.source.endswith(_CLAUSE_BREAKS)
+            and _safe_extension(prior.text, ctx.source)
+            and _phrase_weight(ctx.source[len(prior.text):]) < 6):
+        # Don't retranslate a growing clause for each new word. Keep the original deadline.
+        delay = deadline - now
     if delay <= 0 or state.input_ended or ctx.source.endswith(_SENTENCE_END_CHARS):
         flush_pending_debounce(state)
     else:
@@ -1373,6 +1637,7 @@ def schedule_translations(payload: dict, state: SessionState, *, speech_offset: 
 
     # Always replace stale pending text, even if the GPU is currently busy.
     if not speech_lines:
+        _sync_tail(state, None)
         _cancel_debounce(state)
         return
 
@@ -1380,6 +1645,7 @@ def schedule_translations(payload: dict, state: SessionState, *, speech_offset: 
     tail_line = speech_lines[last_idx]
     tail_src = (tail_line.get("text") or "").strip()
     tail_ctx = _build_task_context(tail_line, speech_offset + last_idx, tail_src, snap, tgt, is_committed=False)
+    _sync_tail(state, tail_ctx)
     if (
         tail_ctx.key in state.translations
         or tail_ctx.text_key in state.text_translations
@@ -1411,7 +1677,7 @@ async def _translate_task(
             except TypeError:
                 effective_src = await refine_asr_text(src)
         refined_val = effective_src if (effective_src and effective_src != src) else ""
-        if ctx.revision != _journal_revision:
+        if ctx.revision != _journal_revision or asyncio.current_task().cancelling():
             return
         if refined_val:
             state.refined_texts[key] = refined_val
@@ -1438,7 +1704,7 @@ async def _translate_task(
             state.dirty.set()
             return
         result = await translate_one(effective_src, tgt, snapshot=snap)
-        if ctx.revision != _journal_revision:
+        if ctx.revision != _journal_revision or asyncio.current_task().cancelling():
             return
         if result:
             state.completed += 1
@@ -1447,7 +1713,8 @@ async def _translate_task(
             state.translations[key] = result
             state.text_translations[tkey] = result
             if not ctx.is_committed and not state.input_ended and not src.endswith(_SENTENCE_END_CHARS):
-                state.preview = ctx
+                _save_preview(state, TailPreview(ctx, src, result, refined_val),
+                              reusable=src.endswith(_CLAUSE_BREAKS) and _draft_facts_match(src, result, effective_target))
             if (
                 ctx.is_committed
                 and _get_glossary_snapshot().cache_version == snap.cache_version
@@ -2038,7 +2305,7 @@ async def clear_live_journal(request: Request):
         state.latest_payload = {}
         state.reset_prefix()
         _cancel_debounce(state)
-        state.preview = None
+        _sync_tail(state, None)
         state.finalized_results.clear()
         state.translations.clear()
         state.text_translations.clear()
@@ -2274,6 +2541,12 @@ async def _finish_translations(state: SessionState) -> None:
     Waiting on a single snapshot of inflight misses the tasks scheduled after
     that batch finishes. Stop when no progress is possible or the budget expires.
     """
+    state.input_ended = True
+    if state.tail_work and state.tail_work.prefix:
+        task = state.tail_work.task
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        state.tail_work = None
     deadline = time.monotonic() + MT_TIMEOUT + 2
     while state.latest_payload:
         if not mt_state.degraded:
@@ -2433,6 +2706,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 state.input_ended = True
                 if state.preview:
                     state.preview = None
+                    state.preview_base = None
                     state.dirty.set()
             await processor.process_audio(message)
             if not message:

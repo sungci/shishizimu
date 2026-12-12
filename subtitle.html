@@ -40,13 +40,14 @@ button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-v
 svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 [hidden],#sharePreview { display: none !important; }
 header,.brand,nav,.statusLine,.actions,footer,.dialogTitle,.toggleRow,.dock,.tools,.identity { display: flex; align-items: center; gap: 10px; }
-header { height: 48px; flex: none; border-bottom: 1px solid #262e36; padding: 0 var(--pad); gap: 16px; }
-header button { min-height: 34px; border-radius: 7px; }
+header { flex: none; display: grid; grid-template-columns: auto minmax(116px,176px) minmax(0,1fr) auto;
+  padding: 10px var(--pad); column-gap: clamp(12px,1.4vw,26px); background: #151b22; border-bottom: 1px solid var(--edge); }
+header button { height: 36px; min-height: 36px; border-radius: 8px; }
 header button svg { width: 17px; height: 17px; }
 h1 { font-size: 18px; line-height: 1; letter-spacing: .05em; font-weight: 650; white-space: nowrap; }
 .brand svg { width: 29px; height: 29px; padding: 4px; color: var(--ink); background: var(--accent); border-radius: 10px; stroke-width: 2.2; }
 .version { color: var(--muted); font-size: 12px; letter-spacing: .02em; }
-.statusLine { border-left: 1px solid var(--edge); padding-left: 22px; color: var(--soft); min-width: 0; font-size: 13px; }
+.statusLine { position: relative; border-left: 1px solid var(--edge); padding-left: 16px; color: var(--soft); min-width: 0; font-size: 13px; gap: 9px; }
 #status { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #dot { width: 8px; height: 8px; border-radius: 50%; background: #8592a2; flex: none; }
 #dot.on { background: var(--accent); box-shadow: 0 0 0 4px #71e6ce18; }
@@ -54,8 +55,8 @@ h1 { font-size: 18px; line-height: 1; letter-spacing: .05em; font-weight: 650; w
 #meter { width: 42px; height: 12px; background: #334048; flex: none; }
 #meter i { display: block; height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); }
 #meter { mask-image: repeating-linear-gradient(90deg,#000 0 4px, transparent 4px 6px); }
-nav { margin-left: auto; gap: 4px; }
-#exportBtn { margin-left: 8px; }
+nav { gap: 5px; padding-left: 10px; border-left: 1px solid #323c47; }
+#exportBtn { padding-inline: 12px; }
 main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 #stage { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; scrollbar-color: #414e5a transparent; padding: 0 var(--pad); }
 #empty { min-height: 100%; display: grid; place-content: center; justify-items: center; text-align: center; padding: 16px 0; }
@@ -80,7 +81,7 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 #draftWindow { flex: 1; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
 #liveBarText { flex: none; min-width: 100%; white-space: nowrap; line-height: 1.3; }
 .seg,.session-sep { max-width: var(--measure); margin: auto; overflow-wrap: anywhere; }
-.seg { --speaker: var(--accent); display: grid; grid-template-columns: 92px minmax(0,1fr);
+.seg { --speaker: var(--accent); display: grid; grid-template-columns: 100px minmax(0,1fr);
   gap: 4px 18px; padding: 12px 0; border-bottom: 1px solid #2a343e; align-items: start; }
 .seg-spk-2 { --speaker: #a8bfff; }
 .seg-spk-3 { --speaker: #ffc48b; }
@@ -92,8 +93,7 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 .src { font-size: var(--src-size); color: var(--soft); line-height: 1.55; }
 .dst,.same-lang .src { font-size: var(--dst-size); line-height: var(--dst-leading,1.53); font-weight: 550; color: var(--text); }
 .date-warning::after { content: "请核对原文日期"; display: inline-block; margin-left: .6em; color: var(--warn); font-size: 14px; }
-.preview .dst::after { content: "草译"; display: inline-block; margin-left: .7em; color: var(--accent); font: 13px/1.5 system-ui; }
-.preview .date-warning::after { content: "草译 · 请核对原文日期"; color: var(--warn); }
+.preview .spk > span::after { content: "草译"; margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 500; white-space: nowrap; }
 .waiting { color: var(--warn); font-weight: normal; font-size: 13px; padding-top: 2px; }
 .translation-first .translated .src { display: none; }
 :root[data-size="sm"] { --dst-leading: 1.43; }
@@ -101,7 +101,7 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 :root[data-size="sm"] .src { line-height: 1.43; }
 @media(min-width:1120px) {
   .seg:not(.same-lang):not(.translation-first .translated) {
-    grid-template-columns: 96px minmax(0,1fr) minmax(0,1.08fr); column-gap: 24px;
+    grid-template-columns: 100px minmax(0,1fr) minmax(0,1.08fr); column-gap: 24px;
   }
   .seg:not(.translation-first .translated) .dst { grid-column: 3; padding-left: 24px; border-left: 1px solid #33404d; align-self: stretch; }
   .spk { grid-row: 1; }
@@ -116,14 +116,13 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 #scrollBtn.show { display: flex; }
 .notice { margin: 0 auto; width: calc(100% - 2 * var(--pad)); font-size: 13px; text-align: center; color: var(--warn); overflow-wrap: anywhere; }
 #agentNote { font-size: 12px; line-height: 22px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-.dock { width: 100%; justify-content: center; background: var(--panel); border-top: 1px solid #343e4a;
-  flex: none; padding: 5px var(--pad); gap: 10px; }
-.dock label { min-width: 0; flex: 0 1 225px; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.dock label:first-child { flex-basis: 315px; }
-.dock select { padding: 0 5px; height: 32px; min-height: 32px; background: #151c24; border: 1px solid #364451;
-  color: var(--text); font-size: 14px; font-weight: 500; border-radius: 6px; }
+.dock { min-width: 0; width: 100%; max-width: 930px; justify-self: center; gap: clamp(10px,1vw,18px); }
+.dock label { min-width: 0; flex: 1 1 0; display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.dock label:first-child { flex-grow: 1.74; }
+.dock select { padding: 0 7px; height: 36px; min-height: 36px; background: #202934; border: 1px solid #3a4755;
+  color: var(--text); font-size: 14px; font-weight: 500; border-radius: 8px; }
 .dock select:hover { border-color: var(--accent); }
-#btn { height: 34px; min-height: 34px; min-width: 116px; font-size: 14px; border-radius: 7px; }
+#btn { flex: none; min-width: 112px; font-size: 14px; }
 #btn::before { content: ""; width: 11px; height: 13px; background: currentColor; clip-path: polygon(0 0,100% 50%,0 100%); }
 #btn.running { background: #472a31; color: #ffb8b6; border-color: #81444a; }
 #btn.running:hover { background: #61333b; }
@@ -201,47 +200,78 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
 #exportMsg:not(:empty),#clearMsg:not(:empty) { margin-top: 14px; color: var(--warn); }
 #exportDoBtn { margin-left: auto; }
 #deviceInfo { color: var(--muted); font-size: 13px; margin-top: 14px; }
-@media(max-width:1020px) {
-  .version,.dock label span { display: none; }
+@media(max-width:1399px) {
+  .version { display: none; }
+  .dock { gap: 10px; }
+  .dock select { padding-inline: 5px; }
+  header { grid-template-columns: auto 144px minmax(0,1fr) auto; column-gap: 14px; }
   .statusLine { padding-left: 12px; }
-  .dock label { flex-basis: 150px; }
-  .dock label:first-child { flex-basis: 252px; }
+  #meter { width: 30px; }
+}
+@media(max-width:1289px) {
+  .dock label > span { display: none; }
+  .dock label:first-child { flex-grow: 1.98; }
+  header { grid-template-columns: auto 130px minmax(0,1fr) auto; column-gap: 12px; }
+  nav { padding-left: 6px; gap: 2px; }
+  #meter { width: 18px; }
+}
+@media(max-width:1199px) {
+  .dock select { font-size: 13px; }
+}
+@media(max-width:1139px) and (min-width:840px), (max-width:590px) {
+  header button .label { display: none; }
+  nav button.ghost,nav #exportBtn { width: 36px; padding: 0; }
+  nav { gap: 4px; padding: 0; border: 0; }
+}
+@media(max-width:1023px) {
+  :root { --pad: 12px; }
+  header { grid-template-columns: auto 108px minmax(0,1fr) auto; column-gap: 9px; padding-block: 8px; }
+  .statusLine { border: 0; padding: 0; gap: 7px; }
+  .dock { gap: 7px; }
+  .dock select { height: 34px; min-height: 34px; padding-inline: 4px; }
+  .dock label:first-child { flex-grow: 2.04; }
+  #btn { min-width: 100px; padding-inline: 9px; height: 34px; min-height: 34px; }
+  h1 { font-size: 16px; }
+  .brand { gap: 6px; }
+}
+@media(min-width:840px) and (max-width:989px) {
+  .brand h1 { display: none; }
+  #meter { position: absolute; height: 4px; width: 36px; bottom: -6px; left: 15px; }
+  .statusLine { font-size: 12px; }
+}
+@media(max-width:839px) {
+  header { grid-template-columns: auto minmax(0,1fr) auto; gap: 6px 14px; padding-block: 5px 8px; }
+  .dock { grid-area: 2 / 1 / 3 / -1; max-width: none; }
+  .statusLine { border-left: 1px solid var(--edge); padding-left: 12px; }
+  nav { border-left: 0; }
+  nav button { min-height: 32px; height: 32px; }
+  #meter { width: 36px; }
 }
 @media(max-width:720px) {
   :root { --pad: 10px; }
-  header { gap: 10px; }
-  header button .label { display: none; }
-  nav button,nav button.ghost { width: 36px; padding: 0; }
-  #exportBtn { margin-left: 0; }
-  h1 { font-size: 16px; }
-  .brand { gap: 6px; }
   .tools button { padding-inline: 6px; font-size: 12px; }
   #hideBtn { min-width: 0; }
   .readingBar,#liveBar { gap: 6px; }
   .mic { width: 64px; }
   .mic svg { width: 28px; height: 28px; }
   #hint { font-size: 14px; }
-  .dock { gap: 6px; }
-  #btn { min-width: 100px; padding-inline: 9px; }
 }
-@media(max-width:665px) {
-  .dock { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 98px; gap: 4px 6px; }
-  .dock label:first-child { grid-column: span 2; }
-  .dock label:nth-child(3) { grid-column: span 2; }
-  #btn { grid-area: 1 / 3; min-width: 0; height: 32px; min-height: 32px; }
-  .dock select { font-size: 13px; }
+@media(max-width:609px) {
+  .dock { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px 7px; }
+  .dock label:first-child { grid-area: 1 / 1 / 2 / -1; margin-right: 105px; }
+  #btn { grid-area: 1 / 2; justify-self: end; min-width: 98px; height: 32px; min-height: 32px; }
+  .dock select { height: 32px; min-height: 32px; }
 }
 @media(max-width:510px) {
-  .brand h1 { display: none; }
   .statusLine { gap: 6px; padding-left: 0; border: 0; }
   .tag-pending { font-size: 12px; }
   .tools { gap: 2px; }
   .tools button { padding-inline: 4px; }
   .dock select { font-size: 12px; padding-inline: 2px; }
-  #meter { width: 24px; }
+  #meter { width: 18px; }
 }
 @media(max-height:600px) {
-  header { height: 42px; }
+  header { padding-block: 4px; }
   .readingBar { height: 34px; }
   .wave { height: 94px; }
   .mic { width: 64px; }
@@ -262,6 +292,21 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
     <h1>实时字幕</h1><span class="version">1.2.0</span>
   </div>
   <div class="statusLine" role="status"><span id="dot"></span><span id="status">待开始</span><span id="meter" hidden aria-hidden="true"><i></i></span></div>
+  <section class="dock" aria-label="音频与语言">
+    <label><span>音源</span><select id="source" aria-label="音频来源" title="音频来源">
+      <option value="mic">麦克风（现场会议）</option>
+      <option value="mix">标签页 + 麦克风（网页会议）</option>
+      <option value="agent">电脑声音 + 麦克风（客户端会议）</option>
+    </select></label>
+    <label><span>识别</span><select id="asrLang" aria-label="识别语言" title="识别语言">
+      <option value="auto">中英自动识别</option><option value="zh">中文为主</option><option value="en">英文为主</option>
+    </select></label>
+    <label><span>翻译</span><select id="targetLang" aria-label="翻译模式" title="翻译模式">
+      <option value="双语互译">中英双语互译</option><option value="英语">译为英语</option>
+      <option value="简体中文">译为简体中文</option><option value="不翻译">仅原文</option>
+    </select></label>
+    <button id="btn" aria-keyshortcuts="Control+Enter">开始字幕</button>
+  </section>
   <nav aria-label="字幕工具">
     <button id="settingsBtn" class="ghost" title="字幕设置" aria-label="字幕设置" aria-haspopup="dialog">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3m4 0h9M4 17h9m4 0h3"/><circle cx="9" cy="7" r="2.4"/><circle cx="15" cy="17" r="2.4"/></svg>
@@ -273,6 +318,8 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
     </button>
   </nav>
 </header>
+<p id="notice" class="notice" role="alert" hidden></p>
+<p id="agentNote" class="notice" role="status" hidden></p>
 <main>
   <div class="readingBar">
     <div id="liveBar" class="empty" role="status">
@@ -300,23 +347,6 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
   </div>
   <button id="scrollBtn">回到最新字幕 ↓</button>
 </main>
-<p id="notice" class="notice" role="alert" hidden></p>
-<p id="agentNote" class="notice" role="status" hidden></p>
-<section class="dock" aria-label="音频与语言">
-  <label><span>音频来源</span><select id="source" aria-label="音频来源">
-    <option value="mic">麦克风（现场会议）</option>
-    <option value="mix">标签页 + 麦克风（网页会议）</option>
-    <option value="agent">电脑声音 + 麦克风（客户端会议）</option>
-  </select></label>
-  <label><span>识别语言</span><select id="asrLang" aria-label="识别语言">
-    <option value="auto">中英自动识别</option><option value="zh">中文为主</option><option value="en">英文为主</option>
-  </select></label>
-  <label><span>翻译模式</span><select id="targetLang" aria-label="翻译模式">
-    <option value="双语互译">中英双语互译</option><option value="英语">译为英语</option>
-    <option value="简体中文">译为简体中文</option><option value="不翻译">仅原文</option>
-  </select></label>
-  <button id="btn" aria-keyshortcuts="Control+Enter">开始字幕</button>
-</section>
 <video id="sharePreview" autoplay muted playsinline></video>
 
 <dialog id="settingsPanel" aria-labelledby="settingsTitle">
@@ -602,10 +632,11 @@ function tokenQuery() {
   return PAGE_TOKEN ? `?token=${encodeURIComponent(PAGE_TOKEN)}` : '';
 }
 
-let scrollRaf = null;
+let scrollRaf = null, pinnedTop = null;
 function updateScrollUi() {
   if (scrollLockBtn) {
-    scrollLockBtn.textContent = scrollLocked ? '恢复跟随' : '锁定位置';
+    const action = scrollLocked ? '恢复跟随' : '锁定位置';
+    if (scrollLockBtn.textContent !== action) scrollLockBtn.textContent = action;
     scrollLockBtn.setAttribute('aria-pressed', String(scrollLocked));
     scrollLockBtn.className = scrollLocked ? 'toggle-on' : 'secondary';
   }
@@ -613,22 +644,35 @@ function updateScrollUi() {
   scrollBtn.classList.toggle('show', scrollLocked || !nearBottom);
 }
 
+function followLatest() {
+  if (scrollLocked || !autoScroll) return;
+  const end = stage.scrollHeight - stage.clientHeight;
+  if (stage.scrollTop < end - .5) stage.scrollTop = end;
+  pinnedTop = stage.scrollTop;
+  updateScrollUi();
+}
+
 function scrollToBottom(force = false) {
-  if (scrollLocked && !force) return;
-  if (!force && !autoScroll) return;
-  if (scrollRaf) return;
+  if (force) autoScroll = true;
+  if (scrollLocked || !autoScroll || scrollRaf) return;
   scrollRaf = requestAnimationFrame(() => {
     scrollRaf = null;
-    if (force || (!scrollLocked && autoScroll)) {
-      stage.scrollTop = stage.scrollHeight;
-      updateScrollUi();
-    }
+    followLatest();
   });
 }
 
 stage.addEventListener('scroll', () => {
-  const nearBottom = stage.scrollHeight - stage.scrollTop - stage.clientHeight < 20;
-  if (!scrollLocked) autoScroll = nearBottom;
+  // A scroll event from our last write may arrive after the next resize or caption.
+  // The same scroll position then no longer represents the bottom of the page.
+  if (!scrollLocked) {
+    const nearBottom = stage.scrollHeight - stage.scrollTop - stage.clientHeight < 20;
+    if (!nearBottom && autoScroll && pinnedTop !== null && Math.abs(stage.scrollTop - pinnedTop) < 1) {
+      scrollToBottom();
+      return;
+    }
+    autoScroll = nearBottom;
+    pinnedTop = nearBottom ? stage.scrollTop : null;
+  }
   updateScrollUi();
 });
 
@@ -726,7 +770,7 @@ translationBtn.addEventListener('click', () => {
   changeReadingLayout(() => preferTranslation(on));
 
 });
-new ResizeObserver(() => scrollToBottom()).observe(stage);
+new ResizeObserver(followLatest).observe(stage);
 
 function speakerSlot(spkId) {
   const n = Math.max(1, Number(spkId) || 1);
@@ -824,7 +868,9 @@ hideBtn.addEventListener('click', () => {
 
 function setSpeaker(entry, speaker, start) {
   entry.spkEl.className = speakerClass(speaker);
-  entry.spkEl.textContent = '发言人 ' + speaker;
+  const name = document.createElement('span');
+  name.textContent = '发言人 ' + speaker;
+  entry.spkEl.replaceChildren(name);
   if (start != null && start !== '') {
     const time = document.createElement('time');
     time.textContent = String(start).split('.')[0];
@@ -870,7 +916,53 @@ function showDraft(pendingText) {
   }
 }
 
-const PAIR_WAIT_MS = 2400;
+// The timer only limits the time to the first readable row. A visible pair
+// stays on the page until it is superseded or its source becomes unsafe.
+const FIRST_PAIR_WAIT_MS = 2400;
+const REVERSAL = /[不没否]|未(?!来)|非(?!常|洲)|撤回|取消|纠正|更正|改为|应为|应该是|改成|说错|有误|错了|而是|实际[上是]|(?:\b(?:no|not|never|neither|nor|without|wrong|instead|incorrect|correction|actually|rather than|should be)\b|n['’]t\b)/i;
+const NUMBER_END = /[\d〇零一二两三四五六七八九十百千万亿年月日号点时分¥￥$€£]$/u;
+const NUMBER_CONTINUATION = /^(?:[\d〇零一二两三四五六七八九十百千万亿%％元块美金角圆年月日号点时分秒]|[.,:：/-]\s*[\d零〇一二两三四五六七八九十百千万亿]|(?:hundred|thousand|million|billion|percent)\b)/iu;
+
+function matchesPrefix(pair, raw) {
+  const part = pair?.text?.trim();
+  if (!part || !pair.translation?.trim() || !raw.startsWith(part)) return false;
+  const extra = raw.slice(part.length);
+  if (!extra) return true;
+  if (/[今明昨前后]$/.test(part) && extra.startsWith('天')) return false;
+  if (/[A-Za-z0-9]$/.test(part) && /^[A-Za-z0-9'’-]/.test(extra)) return false;
+  if (NUMBER_END.test(part) && NUMBER_CONTINUATION.test(extra.trimStart())) return false;
+  if (/\d[.,:：/-]$/.test(part) && /^\s*\d/.test(extra)) return false;
+  return !REVERSAL.test(extra);
+}
+
+function timestampSeconds(value) {
+  if (value == null || value === '') return NaN;
+  return String(value).split(':').reduce((n, field) => n * 60 + Number(field), 0);
+}
+
+function sameUtterance(entry, group, context) {
+  if (entry.index !== group.index || entry.context !== context || entry.speaker !== group.speaker) return false;
+  if (entry.start === group.line.start) return true;
+  // Estimated split boundaries are rounded to seconds and can drift as a line grows.
+  return Math.abs(timestampSeconds(entry.start) - timestampSeconds(group.line.start)) <= 1;
+}
+
+function growingVoiceRevision(entry, group, context, raw) {
+  // Only a demonstrably longer span of the very same audio can keep its old
+  // speaker + prefix together until the newly labelled pair is ready.
+  return entry.pair && entry.speaker !== group.speaker && entry.index === group.index
+    && entry.context === context && Number.isFinite(timestampSeconds(entry.start))
+    && entry.start === group.line.start && timestampSeconds(group.line.end) > timestampSeconds(entry.end)
+    && raw.length > entry.pair.text.trim().length && matchesPrefix(entry.pair, raw);
+}
+
+function choosePreview(current, previous, raw) {
+  const incoming = matchesPrefix(current, raw) ? current : null;
+  if (!matchesPrefix(previous, raw)) return incoming;
+  // A shorter, delayed response cannot displace a longer valid pair.
+  return incoming && incoming.text.length > previous.text.length ? incoming : previous;
+}
+
 let pairTimer, liveDraft = '', waitingDraft = '', ended = false;
 
 function renderLines(lines, pendingText = '', from = 0, edits = []) {
@@ -917,13 +1009,15 @@ function paintPairs(firstChanged) {
       pruneBanner.className = 'session-sep';
       stage.prepend(pruneBanner);
     }
-    pruneBanner.textContent = '已折叠较早的 ' + startVisibleIdx + ' 段字幕，导出时会包含完整记录。';
+    const banner = '已折叠较早的 ' + startVisibleIdx + ' 段字幕，导出时会包含完整记录。';
+    if (pruneBanner.textContent !== banner) pruneBanner.textContent = banner;
   } else if (pruneBanner) {
     pruneBanner.remove();
   }
 
   waitingDraft = '';
   const now = performance.now();
+  const context = [targetLangSel.value, asrLangSel.value, glossarySel.value, refineEnabled].join('|');
   let deadline = Infinity;
   for (let idx = startVisibleIdx; idx < totalGroups; idx++) {
     let entry = sessionNodes.get(idx);
@@ -947,34 +1041,50 @@ function paintPairs(firstChanged) {
       entry = { card, spkEl, s, d };
       sessionNodes.set(idx, entry);
     }
-    if (entry.speaker !== speaker || entry.start !== line.start) {
-      setSpeaker(entry, speaker, line.start);
-      entry.waiting = false;
+    const same = sameUtterance(entry, groups[idx], context);
+    const wasVisible = entry.shown === true;
+    const canPreview = waiting && !mtDegraded && !ended;
+    let preview = canPreview && choosePreview(line.preview, same ? entry.pair : null, raw);
+    if (canPreview && !preview && growingVoiceRevision(entry, groups[idx], context, raw)) {
+      entry.voiceDeadline ??= now + FIRST_PAIR_WAIT_MS;
+    } else {
+      entry.voiceDeadline = null;
     }
-    // Never attach a partial translation to the rest of a growing or corrected sentence.
-    const partial = waiting && !mtDegraded && !ended && line.preview;
-    const preview = partial?.text && partial.translation?.trim() && raw.startsWith(partial.text)
-      && raw.length > partial.text.length ? partial : null;
-    if (!entry.waiting || (preview && entry.raw !== raw)) entry.until = now + PAIR_WAIT_MS;
-    entry.raw = raw;
+    const holdVoice = entry.voiceDeadline !== null && now < entry.voiceDeadline;
+    if (holdVoice) {
+      preview = entry.pair;
+      deadline = Math.min(deadline, entry.voiceDeadline);
+    }
+    const pair = preview || line;
+    if (entry.until == null) entry.until = now + FIRST_PAIR_WAIT_MS;
+    // Only a brand-new row may wait offscreen. A correction must keep the
+    // source legible even when a previous number, date or negation was wrong.
+    const hidden = canPreview && !preview && !wasVisible && now < entry.until;
+    if (hidden) deadline = Math.min(deadline, entry.until);
+    if (hidden || preview) waitingDraft = raw.slice(preview ? preview.text.trim().length : 0).trim();
+
+    if (canPreview && !preview && wasVisible && entry.pair) {
+      // Reserve the previous height only during a correction, without keeping
+      // stale words on screen. Ordinary extensions need no layout measurement.
+      entry.card.style.minHeight = entry.card.offsetHeight + 'px';
+    } else if ((!canPreview || preview) && entry.card.style.minHeight) {
+      entry.card.style.removeProperty('min-height');
+    }
+    if (!holdVoice) {
+      if (entry.speaker !== speaker || entry.start !== line.start) setSpeaker(entry, speaker, line.start);
+      entry.end = line.end;
+    }
+    entry.index = groups[idx].index;
+    entry.context = context;
     entry.waiting = waiting;
-    const hold = waiting && !mtDegraded && !ended && now < entry.until;
-    const pair = hold && preview ? preview : line;
-    if (hold) {
-      deadline = Math.min(deadline, entry.until);
-      waitingDraft = raw.slice(preview?.text.length || 0).trim();
-    }
-    const hidden = hold && !preview;
+    entry.pair = translated ? line : preview || null;
     if (entry.card.hidden !== hidden) entry.card.hidden = hidden;
-    if (hidden) {
-      entry.s.textContent = entry.d.textContent = '';
-      continue;
-    }
+    if (hidden) continue;
+    entry.shown = true;
     const src = pair.refined_text?.trim() || pair.text.trim();
     const dst = pair.translation?.trim();
-    const complete = !!translated && !line.date_warning;
-    const cls = 'seg seg-spk-' + speakerSlot(speaker) + (originalOnly ? ' same-lang'
-      : complete ? ' translated' : pair !== line ? ' preview' : '');
+    const cls = 'seg seg-spk-' + speakerSlot(entry.speaker) + (originalOnly ? ' same-lang' : '')
+      + (dst && !pair.date_warning ? ' translated' : '') + (preview ? ' preview' : '');
     if (entry.card.className !== cls) entry.card.className = cls;
     if (entry.s.textContent !== src) entry.s.textContent = src;
     if (entry.d.hidden !== originalOnly) entry.d.hidden = originalOnly;
@@ -1905,7 +2015,7 @@ function refreshSettings() {
   if (!managed || !hostState) return;
   byId('setupIntro').textContent = initial
     ? '选择会议音源和语言，保存后会检查本地模型并启动字幕。下次打开直接进入会议。'
-    : '这里设置启动默认值。本场临时切换音源或语言，请用字幕页底部的选项。';
+    : '这里设置启动默认值。本场临时切换音源或语言，请用顶部菜单。';
   byId('exitBtn').disabled = hostState.phase === 'installing';
   byId('setupFields').disabled = byId('applyBtn').disabled = byId('repairBtn').disabled = waiting;
   byId('progress').hidden = !waiting && !['failed','setup'].includes(hostState.phase) || !hostState.message;

@@ -1,13 +1,14 @@
 """03_server.py 纯函数测试。
 
 03_server.py 顶层会 import fastapi / httpx / whisperlivekit，本机零第三方依赖，
-因此用 ast 从源码中抽取三个纯函数到隔离命名空间执行。这样测试的是真实源码，
+因此用 ast 从源码中抽取纯函数和所需正则到隔离命名空间执行。这样测试的是真实源码，
 既不修改源文件，也不需要安装任何第三方包。
 """
 import ast
 import hashlib
 import logging
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -39,6 +40,7 @@ WANTED = (
     "_compute_file_cache_version",
     "_reload_glossary_if_needed",
     "get_terms_prompt",
+    "_day_period_hint",
     "build_prompt",
     "line_key",
 )
@@ -53,9 +55,13 @@ def load_pure_functions() -> dict:
     found = {node.name for node in nodes}
     if found != set(WANTED):
         raise AssertionError(f"03_server.py 缺少待测试纯函数：{set(WANTED) - found}")
+    nodes.extend(node for node in tree.body if isinstance(node, ast.Assign)
+                 and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                 and node.targets[0].id in {"_DAY_PERIOD", "_RELATIVE_DAY"})
     default_file = str(ROOT / "glossaries" / "交通工程.txt")
     namespace = {
         "os": os,
+        "re": re,
         "time": time,
         "hashlib": hashlib,
         "threading": threading,

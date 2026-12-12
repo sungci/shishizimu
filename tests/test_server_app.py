@@ -611,6 +611,22 @@ class TestServerApp(unittest.TestCase):
             self.assertFalse(srv._desktop_audio()["receiving"])
         self.assertIsNone(srv._desktop_audio())
 
+    def test_day_and_time_hint_preserves_paired_phrase_and_custom_glossary(self):
+        srv = self.srv
+        src = "明天下午三点开会。请大家准时参加。"
+        with mock.patch.object(srv, "get_terms_prompt", return_value="参考下面的翻译：\n隧道 翻译成 tunnel\n"):
+            prompt = srv.build_prompt(src, "英语")
+            self.assertIn("明天下午 翻译成 tomorrow afternoon", prompt)
+            self.assertIn("隧道 翻译成 tunnel", prompt)
+            self.assertTrue(prompt.endswith(src))
+        with mock.patch.object(srv, "get_terms_prompt", return_value=""):
+            self.assertIn("this morning", srv.build_prompt("今天上午开会。", "英语"))
+            self.assertIn("yesterday evening", srv.build_prompt("昨天晚上讨论。", "英语"))
+            self.assertNotIn("tomorrow afternoon", srv.build_prompt("今天和明天下午", "英语"))
+            self.assertNotIn("tomorrow afternoon", srv.build_prompt(src, "简体中文"))
+        with mock.patch.object(srv, "get_terms_prompt", return_value="明天下午 翻译成 tomorrow PM\n"):
+            self.assertNotIn("tomorrow afternoon", srv.build_prompt(src, "英语"))
+
     def test_day_contradiction_retries_once_with_original_glossary_and_flags_persistent_errors(self):
         srv = self.srv
         bad = mock.Mock()
@@ -650,7 +666,7 @@ class TestServerApp(unittest.TestCase):
 
     def test_continuous_growth_bounds_wait_coalesces_work_and_only_exports_exact_pairs(self):
         srv = self.srv
-        srv.MT_DEBOUNCE = 0.45
+        srv.MT_DEBOUNCE = 0.18
         src = "我们今天讨论交通工程项目下一阶段的采购计划和具体安排"
         state = srv.SessionState(epoch=1)
         clock = mock.Mock()
@@ -666,7 +682,7 @@ class TestServerApp(unittest.TestCase):
 
             def update(i):
                 # Faster than the quiet interval, with jitter in the first timestamp.
-                clock.monotonic.return_value = 100 + i * 0.21
+                clock.monotonic.return_value = 100 + i * 0.105
                 row = {"speaker": 1, "start": str(1 + (i % 2) * 0.01), "text": src[:6 + i]}
                 srv._update_frame(state, srv._prepare_frame(state, {"lines": [row]}))
                 srv.schedule_translations(state.active_frame(), state)
@@ -733,6 +749,264 @@ class TestServerApp(unittest.TestCase):
                 await asyncio.gather(*state.inflight)
                 await asyncio.sleep(0.04)
                 self.assertEqual([call.args[0] for call in mt.await_args_list], ["今天的会议安排", row["text"]])
+        asyncio.run(scenario())
+
+    def test_incremental_phrases_reuse_pause_boundaries_then_settle_with_one_full_review(self):
+        srv = self.srv
+        srv.MT_DEBOUNCE = 0.18
+        state = srv.SessionState(epoch=1)
+        first = "我们今天讨论交通工程项目下一阶段的采购计划和具体安排，"
+        second = "然后需要大家确认新一轮材料的交付日期，"
+        last = "并且联系施工单位及时沟通未来一段时间的进场计划"
+        whole = first + second + last
+        clock = mock.Mock()
+        clock.monotonic.return_value = 100.0
+        calls = []
+        snapshot = srv._get_glossary_snapshot()
+
+        async def translate(text, target, **kwargs):
+            self.assertIs(kwargs["snapshot"], snapshot)
+            self.assertEqual(target, "英语")
+            calls.append(text)
+            return "Reviewed" if text == whole else "Draft"
+
+        async def scenario():
+            def send(text):
+                row = {"speaker": 1, "start": "1", "text": text}
+                srv._update_frame(state, srv._prepare_frame(state, {"lines": [row]}))
+                srv.schedule_translations(state.active_frame(), state)
+
+            async def step():
+                srv.flush_pending_debounce(state)
+                await asyncio.gather(*state.inflight)
+                srv._update_frame(state, srv._refresh_frame(state))
+                return state.latest_payload["lines"][0]
+
+            with mock.patch.object(srv, "time", clock), mock.patch.object(srv, "translate_one", side_effect=translate), \
+                    mock.patch.object(srv, "refine_asr_text", side_effect=lambda text, **kw: text) as refine:
+                send(first + second[:9])
+                self.assertEqual((await step())["preview"]["text"], first)
+                clock.monotonic.return_value += 0.5
+                send(whole)
+                self.assertEqual((await step())["preview"]["text"], first + second)
+                line = await step()
+                self.assertEqual(line["preview"], {"text": whole, "translation": "Draft Draft Draft"})
+                self.assertNotIn("translation", line)
+                self.assertFalse(state.translations or state.text_translations or state.finalized_results)
+                self.assertEqual(srv.journal.all_records()[0]["dst"], "")
+                await step()  # A duplicate ASR frame must not resubmit the provisional last piece.
+                self.assertEqual(calls, [first, second, last])
+                clock.monotonic.return_value += 1.81
+                send(whole)
+                line = await step()
+                self.assertEqual(calls, [first, second, last, whole])
+                self.assertEqual([call.args[0] for call in refine.await_args_list], calls)
+                self.assertNotIn("preview", line)
+                self.assertEqual(line["translation"], "Reviewed")
+                self.assertEqual(srv.journal.resolve_export_records([])[0]["dst"], "Reviewed")
+                self.assertEqual(len(srv.journal.all_records()), 1)
+        asyncio.run(scenario())
+
+    def test_preview_spacing_includes_the_inference_time(self):
+        srv = self.srv
+        srv.MT_DEBOUNCE = 0.18
+        clock = mock.Mock()
+
+        async def scenario():
+            for duration, expected in ((0.12, 0.06), (0.4, 0.0)):
+                clock.monotonic.return_value = 100.0
+                state = srv.SessionState()
+                row = {"speaker": 1, "start": "1", "text":
+                       "我们先核对一下这周所有项目的施工进度和采购计划，然后把报告交给负责沟通的同事"}
+
+                async def translate(*args, **kwargs):
+                    clock.monotonic.return_value += duration
+                    return "Draft"
+
+                loop = asyncio.get_running_loop()
+                with mock.patch.object(srv, "time", clock), mock.patch.object(loop, "call_later") as schedule, \
+                        mock.patch.object(srv, "translate_one", side_effect=translate), \
+                        mock.patch.object(srv, "refine_asr_text", side_effect=lambda text, **kw: text):
+                    srv.schedule_translations({"lines": [row]}, state)
+                    srv.flush_pending_debounce(state)
+                    await asyncio.gather(*state.inflight)
+                    self.assertTrue(state.preview)
+                    self.assertAlmostEqual(schedule.call_args.args[0], expected)
+                    self.assertIs(schedule.call_args.args[1], srv.flush_pending_debounce)
+                    srv._cancel_debounce(state)
+
+        asyncio.run(scenario())
+
+    def test_growing_english_tail_sends_only_short_pieces_until_stop_and_keeps_original_row(self):
+        srv = self.srv
+        srv.MT_DEBOUNCE = 0.18
+        srv.TARGET_LANG_FULL = "简体中文"
+        src = ("Our team started reviewing the technical design and the construction schedule this morning "
+               "and the next step will be a review of the site conditions before we submit our plan for the "
+               "final review with the local engineering office and obtain the necessary approvals from the "
+               "regional authority as soon as practical for every group")
+        self.assertEqual(len(src), 329)
+        state = srv.SessionState(epoch=1)
+        calls = []
+
+        async def translate(text, *args, **kwargs):
+            calls.append(text)
+            return "整句" if text == src else "分句"
+
+        async def scenario():
+            with mock.patch.object(srv, "translate_one", side_effect=translate):
+                visible = ""
+                for length in (152, 220, 290, 329):
+                    row = {"speaker": 1, "start": "0", "text": src[:length]}
+                    srv._update_frame(state, srv._prepare_frame(state, {"lines": [row]}))
+                    srv.schedule_translations(state.active_frame(), state)
+                    srv.flush_pending_debounce(state)
+                    await asyncio.gather(*state.inflight)
+                    srv._update_frame(state, srv._refresh_frame(state))
+                    line = state.latest_payload["lines"][0]
+                    self.assertNotIn("translation", line)
+                    self.assertTrue(line["preview"]["text"].startswith(visible))
+                    visible = line["preview"]["text"]
+                    self.assertTrue(src.startswith(visible))
+                self.assertGreater(len(visible), 200)
+                self.assertTrue(all(4 <= len(piece.split()) <= 16 for piece in calls))
+                self.assertEqual(" ".join(calls), visible)
+                self.assertFalse(state.text_translations)
+                await srv._finish_translations(state)
+                self.assertEqual(calls[-1], src)
+                self.assertEqual(calls.count(src), 1)
+                final = state.latest_payload["lines"]
+                self.assertEqual(len(final), 1)
+                self.assertEqual(final[0]["translation"], "整句")
+                self.assertNotIn("preview", final[0])
+                self.assertEqual(srv.journal.all_records()[0]["src"], src)
+        asyncio.run(scenario())
+
+    def test_revised_tail_cancels_stale_phrase_and_late_reply_cannot_replace_new_preview(self):
+        srv = self.srv
+        state = srv.SessionState()
+        before = "我们今天讨论第一阶段的采购计划和具体安排，"
+        after = "我们今天讨论下个阶段的施工进度和人员调配情况，"
+        tail = "然后需要大家确认新一轮材料的交付日期和相关负责人"
+
+        async def scenario():
+            cancelled = asyncio.Event()
+            release = asyncio.Event()
+
+            async def mt(text, *args, **kwargs):
+                if text == before:
+                    try:
+                        await release.wait()
+                    except asyncio.CancelledError:
+                        cancelled.set()
+                        await release.wait()  # Simulate a response already buffered by the provider.
+                    return "Old"
+                return "Current" if text == after else "Final"
+
+            def send(text):
+                srv.schedule_translations({"lines": [{"text": text, "speaker": 1}]}, state)
+
+            with mock.patch.object(srv, "translate_one", side_effect=mt):
+                send(before + tail)
+                old = state.tail_work.task
+                await asyncio.sleep(0)
+                send(after + tail)
+                await asyncio.wait_for(cancelled.wait(), 0.5)
+                await state.tail_work.task
+                visible = state.preview.text
+                self.assertTrue(visible.startswith(after))
+                release.set()
+                await old
+                self.assertTrue(state.preview.text.startswith(visible))
+                self.assertTrue(state.preview.translation.startswith("Current"))
+                self.assertNotIn("Old", state.preview.translation)
+                self.assertFalse(state.text_translations)
+                final = after + tail + "。"
+                send(final)
+                await asyncio.gather(*state.inflight)
+                self.assertEqual(state.text_translations, {srv._text_cache_key(final): "Final"})
+        asyncio.run(scenario())
+
+    def test_incremental_preview_rejects_changed_numbers_dates_and_polarity(self):
+        srv = self.srv
+        for source, wrong in (
+            ("我们已经确认本次项目材料的采购费用为25万元，", "The cost is 52."),
+            ("我们已经确认本次项目将在明天下午召开协调会议，", "We will meet this afternoon."),
+            ("我们今天刚刚确认该项目的最新申请尚未批准，", "The application is approved."),
+        ):
+            async def scenario():
+                state = srv.SessionState()
+                row = {"text": source + "接下来需要大家逐项核对现有信息", "speaker": 1}
+                with mock.patch.object(srv, "translate_one", return_value=wrong) as mt:
+                    srv.schedule_translations({"lines": [row]}, state)
+                    await asyncio.gather(*state.inflight)
+                    self.assertEqual(mt.await_args.args[0], source)
+                    srv.fill_translations({"lines": [row]}, state)
+                    self.assertNotIn("preview", row)
+                    self.assertNotIn("translation", row)
+                    self.assertFalse(state.preview_base or state.text_translations)
+                    srv._cancel_debounce(state)
+            with self.subTest(source=source):
+                asyncio.run(scenario())
+
+    def test_preview_rejects_amount_date_continuations_and_corrections(self):
+        safe = self.srv._safe_extension
+        for prefix, suffix in (
+            ("工程费用为五百", "万元"), ("单价五百", "元"), ("数量二十", "五"),
+            ("合同日期是2026", "年12月"), ("合同日期是2026年", "12月"),
+            ("会议安排在明", "天上午"), ("Total: 25", " million"),
+            ("Total: 25,", "000"), ("Delivery 2026-", "12-20"),
+            ("预计周四", "，应为周五"), ("我们批准了", "，而是推迟了"),
+            ("The deadline is Monday", ", actually Friday"),
+        ):
+            with self.subTest(prefix=prefix, suffix=suffix):
+                self.assertFalse(safe(prefix, prefix + suffix))
+        self.assertTrue(safe("请大家考虑", "请大家考虑未来一段时间的安排"))
+
+    def test_phrase_boundary_avoids_splitting_a_matched_glossary_term(self):
+        from dataclasses import replace
+        srv = self.srv
+        lead = "teams review project records verify contract costs coordinate delivery schedules confirm regional "
+        term = "traction substation"
+        src = lead + term + " needs before submitting the detailed procurement plan"
+        snapshot = replace(srv._get_glossary_snapshot(), entries=({"src": "牵引变电所", "dst": term},))
+        ctx = srv._build_task_context({"text": src}, 0, src, snapshot, "简体中文", is_committed=False)
+        end = srv._phrase_end(src, ctx, "简体中文")
+        self.assertGreaterEqual(len(src[:end].split()), 8)
+        self.assertLessEqual(len(src[:end].split()), 16)
+        self.assertFalse(len(lead) < end < len(lead) + len(term))
+
+    def test_reopened_long_tail_retires_slow_whole_sentence_pass(self):
+        srv = self.srv
+        state = srv.SessionState()
+        src = "我们今天讨论下个阶段的施工进度和人员调配情况，然后需要大家确认新一轮材料的交付日期"
+
+        async def scenario():
+            cancelled = asyncio.Event()
+            gate = asyncio.Event()
+
+            async def mt(text, *args, **kwargs):
+                if text == src:
+                    try:
+                        await gate.wait()
+                    except asyncio.CancelledError:
+                        cancelled.set()
+                        return "Obsolete"
+                return "Draft"
+
+            with mock.patch.object(srv, "translate_one", side_effect=mt):
+                with mock.patch.object(srv, "_TAIL_SETTLE", 0):
+                    srv.schedule_translations({"lines": [{"text": src}]}, state)
+                    await asyncio.sleep(0)
+                old = state.tail_work.task
+                srv.schedule_translations({"lines": [{"text": src + "和相关负责人"}]}, state)
+                await asyncio.wait_for(cancelled.wait(), 0.5)
+                await old
+                self.assertFalse(state.text_translations)
+                self.assertNotIn(srv._text_cache_key(src), state.scheduled)
+                self.assertTrue(state.preview.translation.startswith("Draft"))
+                self.assertNotIn("Obsolete", state.preview.translation)
+                srv._cancel_debounce(state)
         asyncio.run(scenario())
 
     def test_preview_hides_on_correction_negation_commit_or_stop(self):
