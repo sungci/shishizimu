@@ -383,6 +383,8 @@ scrollBtn.addEventListener('click', () => {
 function buildWsUrl(path = '/asr') {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const params = new URLSearchParams();
+  params.set('delta', '1');
+  params.set('patches', '1');
   if (path === '/asr') {
     params.set('mode', 'full');
     params.set('language', asrLangSel.value || 'zh');
@@ -446,10 +448,12 @@ function joinParagraph(parts) {
   return out;
 }
 
-function groupSpeechLines(speechLines) {
-  const groups = [];
-  for (const line of speechLines) {
+function groupSpeechLines(lines, groups = [], start = 0) {
+  for (let i = start; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.speaker === -2) continue;
     const rawSrc = (line.text || '').trim();
+    if (!rawSrc) continue;
     const src = (line.refined_text || rawSrc).trim();
     if (!src) continue;
     const spk = line.speaker ?? 1;
@@ -464,13 +468,15 @@ function groupSpeechLines(speechLines) {
         || (cur.lines.length < MAX_BLOCK_LINES && cur.weightedLen + w <= MAX_BLOCK_WEIGHTED)
       );
     if (canAppend) {
-      cur.lines.push({ ...line, _src: src });
+      cur.lines.push({ ...line, _src: src, _index: i });
+      cur.end = i + 1;
       cur.weightedLen += w;
       cur.lastSrc = src;
     } else {
       groups.push({
+        start: i, end: i + 1,
         speaker: spk,
-        lines: [{ ...line, _src: src }],
+        lines: [{ ...line, _src: src, _index: i }],
         weightedLen: w,
         lastSrc: src,
       });
@@ -479,12 +485,48 @@ function groupSpeechLines(speechLines) {
   return groups;
 }
 
+const transcript = { lines: [], groups: [], degraded: false };
+
+function updateTranscript(lines, from = 0, edits = []) {
+  // A patch replaces the suffix, including any old rows that have disappeared.
+  if (!Number.isInteger(from) || from < 0 || from > transcript.lines.length) return null;
+  const groups = transcript.groups;
+  let start = from;
+  let firstEdited = groups.length;
+  for (const [index, line] of edits) {
+    if (!Number.isInteger(index) || index < 0 || index >= from) return null;
+    const old = transcript.lines[index];
+    transcript.lines[index] = line;
+    // A revised source can change paragraph boundaries. A translation alone cannot.
+    if (old.text !== line.text || old.refined_text !== line.refined_text || old.speaker !== line.speaker) {
+      start = Math.min(start, index);
+      continue;
+    }
+    const g = groups.findIndex(group => group.end > index);
+    const slot = g < 0 ? -1 : groups[g].lines.findIndex(item => item._index === index);
+    if (slot < 0) {
+      start = Math.min(start, index);
+      continue;
+    }
+    groups[g].lines[slot] = { ...line, _src: groups[g].lines[slot]._src, _index: index };
+    firstEdited = Math.min(firstEdited, g);
+  }
+  transcript.lines.length = from;
+  for (const line of lines) transcript.lines.push(line);
+  while (groups.length && groups[groups.length - 1].end > start) start = Math.min(start, groups.pop().start);
+  // The previous group can absorb newly appended fragments.
+  const firstChanged = Math.min(firstEdited, Math.max(0, groups.length - 1));
+  groupSpeechLines(transcript.lines, groups, start);
+  return firstChanged;
+}
+
 function removePending() {
   if (liveBar) liveBar.classList.add('empty');
   if (liveBarText) liveBarText.textContent = '等待语音输入…';
 }
 
 function clearRenderedSubtitles() {
+  updateTranscript([]);
   sessionNodes.clear();
   hasAnySessionContent = false;
   removePending();
@@ -499,15 +541,12 @@ function applyJournalRevision(revision, clearOnFirst = false) {
   return true;
 }
 
-function renderLines(lines, pendingText = '') {
-  const speechLines = [];
-  for (const line of (lines || [])) {
-    if (line.speaker === -2) continue;
-    const rawSrc = (line.text || '').trim();
-    if (!rawSrc) continue;
-    speechLines.push(line);
-  }
-  const groups = groupSpeechLines(speechLines);
+function renderLines(lines, pendingText = '', from = 0, edits = []) {
+  const firstChanged = updateTranscript(lines, from, edits);
+  if (firstChanged === null) return;
+  const groups = transcript.groups;
+  const statusChanged = transcript.degraded !== mtDegraded;
+  transcript.degraded = mtDegraded;
   const totalGroups = groups.length;
   const startVisibleIdx = Math.max(0, totalGroups - MAX_VISIBLE_CARDS);
 
@@ -532,6 +571,7 @@ function renderLines(lines, pendingText = '') {
   }
 
   for (let idx = startVisibleIdx; idx < totalGroups; idx++) {
+    if (!statusChanged && idx < firstChanged && sessionNodes.has(idx)) continue;
     const grp = groups[idx];
     const spkId = grp.speaker;
     const srcText = joinParagraph(grp.lines.map(l => l._src));
@@ -603,7 +643,8 @@ function renderLines(lines, pendingText = '') {
           const displayDst = hasWaiting && !mtDegraded ? `${dstText} …` : dstText;
           if (entry.d.textContent !== displayDst) entry.d.textContent = displayDst;
           entry.hasTrans = true;
-        } else if (!entry.hasTrans) {
+        } else {
+          entry.hasTrans = false;
           entry.d.className = 'dst waiting';
           entry.d.textContent = mtDegraded ? '（翻译暂不可用，仅显示原文）' : '翻译中…';
         }
@@ -783,20 +824,22 @@ function startWatch() {
   sessionNodes = new Map();
   journalRevision = null;
   setStatus('正在连接桌面收音…', false);
-  watchWs = new WebSocket(buildWsUrl('/watch'));
+  const viewer = watchWs = new WebSocket(buildWsUrl('/watch'));
   watchWs.onopen = () => {
     setStatus('正在接收会议声音', true);
     btn.textContent = '停止字幕';
     btn.disabled = false;
   };
   watchWs.onmessage = (ev) => {
+    if (viewer !== watchWs) return;
     const msg = JSON.parse(ev.data);
     if (!applyJournalRevision(msg.journal_revision)) return;
     if ('mt_degraded' in msg) setMtDegraded(msg.mt_degraded);
     if (msg.type === 'config' || msg.type === 'ready_to_stop') return;
-    renderLines(msg.lines || [], msg.buffer_transcription || '');
+    renderLines(msg.lines || [], msg.buffer_transcription || '', msg.lines_from, msg.line_edits);
   };
   watchWs.onclose = () => {
+    if (viewer !== watchWs) return;
     watchWs = null;
     if (sourceSel.value === 'agent') {
       btn.textContent = '开始字幕';
@@ -916,7 +959,7 @@ async function start() {
         setStatus('错误: ' + msg.error, false, true);
         return;
       }
-      renderLines(msg.lines || [], msg.buffer_transcription || '');
+      renderLines(msg.lines || [], msg.buffer_transcription || '', msg.lines_from, msg.line_edits);
     };
     sock.onclose = (ev) => {
       if (ws !== sock) return;

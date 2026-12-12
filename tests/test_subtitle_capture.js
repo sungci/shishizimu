@@ -7,6 +7,34 @@ const { runInNewContext } = require('node:vm');
 const page = readFileSync(join(__dirname, '..', 'subtitle.html'), 'utf8');
 const capture = page.slice(page.indexOf('async function acquireStreams'), page.indexOf('function finalizeWsClose'));
 
+test('incremental grouping matches full rendering across revisions, silence, and clear', () => {
+  const ctx = {};
+  runInNewContext(page.slice(page.indexOf('const SENTENCE_END_RE'), page.indexOf('function removePending()'))
+    + '\nthis.state = transcript;', ctx);
+  const rows = [];
+  function apply(from, lines, edits = []) {
+    for (const [index, row] of edits) rows[index] = row;
+    rows.splice(from, rows.length - from, ...lines);
+    assert.notEqual(ctx.updateTranscript(lines, from, edits), null);
+    assert.equal(JSON.stringify(ctx.state.groups), JSON.stringify(ctx.groupSpeechLines(rows)));
+  }
+  const line = i => ({ speaker: 1, text: `第${i}句。` });
+  apply(0, Array.from({ length: 1200 }, (_, i) => line(i)));
+  const first = ctx.state.groups[0];
+  const middle = ctx.state.groups[100];
+  apply(1199, [line(1199)], [[2, { ...line(2), translation: 'late translation' }]]);
+  assert.equal(middle, ctx.state.groups[100]);
+  apply(1199, [{ ...line(1199), translation: 'late translation' }, { speaker: -2 }]);
+  assert.equal(first, ctx.state.groups[0]);
+  apply(1201, [], [[3, { ...line(3), refined_text: 'changed source' }], [4, { ...line(4), same_lang: true }]]);
+  apply(1201, [{ speaker: 2, text: 'next' }]);
+  apply(1194, [{ ...line(1194), refined_text: 'revised' }]);
+  apply(10, []);
+  assert.equal(ctx.updateTranscript([], 11), null);
+  apply(0, []);
+  apply(0, [line(0)]);
+});
+
 function track() {
   return { stopped: false, stop() { this.stopped = true; }, addEventListener() {} };
 }

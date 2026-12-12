@@ -635,6 +635,244 @@ class TestServerApp(unittest.TestCase):
                 self.assertIn("lines", wmsg)
                 self.assertEqual(wmsg["lines"][0]["text"], "今天天气真好。")
 
+    def test_incremental_frames_match_full_processing_and_rebuild_on_edit(self):
+        from types import SimpleNamespace
+        srv = self.srv
+        state = srv.SessionState(epoch=srv.journal.next_session_epoch())
+        delta = SimpleNamespace(query_params={"delta": "1"})
+        legacy = SimpleNamespace(query_params={})
+        rows = [
+            {"speaker": 1, "text": "請核對", "start": "0", "end": "1"},
+            {"speaker": 1, "text": "成本。", "start": "1", "end": "2"},
+            {"speaker": -2, "text": ""},
+            {"speaker": 1, "text": "第二段。"},
+            {"speaker": 1, "text": "最后一句"},
+        ]
+        rendered = []
+
+        def update():
+            full = {"lines": [row.copy() for row in rows]}
+            srv.postprocess_payload(full)
+            for row in full["lines"][:-1]:
+                if row["speaker"] != -2:
+                    state.text_translations[srv._text_cache_key(row["text"])] = "translated"
+            frame = srv._prepare_frame(state, {"lines": [row.copy() for row in rows]})
+            offset = srv._update_frame(state, frame)
+            srv.fill_translations(full, state)
+            self.assertEqual(state.latest_payload["lines"], full["lines"])
+            if offset is not None:
+                wire = srv._wire_frame(delta, state.latest_payload, offset)
+                rendered[wire.get("lines_from", 0):] = wire["lines"]
+                self.assertEqual(rendered, full["lines"])
+                self.assertEqual(srv._wire_frame(legacy, state.latest_payload, offset)["lines"], rendered)
+            return offset
+
+        self.assertEqual(update(), 0)
+        self.assertEqual((len(state.fixed_raw), len(state.fixed_lines), state.fixed_speech), (4, 3, 2))
+        self.assertIsNone(update())
+        rows[-1]["text"] += "。"
+        self.assertEqual(update(), 3)
+        self.assertEqual(len(srv.journal.all_records()), 3)
+        self.assertEqual(srv.journal.all_records()[-1]["src"], rows[-1]["text"])
+        rows[1]["text"] = "数量。"
+        self.assertEqual(update(), 0)
+        self.assertIn("数量", srv.journal.all_records()[0]["src"])
+        with mock.patch.object(srv, "TARGET_LANG_FULL", "日语"):
+            self.assertEqual(update(), 0)
+        state.reset_prefix()
+        self.assertFalse(state.fixed_lines)
+        self.assertFalse(state.fixed_raw)
+
+    def test_delta_replay_for_capture_watch_and_late_viewer(self):
+        import asyncio
+
+        srv = self.srv
+        state = srv.SessionState(epoch=srv.journal.next_session_epoch())
+        first = dict(speaker=1, start="0", end="2", text="第一句。")
+        tail = dict(speaker=1, start="3", end="5", text="第二句")
+        state.text_translations[srv._text_cache_key(first["text"])] = "First."
+
+        class Socket:
+            def __init__(self, delta):
+                self.query_params = {"delta": delta}
+                self.messages = []
+
+            async def send_json(self, message):
+                self.messages.append(message)
+
+        active, watcher, legacy = Socket("1"), Socket("1"), Socket("0")
+        srv._watchers.update((watcher, legacy))
+
+        async def frames():
+            yield _FakeResponse({"lines": [first, tail]})
+            yield _FakeResponse({"lines": [first, dict(tail, text="第二句。")]})
+
+        with mock.patch.object(srv, "schedule_translations"):
+            asyncio.run(srv._stream_results(active, frames(), state))
+        self.assertEqual(active.messages, watcher.messages)
+        self.assertNotIn("lines_from", active.messages[0])
+        self.assertEqual(active.messages[1]["lines_from"], 1)
+        self.assertEqual(len(active.messages[1]["lines"]), 1)
+        self.assertEqual(len(legacy.messages[1]["lines"]), 2)
+        self.assertNotIn("lines_from", legacy.messages[1])
+        client, _ = self._make_client()
+        with client, client.websocket_connect("/watch?delta=1") as late:
+            self.assertEqual(late.receive_json(), legacy.messages[-1])
+        srv._watchers.clear()
+
+    def test_delayed_translation_cannot_freeze_unresolved_or_partial_split(self):
+        srv = self.srv
+        state = srv.SessionState(epoch=srv.journal.next_session_epoch())
+        text = "".join(f"第{i}项施工计划" for i in range(16)) + "。"
+        text += "".join(f"第{i}项验收计划" for i in range(16)) + "。"
+        raw = [{"speaker": 1, "text": text, "start": "0", "end": "30"},
+               {"speaker": 1, "text": "未定稿", "start": "31"}]
+        frame = srv._prepare_frame(state, {"lines": raw})
+        self.assertEqual(len(frame["lines"]), 3)
+        for i in (0, 1):
+            state.text_translations[srv._text_cache_key(frame["lines"][i]["text"])] = str(i)
+            srv._update_frame(state, frame if not i else srv._refresh_frame(state))
+            self.assertEqual(len(state.fixed_lines), 2 * i)
+        self.assertEqual(len(state.fixed_raw), 1)
+        self.assertEqual([row["dst"] for row in srv.journal.all_records()], ["0", "1", ""])
+
+    def test_initial_prompt_echo_only_suppresses_uncommitted_draft(self):
+        srv = self.srv
+        state = srv.SessionState()
+        echo = "用简体中文和规范标点。"
+        frame = srv._prepare_frame(state, {"lines": [{"speaker": -2}], "buffer_transcription": echo})
+        self.assertEqual(frame["buffer_transcription"], "")
+        frame = srv._prepare_frame(state, {"lines": [], "buffer_transcription": "我们讨论如何" + echo})
+        self.assertEqual(frame["buffer_transcription"], "我们讨论如何" + echo)
+        frame = srv._prepare_frame(state, {"lines": [{"speaker": 1, "text": echo}],
+                                           "buffer_transcription": echo})
+        self.assertEqual(frame["lines"][0]["text"], echo)
+        self.assertEqual(frame["buffer_transcription"], echo)
+
+    def test_history_revision_rewinds_to_previous_safe_boundary(self):
+        srv = self.srv
+        state = srv.SessionState(epoch=srv.journal.next_session_epoch())
+        rows = [{"speaker": 1, "text": f"进度第{i}项。", "start": str(i * 3), "end": str(i * 3 + 2)}
+                for i in range(60)]
+        for row in rows:
+            state.text_translations[srv._text_cache_key(row["text"])] = "done"
+
+        def update(raw):
+            frame = srv._prepare_frame(state, {"lines": raw})
+            offset = srv._update_frame(state, frame)
+            self.assertEqual([r["text"] for r in state.latest_payload["lines"]], [r["text"] for r in raw])
+            return offset
+
+        self.assertEqual(update(rows), 0)
+        rows[-2] = dict(rows[-2], end="177")
+        with mock.patch.object(srv, "clean_asr_text", wraps=srv.clean_asr_text) as clean:
+            self.assertEqual(update(rows), 58)
+            self.assertEqual(clean.call_count, 2)
+        self.assertEqual(state.latest_payload["lines"][-2]["end"], "177")
+        self.assertEqual(update(rows[:7]), 6)
+        rows[2] = dict(rows[2], text="原文已修订。")
+        self.assertEqual(update(rows), 2)
+        self.assertNotIn("translation", state.latest_payload["lines"][2])
+        self.assertEqual(state.pending_lines, {2: 2})
+        rows[2] = dict(rows[2], text="进度第2项。")
+        self.assertEqual(update(rows), 2)
+        self.assertFalse(state.pending_lines)
+        self.assertEqual(len(state.boundaries), 59)
+
+    def test_pending_history_scheduled_and_backfilled_without_resending_stable_lines(self):
+        import asyncio
+        from types import SimpleNamespace
+        srv = self.srv
+        state = srv.SessionState(epoch=srv.journal.next_session_epoch())
+        raw = [{"speaker": -2}, {"speaker": 1, "text": "等待补译。"}]
+        raw.extend({"speaker": 2, "text": f"已提交第{i}句。"} for i in range(32))
+        for row in raw[2:]:
+            state.text_translations[srv._text_cache_key(row["text"])] = "ready"
+        srv._update_frame(state, srv._prepare_frame(state, {"lines": raw}))
+        self.assertEqual(state.pending_lines, {1: 0})
+        self.assertEqual(len(state.active_frame()["lines"]), 1)
+        self.assertTrue(srv._has_unscheduled_work(state.active_frame(), state,
+                                                  include_tail=False, speech_offset=state.fixed_speech))
+        previous = state.latest_payload
+        tail_from = len(state.fixed_lines)
+        with mock.patch.object(srv, "_launch_translation") as launch:
+            srv.schedule_translations(state.active_frame(), state, speech_offset=state.fixed_speech)
+            launch.assert_called_once()
+            ctx = launch.call_args.kwargs["ctx"]
+            self.assertEqual(ctx.stable_key, (srv.TARGET_LANG_FULL, "i:0"))
+            self.assertTrue(ctx.is_committed)
+        with mock.patch.object(srv, "translate_one", new=mock.AsyncMock(return_value="Delayed.")):
+            asyncio.run(srv._translate_task(raw[1]["text"], state, ctx=ctx, allow_refine=False))
+        edits = []
+        offset = srv._update_frame(state, srv._refresh_frame(state), edits=edits)
+        self.assertEqual(offset, 1)
+        self.assertNotIn("translation", previous["lines"][1])
+        self.assertFalse(state.pending_lines)
+        self.assertEqual(srv.journal.all_records()[0]["dst"], "Delayed.")
+        self.assertEqual(len(srv.journal.all_records()), len(raw) - 1)
+        for query in ({}, {"delta": "1"}, {"delta": "1", "patches": "1"}):
+            wire = srv._wire_frame(SimpleNamespace(query_params=query), state.latest_payload, offset,
+                                   edits=edits, tail_from=tail_from)
+            restored = previous["lines"].copy()
+            for index, line in wire.get("line_edits", []):
+                restored[index] = line
+            restored[wire.get("lines_from", 0):] = wire["lines"]
+            self.assertEqual(restored, state.latest_payload["lines"])
+        self.assertEqual(len(wire["line_edits"]), 1)
+        self.assertEqual(len(wire["lines"]), 1)
+        self.assertIsNone(srv._update_frame(state, srv._refresh_frame(state)))
+        state.reset_prefix()
+        self.assertFalse(state.boundaries)
+
+    def test_journal_replays_changes_compacts_and_recovers_incomplete_tail(self):
+        journal = self.srv.LiveSessionJournal
+        path = self.tmp_dir / "replay.jsonl"
+        log = journal(path, max_bytes=4096)
+        ep = log.next_session_epoch()
+        log.upsert_payload_lines(ep, [{"text": "第一句"}, {"text": "第二句"}])
+        for i in range(100):
+            log.upsert_payload_lines(ep, [{"text": "第二句", "translation": str(i)}], speech_offset=1)
+        self.assertLessEqual(path.stat().st_size, 4096)
+        with path.open("ab") as f:
+            f.write(b'{"k":')
+        loaded = journal(path)
+        self.assertEqual(loaded.all_records(), log.all_records())
+        self.assertEqual(loaded.all_records()[1]["dst"], "99")
+        loaded.upsert_payload_lines(loaded.next_session_epoch(), [{"text": "新会议"}])
+        self.assertEqual(len(journal(path).all_records()), 3)
+        loaded.clear()
+        self.assertEqual(journal(path).all_records(), [])
+
+    def test_shared_recording_writer_flushes_closes_and_survives_clear(self):
+        journal = self.srv.LiveSessionJournal
+        path = self.tmp_dir / "shared.jsonl"
+        log = journal(path, max_bytes=4096)
+        first, second = log.start_recording(), log.start_recording()
+        try:
+            for i in range(100):
+                log.upsert_payload_lines(first, [{"text": "发言", "translation": str(i)}])
+            self.assertEqual(journal(path).all_records(), log.all_records())
+            self.assertLessEqual(path.stat().st_size, 4096)
+            log.clear()
+            self.assertEqual(journal(path).all_records(), [])
+        finally:
+            log.end_recording()
+        try:
+            log.upsert_payload_lines(second, [{"text": "清屏之后"}])
+            self.assertEqual(journal(path).all_records()[0]["src"], "清屏之后")
+        finally:
+            log.end_recording()
+        self.assertIsNone(log._writer)
+
+    def test_wlk_reader_detects_in_place_history_edits_and_filtered_rows(self):
+        from whisperlivekit.timed_objects import FrontData, Segment
+        reader = self.srv.FrameReader()
+        frame = FrontData(lines=[Segment(start=i, end=i+1, speaker=1, text=str(i)) for i in range(6)])
+        for field, val in (("text", "new"), ("speaker", 2), ("end", 22), ("text", ""), ("speaker", -2)):
+            setattr(frame.lines[1], field, val)
+            frame.buffer_transcription += "x"
+            self.assertEqual(reader.read(frame), frame.to_dict())
+
     def test_loopback_mt_client_disables_system_proxy(self):
         self.assertTrue(self.srv._is_loopback_url("http://127.0.0.1:8080/v1/chat/completions"))
         self.assertTrue(self.srv._is_loopback_url("http://localhost:8080/v1/chat/completions"))

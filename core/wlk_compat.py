@@ -14,10 +14,55 @@ from __future__ import annotations
 
 import importlib.metadata
 import logging
-from dataclasses import fields, is_dataclass
+from dataclasses import fields, is_dataclass, replace
 from typing import Any, Callable, Iterable, Mapping
 
 log = logging.getLogger("wlk-compat")
+
+
+def common_prefix_size(left: list, right: list, limit: int) -> int:
+    """Compare in native list slices, narrowing only the region that changed."""
+    if (left if len(left) == limit else left[:limit]) == (right if len(right) == limit else right[:limit]):
+        return limit
+    lo, hi = 0, limit
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if left[lo:mid] == right[lo:mid]:
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+class FrameReader:
+    """Reuse serialized WLK rows without retaining mutable Segment or token objects."""
+
+    def __init__(self) -> None:
+        self._keys: list[tuple] = []
+        self._rows: list[dict] = []
+        self._front = None
+        if wlk_version() == "0.2.19":
+            from whisperlivekit.timed_objects import FrontData
+            self._front = FrontData
+
+    def read(self, response) -> dict:
+        # This version's FrontData.to_dict filters empty non-speech rows and formats
+        # two timestamps per segment. Other WLK versions retain their native path.
+        if type(response) is not self._front:
+            return response.to_dict()
+        lines = response.lines
+        keys = [(s.start, s.end, s.speaker, s.text, s.detected_language, s.translation)
+                for s in lines if s.text or s.speaker == -2]
+        if len(keys) != len(lines):
+            lines = [s for s in lines if s.text or s.speaker == -2]
+        # The last segment normally changes. Exclude it from the history search.
+        limit = max(0, min(len(keys), len(self._keys)) - 1)
+        n = common_prefix_size(keys, self._keys, limit)
+        payload = replace(response, lines=lines[n:]).to_dict()
+        payload["lines"] = self._rows[:n] + payload["lines"]
+        self._keys = keys
+        self._rows = payload["lines"]
+        return payload
 
 # 原方案参数在当前 WLK 版本缺失时的降级说明（仅用于警告文本，不臆造新 API）。
 DEGRADATION_NOTES: dict[str, str] = {

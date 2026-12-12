@@ -103,6 +103,8 @@ class TestAudioAgent(unittest.TestCase):
         frames = [
             json.dumps({"type": "config"}),
             json.dumps({"lines": [{"speaker": 1, "start": "0:00:01", "text": "你好"}]}),
+            json.dumps({"lines": [], "lines_from": 1,
+                        "line_edits": [[0, {"speaker": 1, "start": "0:00:01", "text": "你好", "translation": "Hello."}]]}),
             json.dumps({"lines": [{"speaker": 1, "start": "0:00:01", "text": "你好", "translation": "Hello."}]}),
             json.dumps({"type": "ready_to_stop"}),
         ]
@@ -126,6 +128,7 @@ class TestAudioAgent(unittest.TestCase):
         self.assertIn("(翻译中…)", out)
         self.assertIn("[译文] 你好", out)
         self.assertIn("-> Hello.", out)
+        self.assertEqual(out.count("-> Hello."), 1)
         self.assertTrue(done.is_set())
 
 

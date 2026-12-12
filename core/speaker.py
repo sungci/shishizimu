@@ -332,6 +332,10 @@ class SpeakerDiarizer:
         self._text_speakers: dict[str, int] = {}
         self._last_speaker: int = 1
 
+    def resume_after(self, speaker: int) -> None:
+        """Restore the prior speaker when the caller skips a finalized prefix."""
+        self._last_speaker = speaker
+
     def feed_pcm16_bytes(self, pcm_bytes: bytes) -> None:
         if self.enabled:
             self.ring.append_pcm16_bytes(pcm_bytes)

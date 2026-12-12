@@ -193,7 +193,9 @@ async def receiver(ws, args, done: asyncio.Event):
                 continue
             if kind == "config":
                 continue
-            for line in msg.get("lines") or []:
+            lines = [line for _, line in msg.get("line_edits", [])]
+            lines.extend(msg.get("lines") or [])
+            for line in lines:
                 if line.get("speaker") == -2:
                     continue
                 text = (line.get("text") or "").strip()
@@ -243,7 +245,8 @@ async def run(args):
         signal.signal(signal.SIGINT, lambda *_: loop.call_soon_threadsafe(on_sigint))
 
     from urllib.parse import urlencode
-    params = {"mode": "full", "language": args.language}
+    # The console already deduplicates by start/text, so only changed lines are needed.
+    params = {"mode": "full", "language": args.language, "delta": "1", "patches": "1"}
     if args.context:
         params["context"] = args.context
     token = getattr(args, "token", "") or os.getenv("ACCESS_TOKEN", "")

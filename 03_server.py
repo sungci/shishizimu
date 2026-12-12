@@ -69,7 +69,7 @@ from core.paths import (
     ensure_cuda_dll_dirs, hf_model_cached, prepend_bin_to_path,
 )
 from core.speaker import SpeakerDiarizer
-from core.wlk_compat import build_wlk_config
+from core.wlk_compat import FrameReader, build_wlk_config, common_prefix_size
 from core.zh_conv import to_simplified
 
 load_env()
@@ -808,6 +808,8 @@ def merge_incomplete_lines(
         combined_len = _weighted_text_len(prev_text) + _weighted_text_len(cur_text)
         if 0.0 <= gap <= gap_limit and combined_len <= char_limit:
             prev["text"] = _join_fragments(prev_text, cur_text)
+            if "_raw_end" in line:
+                prev["_raw_end"] = line["_raw_end"]
             if line.get("end"):
                 prev["end"] = line["end"]
         else:
@@ -856,12 +858,12 @@ def split_long_lines(
             continue
 
         pieces: list[str] = []
-        buf = ""
+        begin = 0
+        w = 0.0
         n = len(text)
         space_limit = max(hard * 1.45, hard + 60)
         for i, ch in enumerate(text):
-            buf += ch
-            w = _weighted_text_len(buf)
+            w += 1.0 if _CJK_RE.match(ch) else 0.5
             rem = n - i - 1
             if rem <= 4:
                 continue
@@ -869,17 +871,13 @@ def split_long_lines(
                 # 避免把数字小数点如 3.14 拆开
                 if ch == "." and i > 0 and text[i - 1].isdigit() and text[i + 1].isdigit():
                     continue
-                pieces.append(buf.strip())
-                buf = ""
-            elif w >= hard and ch in comma_breaks:
-                pieces.append(buf.strip())
-                buf = ""
-            elif w >= space_limit and ch == " ":
-                # 仅在极长无任何标点流中才允许兜底按空格分段，防止把普通半句切碎
-                pieces.append(buf.strip())
-                buf = ""
-        if buf.strip():
-            pieces.append(buf.strip())
+            elif not ((w >= hard and ch in comma_breaks) or (w >= space_limit and ch == " ")):
+                continue
+            pieces.append(text[begin:i + 1].strip())
+            begin = i + 1
+            w = 0.0
+        if text[begin:].strip():
+            pieces.append(text[begin:].strip())
 
         if len(pieces) <= 1:
             out.append(line)
@@ -929,7 +927,17 @@ class SessionState:
     scheduled: set = field(default_factory=set)
     inflight: set = field(default_factory=set)
     latest_payload: dict = field(default_factory=dict)
-    last_sent_sig: str = ""
+    # 合并、切分和静音会使原始行、展示行和语音句序不同。只在安全的分段边界回退。
+    fixed_raw: list[dict] = field(default_factory=list)
+    fixed_lines: list[dict] = field(default_factory=list)
+    fixed_speech: int = 0
+    fixed_speaker: int | None = None
+    boundaries: list[tuple[int, int, int, int | None]] = field(default_factory=list)
+    pending_lines: dict[int, int] = field(default_factory=dict)  # 展示行 -> 语音句序
+    tail_raw: list[dict] = field(default_factory=list)
+    raw_ends: list[int] = field(default_factory=list)
+    frame_config: tuple = ()
+    last_sent_sig: tuple | None = None
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     dirty: asyncio.Event = field(default_factory=asyncio.Event)
     epoch: int = 0
@@ -941,6 +949,32 @@ class SessionState:
     debounce_src: str = ""
     debounce_start: str = ""
     diarizer: Any = None
+
+    def reset_prefix(self) -> None:
+        self.boundaries.clear()
+        self.pending_lines.clear()
+        self.fixed_raw.clear()
+        self.fixed_lines.clear()
+        self.fixed_speech = 0
+        self.fixed_speaker = None
+        self.tail_raw = []
+        self.raw_ends = []
+        self.last_sent_sig = None
+
+    def rewind_prefix(self, unchanged: int) -> None:
+        while self.boundaries and self.boundaries[-1][0] > unchanged:
+            self.boundaries.pop()
+        if not self.boundaries:
+            self.reset_prefix()
+            return
+        raw_end, line_end, self.fixed_speech, self.fixed_speaker = self.boundaries[-1]
+        del self.fixed_raw[raw_end:]
+        del self.fixed_lines[line_end:]
+        self.pending_lines = {i: idx for i, idx in self.pending_lines.items() if i < line_end}
+        self.last_sent_sig = None
+
+    def active_frame(self) -> dict:
+        return {**self.latest_payload, "lines": self.latest_payload.get("lines", [])[len(self.fixed_lines):]}
 
 
 def line_key(line: dict, src: str) -> str:
@@ -1038,7 +1072,7 @@ def _apply_result_to_line(line: dict, rec: dict[str, Any]) -> None:
         line["translation"] = rec.get("translation") or ""
 
 
-def _payload_signature(payload: dict) -> str:
+def _payload_signature(payload: dict) -> tuple:
     """生成前端可见内容签名；过滤掉无渲染意义的估算时间戳抖动与重复帧。"""
     items = []
     for ln in payload.get("lines") or []:
@@ -1051,18 +1085,9 @@ def _payload_signature(payload: dict) -> str:
             ln.get("translation") or "",
             bool(ln.get("same_lang")),
         ))
-    raw = json.dumps(
-        {
-            "lines": items,
-            "buf": payload.get("buffer_transcription") or "",
-            "deg": bool(payload.get("mt_degraded")),
-            "tgt": payload.get("target_lang") or "",
-            "asr": payload.get("asr_lang") or "",
-        },
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
-    return hashlib.sha1(raw.encode("utf-8", errors="ignore")).hexdigest()
+    return (tuple(items), payload.get("buffer_transcription") or "",
+            bool(payload.get("mt_degraded")), payload.get("target_lang") or "",
+            payload.get("asr_lang") or "")
 
 
 def postprocess_payload(payload: dict, *, diarizer: Any = None) -> None:
@@ -1098,7 +1123,8 @@ def postprocess_payload(payload: dict, *, diarizer: Any = None) -> None:
         payload["buffer_transcription"] = clean_asr_text(buf, simplify_zh=SIMPLIFY_ZH)
 
 
-def fill_translations(payload: dict, state: SessionState) -> None:
+def fill_translations(payload: dict, state: SessionState, *, speech_offset: int = 0,
+                      committed_only: bool = False) -> None:
     """Fill translation from memory (finalized history first, then active snapshot cache)."""
     snap = _get_glossary_snapshot()
     tgt = TARGET_LANG_FULL
@@ -1111,8 +1137,8 @@ def fill_translations(payload: dict, state: SessionState) -> None:
 
     for speech_idx, line in enumerate(speech_lines):
         src = (line.get("text") or "").strip()
-        is_committed = speech_idx < last_idx
-        stable_key = (tgt, _stable_line_id(line, speech_idx))
+        is_committed = committed_only or speech_idx < last_idx
+        stable_key = (tgt, _stable_line_id(line, speech_offset + speech_idx))
 
         fin = _lookup_finalized(state, stable_key, src)
         if fin is not None:
@@ -1221,7 +1247,16 @@ def flush_pending_debounce(state: SessionState) -> None:
         _launch_translation(src, state, ctx=ctx)
 
 
-def _has_unscheduled_work(payload: dict, state: SessionState, *, include_tail: bool) -> bool:
+def _translation_candidates(state: SessionState, lines: list[dict], offset: int, *, include_tail: bool):
+    """Yield unresolved history first, then the live suffix, with absolute speech indices."""
+    for row, idx in state.pending_lines.items():
+        if idx < offset:
+            yield idx, state.fixed_lines[row]
+    for i in range(len(lines) if include_tail else len(lines) - 1):
+        yield offset + i, lines[i]
+
+
+def _has_unscheduled_work(payload: dict, state: SessionState, *, include_tail: bool, speech_offset: int = 0) -> bool:
     snap = _get_glossary_snapshot()
     tgt = TARGET_LANG_FULL
     ver = snap.cache_version
@@ -1229,12 +1264,8 @@ def _has_unscheduled_work(payload: dict, state: SessionState, *, include_tail: b
         ln for ln in (payload.get("lines") or [])
         if ln.get("speaker") != -2 and (ln.get("text") or "").strip()
     ]
-    if not speech_lines:
-        return False
-    last_idx = len(speech_lines) - 1
-    limit = len(speech_lines) if include_tail else last_idx
-    for speech_idx in range(limit):
-        ln = speech_lines[speech_idx]
+    last_idx = speech_offset + len(speech_lines) - 1
+    for speech_idx, ln in _translation_candidates(state, speech_lines, speech_offset, include_tail=include_tail):
         src = (ln.get("text") or "").strip()
         if speech_idx < last_idx and _lookup_finalized(state, (tgt, _stable_line_id(ln, speech_idx)), src) is not None:
             continue
@@ -1251,7 +1282,7 @@ def _has_unscheduled_work(payload: dict, state: SessionState, *, include_tail: b
     return False
 
 
-def schedule_translations(payload: dict, state: SessionState) -> None:
+def schedule_translations(payload: dict, state: SessionState, *, speech_offset: int = 0) -> None:
     """ASR-first adaptive scheduler: preserve finalized history, schedule unfinalized & tail with frozen context."""
     snap = _get_glossary_snapshot()
     tgt = TARGET_LANG_FULL
@@ -1259,25 +1290,16 @@ def schedule_translations(payload: dict, state: SessionState) -> None:
         ln for ln in (payload.get("lines") or [])
         if ln.get("speaker") != -2 and (ln.get("text") or "").strip()
     ]
-    if not speech_lines:
-        return
+    busy = mt_state.is_compute_congested(len(state.inflight))
+    max_backlog = max(MT_MAX_CONCURRENCY * 2, 4)
 
-    last_idx = len(speech_lines) - 1
-    committed_pending: list[tuple[str, TranslationTaskContext]] = []
-    for speech_idx in range(last_idx):
-        ln = speech_lines[speech_idx]
+    # Committed segments without finalized result translate first, skipping refine under heavy load.
+    for speech_idx, ln in _translation_candidates(state, speech_lines, speech_offset, include_tail=False):
         src = (ln.get("text") or "").strip()
         stable_key = (tgt, _stable_line_id(ln, speech_idx))
         if _lookup_finalized(state, stable_key, src) is not None:
             continue
         ctx = _build_task_context(ln, speech_idx, src, snap, tgt, is_committed=True)
-        committed_pending.append((src, ctx))
-
-    busy = mt_state.is_compute_congested(len(state.inflight))
-    max_backlog = max(MT_MAX_CONCURRENCY * 2, 4)
-
-    # Committed segments without finalized result translate first, skipping refine under heavy load.
-    for src, ctx in committed_pending:
         if state.debounce_key == ctx.key:
             _cancel_debounce(state)
         if len(state.inflight) >= max_backlog:
@@ -1285,12 +1307,13 @@ def schedule_translations(payload: dict, state: SessionState) -> None:
         _launch_translation(src, state, ctx=ctx, allow_refine=not busy)
 
     # Under compute congestion, yield GPU to ASR & committed lines; flusher() backfills tail once free.
-    if busy:
+    if busy or not speech_lines:
         return
 
+    last_idx = len(speech_lines) - 1
     tail_line = speech_lines[last_idx]
     tail_src = (tail_line.get("text") or "").strip()
-    tail_ctx = _build_task_context(tail_line, last_idx, tail_src, snap, tgt, is_committed=False)
+    tail_ctx = _build_task_context(tail_line, speech_offset + last_idx, tail_src, snap, tgt, is_committed=False)
     if (
         tail_ctx.key in state.translations
         or tail_ctx.text_key in state.text_translations
@@ -1409,7 +1432,7 @@ def _build_dynamic_initial_prompt(lang: str | None) -> str:
             term_words = list(snap.asr_hints or [item["src"] for item in snap.entries])[:16]
             if term_words:
                 parts.append("常用专业词汇：" + "、".join(term_words) + "。")
-    if _recent_context_tail:
+    if _recent_context_tail and sessions <= 1:
         parts.append(_recent_context_tail)
     return " ".join(parts).strip()
 
@@ -1627,11 +1650,27 @@ _watchers: set[WebSocket] = set()
 _latest_broadcast: dict = {}
 
 
-async def _broadcast_watchers(payload: dict) -> None:
+def _wire_frame(websocket: WebSocket, payload: dict, offset: int, *,
+                edits: list | None = None, tail_from: int = 0) -> dict:
+    if websocket.query_params.get("delta") != "1":
+        return payload
+    if edits and websocket.query_params.get("patches") == "1":
+        return {**payload, "line_edits": edits, "lines_from": tail_from,
+                "lines": payload["lines"][tail_from:]}
+    if offset:
+        return {**payload, "lines_from": offset, "lines": payload["lines"][offset:]}
+    return payload
+
+
+async def _broadcast_watchers(payload: dict, offset: int = 0, *,
+                              edits: list | None = None, tail_from: int = 0) -> None:
     global _latest_broadcast
     revision = payload.get("journal_revision")
     if revision != _journal_revision:
         return
+    if payload.get("session_epoch") != _latest_broadcast.get("session_epoch"):
+        offset = 0
+        edits = None
     _latest_broadcast = payload
     if not _watchers:
         return
@@ -1640,7 +1679,7 @@ async def _broadcast_watchers(payload: dict) -> None:
         if revision != _journal_revision:
             break
         try:
-            await ws.send_json(payload)
+            await ws.send_json(_wire_frame(ws, payload, offset, edits=edits, tail_from=tail_from))
         except Exception:
             dead.append(ws)
     for ws in dead:
@@ -1897,14 +1936,16 @@ async def clear_live_journal(request: Request):
         journal.clear()
     except OSError:
         return JSONResponse({"ok": False, "error": "无法清空会议记录"}, status_code=500)
-    global _journal_revision
+    global _journal_revision, _recent_context_tail
+    _recent_context_tail = ""
     _journal_revision += 1
     revision = _journal_revision
     for state in _active_sessions.values():
         state.cleared_line_count = max(state.cleared_line_count, state.raw_line_count)
         state.cleared_buffer = state.latest_payload.get("buffer_transcription") or state.cleared_buffer
         state.latest_payload = {}
-        state.last_sent_sig = ""
+        state.reset_prefix()
+        _cancel_debounce(state)
         state.finalized_results.clear()
         state.translations.clear()
         state.text_translations.clear()
@@ -2006,6 +2047,131 @@ async def subtitle_page(request: Request):
     return HTMLResponse("<h3>subtitle.html not found</h3>", status_code=404)
 
 
+def _frame_config() -> tuple:
+    return (TARGET_LANG_FULL, ASR_LANG, SIMPLIFY_ZH, ASR_MERGE_GAP_SEC,
+            ASR_MERGE_MAX_CHARS, ASR_SPLIT_SOFT_CHARS, ASR_SPLIT_HARD_CHARS)
+
+
+def _prepare_frame(state: SessionState, payload: dict) -> dict:
+    """Keep validated source segments through the last safe boundary before an edit."""
+    raw = payload.get("lines") or []
+    base = len(state.fixed_raw)
+    config = _frame_config()
+    if config != state.frame_config:
+        state.reset_prefix()
+        state.frame_config = config
+        base = 0
+    elif base:
+        unchanged = common_prefix_size(raw, state.fixed_raw, min(base, max(0, len(raw) - 1)))
+        if unchanged < base:
+            state.rewind_prefix(unchanged)
+            base = len(state.fixed_raw)
+    state.tail_raw = raw[base:]
+    # Track source boundaries through filtering, many-to-one merges and one-to-many splits.
+    payload["lines"] = [dict(line, _raw_end=i) for i, line in enumerate(state.tail_raw, base + 1)]
+    if state.fixed_speaker is not None and state.diarizer is not None:
+        state.diarizer.resume_after(state.fixed_speaker)
+    postprocess_payload(payload, diarizer=state.diarizer)
+    # Whisper may echo the end of its initial prompt before committing any speech.
+    # Suppress only that draft. Never remove words from a committed source line.
+    draft = payload.get("buffer_transcription") or ""
+    if (not state.fixed_speech and len(draft) >= 10 and _SIMPLIFIED_ZH_PROMPT.endswith(draft)
+            and not any(line.get("speaker") != -2 for line in payload["lines"])):
+        payload["buffer_transcription"] = ""
+    state.raw_ends = [line.pop("_raw_end") for line in payload["lines"]]
+    payload["journal_revision"] = _journal_revision
+    payload["session_epoch"] = state.epoch
+    return payload
+
+
+def _advance_prefix(state: SessionState, frame: dict) -> None:
+    """Keep complete source segments, tracking any holes in their translations."""
+    lines = frame["lines"]
+    last = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].get("speaker") != -2), -1)
+    speech = state.fixed_speech
+    speaker = state.fixed_speaker
+    count = 0
+    offset = len(state.fixed_lines)
+    holes = {}
+    for i in range(last):
+        line = lines[i]
+        silent = line.get("speaker") == -2
+        if not silent:
+            src = line["text"].strip()
+            if _lookup_finalized(state, (TARGET_LANG_FULL, _stable_line_id(line, speech)), src) is None:
+                holes[i] = speech
+            speech += 1
+            speaker = line.get("speaker")
+            if i in holes or (not src.endswith(_SENTENCE_END_CHARS) and ASR_MERGE_GAP_SEC > 0):
+                continue
+        if state.raw_ends[i] != state.raw_ends[i + 1]:
+            count = i + 1
+            state.boundaries.append((state.raw_ends[i], offset + count, speech, speaker))
+            state.fixed_speech = speech
+            state.fixed_speaker = speaker
+    if count:
+        state.pending_lines.update((offset + i, idx) for i, idx in holes.items() if i < count)
+        consumed = state.raw_ends[count - 1] - len(state.fixed_raw)
+        state.fixed_raw.extend(state.tail_raw[:consumed])
+        state.tail_raw = state.tail_raw[consumed:]
+        state.fixed_lines.extend(lines[:count])
+        state.raw_ends = state.raw_ends[count:]
+        state.last_sent_sig = _payload_signature(state.active_frame())
+
+
+def _backfill_history(state: SessionState, edits: list | None) -> int:
+    """Refresh only outstanding rows, without touching previously published snapshots."""
+    first = len(state.fixed_lines)
+    for row, idx in list(state.pending_lines.items()):
+        old = state.fixed_lines[row]
+        line = old.copy()
+        fill_translations({"lines": [line]}, state, speech_offset=idx, committed_only=True)
+        if line != old:
+            journal.upsert_payload_lines(state.epoch, [line], speech_offset=idx)
+            state.fixed_lines[row] = line
+            if edits is not None:
+                edits.append((row, line))
+            first = min(first, row)
+        key = (TARGET_LANG_FULL, _stable_line_id(line, idx))
+        if _lookup_finalized(state, key, line["text"].strip()) is not None:
+            del state.pending_lines[row]
+    return first
+
+
+def _update_frame(state: SessionState, frame: dict, *, edits: list | None = None) -> int | None:
+    """Commit the mutable suffix. Return the first output index to replace, or None for a repeat."""
+    fill_translations(frame, state, speech_offset=state.fixed_speech)
+    offset = _backfill_history(state, edits) if state.pending_lines else len(state.fixed_lines)
+    state.latest_payload = {**frame, "lines": state.fixed_lines + frame["lines"]}
+    sig = _payload_signature(frame)
+    if sig == state.last_sent_sig and offset == len(state.fixed_lines):
+        return None
+    journal.upsert_payload_lines(state.epoch, frame["lines"], speech_offset=state.fixed_speech)
+    state.last_sent_sig = sig
+    _advance_prefix(state, frame)
+    return offset
+
+
+def _refresh_frame(state: SessionState) -> dict:
+    # Translation-only updates must not run diarization or split processed text again.
+    if state.frame_config != _frame_config():
+        return _prepare_frame(state, {**state.latest_payload, "lines": state.fixed_raw + state.tail_raw})
+    frame = state.active_frame()
+    frame["lines"] = [line.copy() for line in frame["lines"]]
+    return frame
+
+
+async def _publish_frame(state: SessionState, websocket: WebSocket, frame: dict) -> None:
+    tail_from = len(state.fixed_lines)
+    edits = [] if state.pending_lines else None
+    offset = _update_frame(state, frame, edits=edits)
+    if offset is None:
+        return
+    payload = state.latest_payload
+    await websocket.send_json(_wire_frame(websocket, payload, offset, edits=edits, tail_from=tail_from))
+    await _broadcast_watchers(payload, offset, edits=edits, tail_from=tail_from)
+
+
 async def flusher(state: SessionState, websocket: WebSocket, stop: asyncio.Event):
     """Push corrected snapshots when background translations complete, recover, or backfill after congestion."""
     was_degraded = False
@@ -2013,35 +2179,27 @@ async def flusher(state: SessionState, websocket: WebSocket, stop: asyncio.Event
         cur_degraded = mt_state.degraded
         if was_degraded and not cur_degraded and state.latest_payload:
             # 熔断冷却结束：立即自动补译此前因暂不可用而漏翻的字幕行
-            schedule_translations(state.latest_payload, state)
+            schedule_translations(state.active_frame(), state, speech_offset=state.fixed_speech)
             state.dirty.set()
         elif not cur_degraded and state.latest_payload and not mt_state.is_compute_congested(len(state.inflight)):
             # 算力回归宽裕时，自动补全此前因拥堵退避暂未翻译的段落
-            if _has_unscheduled_work(state.latest_payload, state, include_tail=True):
-                schedule_translations(state.latest_payload, state)
+            active = state.active_frame()
+            if _has_unscheduled_work(active, state, include_tail=True, speech_offset=state.fixed_speech):
+                schedule_translations(active, state, speech_offset=state.fixed_speech)
         was_degraded = cur_degraded
         try:
             await asyncio.wait_for(state.dirty.wait(), timeout=0.2)
         except asyncio.TimeoutError:
             continue
+        await asyncio.sleep(0)  # coalesce completions already queued on this event-loop turn
         state.dirty.clear()
-        await asyncio.sleep(0.02)          # debounce: batch completions in one frame
         async with state.send_lock:
-            payload = state.latest_payload
-            if not payload:
+            if not state.latest_payload:
                 continue
-            postprocess_payload(payload, diarizer=state.diarizer)
-            fill_translations(payload, state)
-            sig = _payload_signature(payload)
-            if sig == state.last_sent_sig:
-                continue
-            state.last_sent_sig = sig
-            journal.upsert_payload_lines(state.epoch, payload.get("lines") or [])
             try:
-                await websocket.send_json(payload)
-            except Exception:
+                await _publish_frame(state, websocket, _refresh_frame(state))
+            except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
                 return
-        await _broadcast_watchers(payload)
 
 
 @app.websocket("/watch")
@@ -2068,7 +2226,7 @@ async def watch_endpoint(websocket: WebSocket):
 
 @app.websocket("/asr")
 async def websocket_endpoint(websocket: WebSocket):
-    global sessions
+    global sessions, _recent_context_tail
     mode = websocket.query_params.get("mode", "full")
     if mode != "full":
         await websocket.accept()
@@ -2085,12 +2243,14 @@ async def websocket_endpoint(websocket: WebSocket):
         await websocket.close(code=1013, reason="session limit reached")
         return
     sessions += 1
+    # Never prime a new recording with the previous meeting's last sentence.
+    _recent_context_tail = ""
 
     session_language = websocket.query_params.get("language", ASR_LANG)
     session_context = websocket.query_params.get("context") or None
     diarizer = SpeakerDiarizer(enable=SPEAKER_DIARIZATION)
     log.info("[说话人] 分辨模式：%s", diarizer.mode)
-    state = SessionState(epoch=journal.next_session_epoch(), diarizer=diarizer)
+    state = SessionState(epoch=journal.start_recording(), diarizer=diarizer)
     _active_sessions[state.epoch] = state
     processor = None
     result_task = stop = flush_task = None
@@ -2145,10 +2305,9 @@ async def websocket_endpoint(websocket: WebSocket):
         if state.inflight:
             await asyncio.wait(list(state.inflight), timeout=MT_TIMEOUT + 2)
         async with state.send_lock:
+            if state.latest_payload:
+                _update_frame(state, _refresh_frame(state))
             payload = state.latest_payload or {"lines": [], "journal_revision": _journal_revision}
-            postprocess_payload(payload, diarizer=state.diarizer)
-            fill_translations(payload, state)
-            journal.upsert_payload_lines(state.epoch, payload.get("lines") or [])
             try:
                 await websocket.send_json(payload)
                 await websocket.send_json({"type": "ready_to_stop"})
@@ -2161,6 +2320,7 @@ async def websocket_endpoint(websocket: WebSocket):
         log.exception("WebSocket error: %s", exc)
     finally:
         _active_sessions.pop(state.epoch, None)
+        journal.end_recording()
         if stop:
             stop.set()
         _cancel_debounce(state)
@@ -2176,14 +2336,15 @@ async def websocket_endpoint(websocket: WebSocket):
         if processor:
             await processor.cleanup()
         sessions -= 1
+        _recent_context_tail = ""
 
 
 async def _stream_results(websocket, results_generator, state: SessionState):
     """Consume WLK frames; push source text immediately, translate in background."""
+    reader = FrameReader()
     try:
         async for response in results_generator:
-            payload = response.to_dict()
-            changed = False
+            payload = reader.read(response)
             async with state.send_lock:
                 raw_lines = payload.get("lines") or []
                 # WLK sends the full transcript, including the still-growing tail.
@@ -2193,25 +2354,15 @@ async def _stream_results(websocket, results_generator, state: SessionState):
                         state.raw_line_count = index + 1
                         break
                 payload["lines"] = raw_lines[state.cleared_line_count:]
-                postprocess_payload(payload, diarizer=state.diarizer)
+                _prepare_frame(state, payload)
                 if state.cleared_buffer:
                     if payload.get("buffer_transcription") == state.cleared_buffer:
                         payload["buffer_transcription"] = ""
                     else:
                         state.cleared_buffer = ""
-                payload["journal_revision"] = _journal_revision
-                fill_translations(payload, state)      # synchronous cache lookup only
-                state.latest_payload = payload
-                sig = _payload_signature(payload)
-                if sig != state.last_sent_sig:
-                    state.last_sent_sig = sig
-                    changed = True
-                    journal.upsert_payload_lines(state.epoch, payload.get("lines") or [])
-                    await websocket.send_json(payload)  # no MT wait -> no pipeline stall
-            if changed:
-                await _broadcast_watchers(payload)
+                await _publish_frame(state, websocket, payload)
             if payload["journal_revision"] == _journal_revision:
-                schedule_translations(payload, state)   # fire-and-forget
+                schedule_translations(state.active_frame(), state, speech_offset=state.fixed_speech)
         # ready_to_stop is sent by the endpoint after the final translated snapshot
     except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
         pass
