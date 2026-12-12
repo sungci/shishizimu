@@ -48,6 +48,18 @@ h1 { font-size: 18px; line-height: 1; letter-spacing: .05em; font-weight: 650; w
 .brand svg { width: 29px; height: 29px; padding: 4px; color: var(--ink); background: var(--accent); border-radius: 10px; stroke-width: 2.2; }
 .version { color: var(--muted); font-size: 12px; letter-spacing: .02em; }
 .statusLine { position: relative; border-left: 1px solid var(--edge); padding-left: 16px; color: var(--soft); min-width: 0; font-size: 13px; gap: 9px; }
+.statusLine:has(#signals:not([hidden])) { transform: translateY(-8px); }
+.statusLine:has(#signals:not([hidden])) #meter { display: none; }
+#signals { position: absolute; top: calc(100% - 1px); display: flex; gap: 8px; color: var(--muted);
+  font-size: 11px; line-height: 15px; white-space: nowrap; }
+#signals i { font-style: normal; }
+#signals i::before { content: "○"; margin-right: 3px; }
+#signals i[data-state="active"] { color: var(--accent); }
+#signals i[data-state="active"]::before { content: "●"; }
+#signals i[data-state="recovering"] { color: var(--warn); }
+#signals i[data-state="recovering"]::before { content: "↻"; }
+#signals i[data-state="unavailable"] { color: var(--bad); }
+#signals i[data-state="unavailable"]::before { content: "×"; }
 #status { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #dot { width: 8px; height: 8px; border-radius: 50%; background: #8592a2; flex: none; }
 #dot.on { background: var(--accent); box-shadow: 0 0 0 4px #71e6ce18; }
@@ -74,6 +86,7 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 .tools { display: flex; align-items: center; gap: 4px; }
 .tools button { font-size: 13px; min-height: 29px; padding: 0 9px; border-radius: 6px; }
 #hideBtn { min-width: 72px; }
+#splitBtn { color: var(--accent); }
 #liveBar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; color: var(--soft); font-size: var(--src-size); }
 .tag-pending { flex: none; color: var(--accent); font-size: 13px; }
 #liveBar.empty { color: var(--muted); }
@@ -92,7 +105,7 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 .src,.dst { min-width: 0; grid-column: 2; }
 .src { font-size: var(--src-size); color: var(--soft); line-height: 1.55; }
 .dst,.same-lang .src { font-size: var(--dst-size); line-height: var(--dst-leading,1.53); font-weight: 550; color: var(--text); }
-.date-warning::after { content: "请核对原文日期"; display: inline-block; margin-left: .6em; color: var(--warn); font-size: 14px; }
+.dst[data-warning]::after { content: attr(data-warning); display: inline-block; margin-left: .6em; color: var(--warn); font-size: 14px; }
 .preview .spk > span::after { content: "草译"; margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 500; white-space: nowrap; }
 .waiting { color: var(--warn); font-weight: normal; font-size: 13px; padding-top: 2px; }
 .translation-first .translated .src { display: none; }
@@ -268,6 +281,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
   .tools { gap: 2px; }
   .tools button { padding-inline: 4px; }
   .dock select { font-size: 12px; padding-inline: 2px; }
+  .readingBar:has(#readTools:not([hidden])) .tag-pending { display: none; }
   #meter { width: 18px; }
 }
 @media(max-height:600px) {
@@ -291,7 +305,9 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4.5-9v14M12 2v20m4.5-15v10M21 9v6"/></svg>
     <h1>实时字幕</h1><span class="version">1.2.0</span>
   </div>
-  <div class="statusLine" role="status"><span id="dot"></span><span id="status">待开始</span><span id="meter" hidden aria-hidden="true"><i></i></span></div>
+  <div class="statusLine" role="status"><span id="dot"></span><span id="status">待开始</span><span id="meter" hidden aria-hidden="true"><i></i></span>
+    <span id="signals" hidden><i id="systemInput">电脑</i><i id="micInput">麦克风</i></span>
+  </div>
   <section class="dock" aria-label="音频与语言">
     <label><span>音源</span><select id="source" aria-label="音频来源" title="音频来源">
       <option value="mic">麦克风（现场会议）</option>
@@ -326,10 +342,13 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
       <span class="tag-pending">草稿区</span>
       <span id="draftWindow"><span id="liveBarText">等待语音输入…</span></span>
     </div>
-    <div class="tools" id="readTools" hidden>
-      <button id="translationBtn" aria-pressed="false" title="优先显示译文，待译和需要核对日期的段落保留原文">译文优先</button>
-      <button id="scrollLockBtn" aria-pressed="false" title="暂停或恢复自动滚动">锁定位置</button>
-      <button id="hideBtn" title="暂时隐藏已显示的字幕，完整记录仍可导出">清屏</button>
+    <div class="tools">
+      <div class="tools" id="readTools" hidden>
+        <button id="translationBtn" aria-pressed="false" title="优先显示译文，待译和需要核对的段落保留原文">译文优先</button>
+        <button id="scrollLockBtn" aria-pressed="false" title="暂停或恢复自动滚动">锁定位置</button>
+        <button id="hideBtn" title="暂时隐藏已显示的字幕，完整记录仍可导出">清屏</button>
+      </div>
+      <button id="splitBtn" aria-haspopup="dialog" title="保存本场记录，准备下一场">分场</button>
     </div>
   </div>
   <div id="stage" tabindex="0" role="region" aria-label="会议字幕">
@@ -449,13 +468,14 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
 </dialog>
 <dialog id="clearPanel" aria-labelledby="clearTitle" aria-describedby="clearInfo">
   <div class="dialogTitle"><h2 id="clearTitle">清空整场会议记录？</h2></div>
-  <p id="clearInfo">所有窗口的当前字幕和本次会议的本地记录都将清空，无法恢复。已经导出的文件会保留。</p>
+  <p id="clearInfo">所有窗口的当前字幕和本次会议的本地记录都将清空，无法恢复。已分场保存的记录和导出文件会保留。</p>
   <p id="clearMsg" role="alert"></p>
   <div class="actions"><button class="closePanel" autofocus>取消</button><button id="confirmClear" class="danger">确认清空</button></div>
 </dialog>
 <dialog id="exportPanel" aria-labelledby="exportTitle">
   <div class="dialogTitle"><h2 id="exportTitle">导出会议记录</h2><button class="close ghost" aria-label="关闭导出">×</button></div>
-  <p>导出当前会议的全部记录，包含已折叠和已隐藏的字幕。</p>
+  <p>包含所选场次中已折叠和已隐藏的字幕。</p>
+  <label>导出场次<select id="exportPart"><option value="">当前场次</option></select></label>
   <label>文件格式<select id="exportFormat">
     <option value="docx">Word 文档 (.docx)</option>
     <option value="txt">纯文本 (.txt)</option>
@@ -489,6 +509,7 @@ const glossarySel = document.getElementById('glossarySel');
 const exportBtn = document.getElementById('exportBtn');
 const exportPanel = document.getElementById('exportPanel');
 const exportFormat = document.getElementById('exportFormat');
+const exportPart = document.getElementById('exportPart');
 const exportFilename = document.getElementById('exportFilename');
 const exportDir = document.getElementById('exportDir');
 const exportPickBtn = document.getElementById('exportPickBtn');
@@ -538,7 +559,25 @@ function notice(text = '') {
   byId('notice').hidden = !text;
 }
 
+function showInputs(inputs, label = '电脑') {
+  const group = byId('signals');
+  group.hidden = !inputs || (!inputs.system && !inputs.mic);
+  if (group.hidden) return;
+  const labels = {active: '有声音', quiet: '暂时安静', recovering: '正在重连', unavailable: '不可用', pending: '等待授权'};
+  for (const key of ['system', 'mic']) {
+    const el = byId(key + 'Input'), state = inputs[key];
+    const name = key === 'system' ? label : '麦克风';
+    el.hidden = !state;
+    if (!state || (el.dataset.state === state && el.textContent === name)) continue;
+    el.dataset.state = state;
+    el.textContent = name;
+    el.title = name + ' · ' + labels[state];
+    el.setAttribute('aria-label', el.title);
+  }
+}
+
 function showIdleButton() {
+  showInputs(null);
   removePending();
   btn.textContent = sourceSel.value === 'agent' && !managed ? '查看字幕' : '开始字幕';
   btn.classList.remove('running');
@@ -558,6 +597,7 @@ function updateDesktopStatus() {
     const silent = receiving && desktopAudio.signal === false;
     setStatus(!viewing ? '正在连接字幕' : !receiving ? '等待电脑声音' : silent ? '暂未检测到声音' : '电脑收音中',
       !!receiving, !!silent);
+    showInputs(hostState.audio_inputs);
     if (hostState.audio === 'recording') message = hostState.audio_message;
   } else {
     if (desktopAudio) message = '外部程序正在采集电脑声音。请在采集终端按 Ctrl+C 停止收音。';
@@ -1083,13 +1123,16 @@ function paintPairs(firstChanged) {
     entry.shown = true;
     const src = pair.refined_text?.trim() || pair.text.trim();
     const dst = pair.translation?.trim();
+    const warning = pair.date_warning ? '日期' : pair.fact_warning;
     const cls = 'seg seg-spk-' + speakerSlot(entry.speaker) + (originalOnly ? ' same-lang' : '')
-      + (dst && !pair.date_warning ? ' translated' : '') + (preview ? ' preview' : '');
+      + (dst && !warning ? ' translated' : '') + (preview ? ' preview' : '');
     if (entry.card.className !== cls) entry.card.className = cls;
     if (entry.s.textContent !== src) entry.s.textContent = src;
     if (entry.d.hidden !== originalOnly) entry.d.hidden = originalOnly;
     const dstClass = (dst ? 'dst' : 'dst waiting') + (pair.date_warning ? ' date-warning' : '');
     if (entry.d.className !== dstClass) entry.d.className = dstClass;
+    if (warning) entry.d.dataset.warning = '请核对' + (warning === '否定' ? '否定含义' : warning);
+    else if (entry.d.hasAttribute('data-warning')) delete entry.d.dataset.warning;
     const display = dst || (originalOnly ? '' : ended ? '未取得译文，已保留原文'
       : mtDegraded ? '翻译暂不可用，已保留原文' : '等待补译');
     if (entry.d.textContent !== display) entry.d.textContent = display;
@@ -1128,7 +1171,7 @@ async function acquireStreams(mode, opts = {}) {
       preview.srcObject = new MediaStream([vTrack]);
       preview.play().catch(() => {});
       vTrack.addEventListener('ended', () => {
-        if (!_isCaptureStale(myToken) && typeof ws !== 'undefined' && ws && !stopping) stop();
+        if (!_isCaptureStale(myToken)) opts.onShareEnded?.();
       }, { once: true });
     }
     if (mode === 'mix' && !navigator.mediaDevices.getUserMedia) opts.onMicDenied?.();
@@ -1187,7 +1230,7 @@ function _isCaptureStale(token) {
   return (globalThis.__captureToken !== token) || (typeof stopping !== 'undefined' && stopping);
 }
 
-async function _acquireMicStream(token) {
+async function _acquireMicStream(token, deviceId = '') {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error('浏览器无法使用麦克风，请用 Chrome 或 Edge 打开本机字幕页。');
   }
@@ -1195,6 +1238,7 @@ async function _acquireMicStream(token) {
   try {
     mic = await navigator.mediaDevices.getUserMedia({
       audio: {
+        ...(deviceId ? {deviceId: {exact: deviceId}} : {}),
         echoCancellation: true,
         noiseSuppression: false,
         autoGainControl: false,
@@ -1203,7 +1247,7 @@ async function _acquireMicStream(token) {
       }
     });
   } catch (e) {
-    if (e.name !== 'OverconstrainedError' || _isCaptureStale(token)) throw e;
+    if (deviceId || e.name !== 'OverconstrainedError' || _isCaptureStale(token)) throw e;
     mic = await navigator.mediaDevices.getUserMedia({ audio: true });
   }
   if (_isCaptureStale(token)) {
@@ -1213,9 +1257,40 @@ async function _acquireMicStream(token) {
   return mic;
 }
 
+// Only re-open a previously authorized physical input. Never auto-share a tab
+// or resolve a missing microphone to the system's new default device.
+async function recoverMic(token, settings) {
+  const {deviceId, groupId} = settings;
+  if (!deviceId || !navigator.permissions?.query) return null;
+  let id = deviceId;
+  for (const delay of [700, 1400, 2800]) {
+    await new Promise(resolve => setTimeout(resolve, delay));
+    if (_isCaptureStale(token)) return null;
+    try {
+      const permission = await navigator.permissions.query({name: 'microphone'});
+      if (permission.state !== 'granted' || _isCaptureStale(token)) return null;
+      if (id === 'default' || id === 'communications') {
+        if (!groupId) return null;
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const original = devices.find(d => d.kind === 'audioinput' && d.groupId === groupId &&
+          d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
+        if (!original || _isCaptureStale(token)) continue;
+        id = original.deviceId;
+      }
+      const stream = await _acquireMicStream(token, id);
+      if (!stream) return null;
+      const track = stream.getAudioTracks()[0];
+      if (track?.readyState === 'live' && track.getSettings().deviceId === id) return stream;
+      _stopMediaStream(stream);
+    } catch (error) {
+      if (!['NotFoundError', 'NotReadableError', 'AbortError', 'OverconstrainedError'].includes(error.name)) break;
+    }
+  }
+  return null;
+}
+
 function cleanupAudioCapture() {
   globalThis.__captureToken = (globalThis.__captureToken || 0) + 1;
-  globalThis.__captureInputTail = null;
   if (processor) { processor.disconnect(); processor.onaudioprocess = null; processor = null; }
   if (silentGain) { silentGain.disconnect(); silentGain = null; }
   for (const s of sources) { try { s.disconnect(); } catch (e) {} }
@@ -1321,41 +1396,84 @@ async function start() {
   requesting = true;
   setStatus('等待音频授权…', false);
   const token = (globalThis.__captureToken || 0) + 1;
-  const audioEnded = () => {
-    if (!_isCaptureStale(token)) {
-      notice('音频输入已断开，请检查设备后重新开始。');
-      stop();
-    }
+  const shareEnded = () => {
+    if (_isCaptureStale(token)) return;
+    notice('标签页共享已结束。请点击「开始字幕」，重新选择原标签页并分享音频。');
+    stop();
   };
+  const inputs = mode === 'mix' ? {system: 'quiet', mic: 'pending'} : {mic: 'quiet'};
+  const monitors = new Map();
+  let inputTail = null;
+  function inputState(key, value) {
+    if (_isCaptureStale(token) || inputs[key] === value) return;
+    inputs[key] = value;
+    if (mode === 'mix') showInputs(inputs, '网页');
+  }
+  function attachStream(stream, key) {
+    const track = stream.getAudioTracks()[0];
+    const src = audioCtx.createMediaStreamSource(stream);
+    src.connect(inputTail);
+    sources.push(src);
+    inputState(key, 'quiet');
+    if (mode === 'mix' && audioCtx.createAnalyser) {
+      // Side taps only. Both tracks keep their original path into the same mix.
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      src.connect(analyser);
+      monitors.set(key, {analyser, samples: new Float32Array(analyser.fftSize), last: -Infinity});
+    }
+    if (key === 'system') {
+      track.addEventListener('ended', shareEnded, {once:true});
+      return;
+    }
+    const settings = track.getSettings?.() || {};
+    track.addEventListener('ended', async () => {
+      if (_isCaptureStale(token)) return;
+      monitors.delete('mic');
+      src.disconnect();
+      sources = sources.filter(item => item !== src);
+      streams = streams.filter(item => item !== stream);
+      inputState('mic', 'recovering');
+      if (mode === 'mic') setStatus('正在重连麦克风', false, true);
+      const replacement = await recoverMic(token, settings);
+      if (_isCaptureStale(token)) return _stopMediaStream(replacement);
+      if (replacement) {
+        try {
+          attachStream(replacement, 'mic');
+          streams.push(replacement);
+          if (mode === 'mic') setStatus('麦克风采集中', true);
+          return;
+        } catch { _stopMediaStream(replacement); }
+      }
+      inputState('mic', 'unavailable');
+      if (mode === 'mix') {
+        notice('麦克风已断开，仍在采集标签页声音。请检查设备和授权后重新开始收音。');
+      } else {
+        notice('无法重连原麦克风，请检查设备和授权后点击「开始字幕」。');
+        stop();
+      }
+    }, {once:true});
+  }
   try {
-    let inputTail = null;
+    streams = [];
     const acquired = await acquireStreams(mode, {
       deferMic: true,
-      onMicStream: (mic, token) => {
-        if (globalThis.__captureToken !== token || stopping || !audioCtx || !globalThis.__captureInputTail) {
-          _stopMediaStream(mic);
-          return;
-        }
-        mic.getAudioTracks()[0].addEventListener('ended', () => {
-          if (!_isCaptureStale(token)) notice('麦克风已断开，仅采集标签页声音。');
-        }, {once: true});
+      onShareEnded: shareEnded,
+      onMicStream: mic => {
         streams.push(mic);
-        const micSrc = audioCtx.createMediaStreamSource(mic);
-        micSrc.connect(globalThis.__captureInputTail);
-        sources.push(micSrc);
+        // If permission resolves while AudioContext is resuming, the loop below attaches it.
+        if (inputTail) attachStream(mic, 'mic');
       },
       onMicDenied: () => {
-        if (!stopping && sourceSel.value === 'mix') {
-          notice('麦克风不可用，当前仅采集标签页声音。');
-        }
+        inputState('mic', 'unavailable');
+        notice('麦克风不可用，当前仅采集标签页声音。');
       },
     });
     if (_isCaptureStale(token)) {
       acquired.forEach(_stopMediaStream);
       return;
     }
-    streams = acquired;
-    streams[0].getAudioTracks()[0].addEventListener('ended', audioEnded, {once: true});
+    streams.unshift(...acquired);
     journalRevision = null;
     const Audio = window.AudioContext || window.webkitAudioContext;
     if (!Audio) throw new Error('浏览器不支持音频处理，请使用 Chrome 或 Edge。');
@@ -1365,7 +1483,8 @@ async function start() {
       await audioCtx.resume();
       if (_isCaptureStale(token)) return;
     }
-    processor = audioCtx.createScriptProcessor(2048, 1, 1);
+    // 64 ms at 16 kHz. Keep the larger block on higher-rate fallback devices.
+    processor = audioCtx.createScriptProcessor(audioCtx.sampleRate === 16000 ? 1024 : 2048, 1, 1);
     silentGain = audioCtx.createGain();
     silentGain.gain.value = 0;
 
@@ -1386,15 +1505,9 @@ async function start() {
       comp.connect(processor);
       inputTail = hp;
     }
-    globalThis.__captureInputTail = inputTail;
-
     processor.connect(silentGain);
     silentGain.connect(audioCtx.destination);
-    for (const s of streams) {
-      const src = audioCtx.createMediaStreamSource(s);
-      src.connect(inputTail);
-      sources.push(src);
-    }
+    for (const s of streams) attachStream(s, mode === 'mix' && s === acquired[0] ? 'system' : 'mic');
 
     const sock = new WebSocket(buildWsUrl('/asr'));
     ws = sock;
@@ -1405,8 +1518,9 @@ async function start() {
       setStatus(mode === 'mic' ? '麦克风采集中' : '标签页采集中', true);
       btn.classList.add('running');
       const meter = byId('meter');
-      meter.hidden = false;
-      let lastSignal = performance.now();
+      meter.hidden = mode === 'mix';
+      if (mode === 'mix') showInputs(inputs, '网页');
+      let lastSignal = performance.now(), nextCheck = 0;
       processor.onaudioprocess = (e) => {
         if (ws !== sock || sock.readyState !== WebSocket.OPEN || stopping) return;
         const raw = e.inputBuffer.getChannelData(0);
@@ -1421,9 +1535,23 @@ async function start() {
           pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
         }
         sock.send(pcm.buffer);
-        meter.firstElementChild.style.transform = 'scaleX(' + Math.min(1, Math.sqrt(peak) * 1.8) + ')';
-        if (peak > .003) lastSignal = performance.now();
-        const silent = performance.now() - lastSignal > 6000;
+        const now = performance.now();
+        if (peak > .003) lastSignal = now;
+        if (now < nextCheck) return;
+        nextCheck = now + 100;
+        if (mode === 'mix') {
+          for (const [key, monitor] of monitors) {
+            monitor.analyser.getFloatTimeDomainData(monitor.samples);
+            for (const sample of monitor.samples) {
+              if (Math.abs(sample) > .003) { monitor.last = now; break; }
+            }
+            inputState(key, now - monitor.last < 2000 ? 'active' : 'quiet');
+          }
+        } else {
+          if (inputs.mic === 'recovering') return;
+          meter.firstElementChild.style.transform = 'scaleX(' + Math.min(1, Math.sqrt(peak) * 1.8) + ')';
+        }
+        const silent = now - lastSignal > 6000;
         if (silent !== dot.classList.contains('warn')) {
           setStatus(silent ? '暂未检测到声音' : mode === 'mic' ? '麦克风采集中' : '标签页采集中', true, silent);
         }
@@ -1480,6 +1608,7 @@ async function start() {
 function stop(closeWs = true) {
   if (stopping) return;
   cleanupAudioCapture();
+  showInputs(null);
   if (closeWs && ws && ws.readyState === WebSocket.OPEN) {
     stopping = true;
     updateControls();
@@ -1509,6 +1638,7 @@ function updateControls() {
   const locked = notReady || busy || stopping || hostState?.audio === 'stopping';
   btn.disabled = locked || requesting || ws?.readyState === WebSocket.CONNECTING;
   sourceSel.disabled = locked;
+  byId('splitBtn').disabled = locked || requesting;
   asrLangSel.disabled = targetLangSel.disabled = exportBtn.disabled = clearBtn.disabled = notReady;
 }
 
@@ -1567,7 +1697,8 @@ function requestTransition(task) {
   if (!task.drain && !task.confirm) return runTransition(task);
   const external = desktopAudio && !desktopRunning();
   transition = task;
-  byId('switchTitle').textContent = external || task.drain ? '请先停止收音' : task.title;
+  byId('switchTitle').textContent = external ? '请先停止收音'
+    : task.drain ? task.drainTitle || '请先停止收音' : task.title;
   byId('switchInfo').textContent = external
     ? '音频由外部采集。请先在音频采集终端按 Ctrl+C 停止收音，等末句处理完成后再操作。'
     : (task.drain ? '将停止当前收音并等待末句翻译完成。' : '') + task.info;
@@ -1625,6 +1756,25 @@ btn.addEventListener('click', async () => {
   } else {
     start();
   }
+});
+
+byId('splitBtn').onclick = () => requestTransition({
+  revision: journalRevision,
+  title: '保存本场并分场？', drainTitle: '停止收音并分场？', confirm: true, action: '分场',
+  info: '本场自动保存到本机，可在「导出记录」中选择。下次收音记入新场次。',
+  async run() {
+    autoPending = false;
+    const response = await fetch('/journal/split' + tokenQuery(), {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({revision: this.revision ?? undefined}),
+    });
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw new Error(result.error || '未能保存本场记录。');
+    applyJournalRevision(result.journal_revision, true);
+    setStatus('已分场', false);
+    byId('emptyTitle').textContent = '准备开始下一场';
+    hint.textContent = '上一场已保存 · ' + result.part.label + '。点击「开始字幕」开始新场次。';
+  },
 });
 
 clearBtn.addEventListener('click', () => {
@@ -1725,19 +1875,43 @@ exportFilename.addEventListener('input', () => {
   exportFilenameDirty = exportFilename.value.trim().length > 0;
 });
 
+let exportLoad = 0, currentFilename = '', exportRevision;
+function suggestExportName() {
+  if (exportFilenameDirty && exportFilename.value.trim()) return;
+  const time = exportPart.selectedOptions[0].textContent.slice(0, 19);
+  exportFilename.value = exportPart.value ? '会议记录_' + time.replace(' ', '_').replaceAll(':', '-') : currentFilename;
+}
+exportPart.onchange = () => {
+  exportMsg.textContent = '';
+  suggestExportName();
+};
+
 async function refreshExportDefaults() {
-  if (!exportFilenameDirty || !exportFilename.value.trim()) {
-    exportFilename.value = formatDefaultFilename();
-  }
+  const load = ++exportLoad;
+  exportPart.replaceChildren(new Option('当前场次', ''));
+  exportPart.disabled = exportDoBtn.disabled = true;
+  currentFilename = formatDefaultFilename();
+  exportRevision = undefined;
   try {
-    const r = await fetch('/export/defaults');
-    if (!r.ok) return;
+    const r = await fetch('/export/defaults', {cache: 'no-store',
+      headers: PAGE_TOKEN ? {Authorization: 'Bearer ' + PAGE_TOKEN} : {}});
+    if (!r.ok) throw new Error();
     const d = await r.json();
+    if (load !== exportLoad) return;
     if (!exportDir.value.trim() && d.directory) exportDir.value = d.directory;
-    if ((!exportFilenameDirty || !exportFilename.value.trim()) && d.filename) {
-      exportFilename.value = d.filename;
+    if (d.filename) currentFilename = d.filename;
+    exportRevision = d.journal_revision;
+    if (d.parts === null) throw new Error();
+    for (const part of d.parts || []) exportPart.add(new Option(part.label, part.id));
+    if (d.has_current === false && d.parts?.length && !capturing()) exportPart.selectedIndex = 1;
+  } catch {
+    if (load === exportLoad) exportMsg.textContent = '无法加载历史场次，仍可导出当前场次。';
+  } finally {
+    if (load === exportLoad) {
+      suggestExportName();
+      exportDoBtn.disabled = exportPart.disabled = false;
     }
-  } catch (e) {}
+  }
 }
 
 exportBtn.addEventListener('click', () => {
@@ -1801,9 +1975,10 @@ exportOpenDirBtn.addEventListener('click', async () => {
 });
 
 exportDoBtn.addEventListener('click', async () => {
-  exportDoBtn.disabled = true;
+  const load = exportLoad;
+  exportDoBtn.disabled = exportPart.disabled = true;
   exportMsg.style.color = '#94a3b8';
-  exportMsg.textContent = '正在整合整场会议记录并导出…';
+  exportMsg.textContent = '正在导出所选场次…';
   try {
     const r = await fetch('/export' + tokenQuery(), {
       method: 'POST',
@@ -1814,9 +1989,12 @@ exportDoBtn.addEventListener('click', async () => {
         filename: exportFilename.value.trim() || null,
         records: [],
         use_journal: true,
+        part: exportPart.value,
+        revision: exportRevision,
       }),
     });
     const data = await r.json().catch(() => ({}));
+    if (load !== exportLoad) return;
     if (r.ok && data.ok) {
       if (data.directory) {
         exportDir.value = data.directory;
@@ -1831,9 +2009,9 @@ exportDoBtn.addEventListener('click', async () => {
     }
   } catch (e) {
     exportMsg.style.color = '#f87171';
-    exportMsg.textContent = '网络错误';
+    if (load === exportLoad) exportMsg.textContent = '网络错误';
   } finally {
-    exportDoBtn.disabled = false;
+    if (load === exportLoad) exportDoBtn.disabled = exportPart.disabled = false;
   }
 });
 
@@ -1871,6 +2049,7 @@ async function pollHealth() {
     byId('engineState').querySelector('span').textContent = h.engine ? '服务就绪' : '引擎启动中';
     byId('deviceInfo').textContent = '语音识别  ·  Whisper ' + h.asr_model + '  /  ' +
       (h.asr_device || 'auto').toUpperCase() + (h.refine_tier ? '  ·  润色 ' + h.refine_tier : '');
+    applyJournalRevision(h.journal_revision);
     desktopAudio = h.desktop_audio;
     updateDesktopStatus();
     if (appliedConfig !== configSequence) return;

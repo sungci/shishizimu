@@ -195,3 +195,61 @@ test('microphone denial prompts once and constraint failure alone permits fallba
   const missing = loadCapture({});
   await assert.rejects(missing.acquireStreams('mic'), /无法使用麦克风/);
 });
+
+function retryContext(getUserMedia, permission = 'granted') {
+  const context = loadCapture({ getUserMedia });
+  context.__captureToken = 1;
+  context.setTimeout = fn => fn();
+  context.navigator.permissions = { query: async () => ({state:permission}) };
+  return context;
+}
+
+test('mic reconnect pins the physical device and avoids constraint fallback', async () => {
+  const calls = [];
+  const old = Object.assign(track(), {readyState:'live', getSettings:()=>({deviceId:'original'})});
+  const context = retryContext(async ({audio}) => {
+    calls.push(audio.deviceId.exact);
+    if (calls.length < 3) throw Object.assign(Error('missing'),{name:'OverconstrainedError'});
+    return new MediaStream([old]);
+  });
+  context.navigator.mediaDevices.enumerateDevices = async () => [
+    {kind:'audioinput', deviceId:'default', groupId:'other'},
+    {kind:'audioinput', deviceId:'original', groupId:'previous'},
+  ];
+  const recovered = await context.recoverMic(1, {deviceId:'default', groupId:'previous'});
+  assert.equal(recovered.getAudioTracks()[0],old);
+  assert.deepEqual(calls,['original','original','original']);
+});
+
+test('recovery stops at three failures and never prompts or switches inputs', async () => {
+  let calls = 0;
+  const fail = async () => {calls++;throw Object.assign(Error('absent'),{name:'NotFoundError'});};
+  for (const permission of ['prompt','denied']) {
+    assert.equal(await retryContext(fail,permission).recoverMic(1,{deviceId:'old'}),null);
+  }
+  const noAlias = retryContext(fail);
+  assert.equal(await noAlias.recoverMic(1,{deviceId:'default'}),null);
+  assert.equal(calls,0);
+  assert.equal(await noAlias.recoverMic(1,{deviceId:'old'}),null);
+  assert.equal(calls,3);
+  const other = Object.assign(track(),{readyState:'live', getSettings:()=>({deviceId:'other'})});
+  const context = retryContext(async ()=>new MediaStream([other]));
+  assert.equal(await context.recoverMic(1,{deviceId:'old'}),null);
+  assert.equal(other.stopped,true);
+});
+
+test('stop while retrying invalidates both delayed and in-flight microphone requests', async () => {
+  let calls = 0;
+  const delayed = retryContext(async ()=>{calls++;});
+  const pending = delayed.recoverMic(1,{deviceId:'old'});
+  delayed.cleanupAudioCapture();
+  assert.equal(await pending,null);
+  assert.equal(calls,0);
+  const late = track();
+  const active = retryContext(async ()=>{
+    active.cleanupAudioCapture();
+    return new MediaStream([late]);
+  });
+  assert.equal(await active.recoverMic(1,{deviceId:'old'}),null);
+  assert.equal(late.stopped,true);
+});

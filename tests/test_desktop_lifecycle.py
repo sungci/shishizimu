@@ -187,7 +187,8 @@ class DesktopLifecycle(DesktopFixture):
         old = mock.Mock()
         old.stdout = [b"[wait] subtitle service on :18007 ...", b"=== READY ==="]
         app._read_server(old, {})
-        old.stdout = ["[采集] source=system".encode(), b"=== AUDIO DRAINED ==="]
+        old.stdout = ["[采集] source=system".encode(), b'=== AUDIO INPUTS === {"system":"active"}',
+                      b"=== AUDIO DRAINED ==="]
         old.wait.return_value = 0
         finished = threading.Event()
         app._read_agent(old, finished)
@@ -196,6 +197,51 @@ class DesktopLifecycle(DesktopFixture):
         self.assertIs(app._server_proc, server)
         self.assertIs(app._agent_proc, agent)
         agent.stdin.close.assert_not_called()
+
+    def test_audio_inputs_are_scoped_to_the_current_capture_and_only_expose_known_values(self):
+        app = self.running_app()
+        self.assertEqual(app.state()["audio_inputs"], {})
+        app._audio_state, app._agent_proc = "starting", mock.Mock()
+        proc = app._agent_proc
+
+        def output():
+            yield "[采集] source=mix".encode()
+            yield b'=== AUDIO INPUTS === {"system":"active","mic":"quiet"}'
+            expected = {"system": "active", "mic": "quiet"}
+            self.assertEqual(app.state()["audio_inputs"], expected)
+            app.state()["audio_inputs"].clear()
+            for invalid in (b"{", b"[]", b'{"mic":"other"}', b'{"mic":[]}',
+                            b'{"system":"active","text":"private"}', b'{}'):
+                yield b"=== AUDIO INPUTS === " + invalid
+                self.assertEqual(app.state()["audio_inputs"], expected)
+                self.assertNotIn("private", str(app.state()))
+            yield b'=== AUDIO INPUTS === {"system":"recovering","mic":"active"}'
+            self.assertIn("恢复", app.state()["audio_message"])
+            yield b'=== AUDIO INPUTS === {"system":"unavailable","mic":"active"}'
+            self.assertEqual(app.state()["audio"], "recording")
+            self.assertIn("电脑声音", app.state()["audio_message"])
+            yield b'=== AUDIO INPUTS === {"system":"quiet","mic":"active"}'
+            self.assertEqual(app.state()["audio_message"], "")
+            yield b"=== AUDIO DRAINED ==="
+
+        proc.stdout, proc.wait.return_value = output(), 0
+        app._read_agent(proc, app._audio_finished)
+        self.assertEqual(app.state()["audio"], "idle")
+        self.assertEqual(app.state()["audio_inputs"], {})
+        self.spawn.assert_not_called()
+
+    def test_capture_failure_after_drain_is_visible_and_does_not_restart(self):
+        app = self.running_app()
+        app._audio_state, app._agent_proc = "recording", mock.Mock()
+        proc = app._agent_proc
+        proc.stdout = [b'=== AUDIO INPUTS === {"system":"unavailable","mic":"unavailable"}',
+                       b"=== AUDIO DRAINED ==="]
+        proc.wait.return_value = 1
+        app._read_agent(proc, app._audio_finished)
+        self.assertEqual(app.state()["audio"], "error")
+        self.assertIn("设备", app.state()["audio_message"])
+        self.assertEqual(app.state()["audio_inputs"], {})
+        self.spawn.assert_not_called()
 
     def managed_audio(self, lines, code):
         app = self.running_app()
@@ -217,9 +263,11 @@ class DesktopLifecycle(DesktopFixture):
 
     def test_managed_stop_requires_drain_and_preserves_untranslated_warning(self):
         warning = "[警告] 仍有 2 句没有译文，原文已保留。"
-        app = self.managed_audio(["=== AUDIO DRAINED ===", warning], 0)
+        app = self.managed_audio(['=== AUDIO INPUTS === {"mic":"active"}', "=== AUDIO DRAINED ===", warning], 0)
+        app._audio_inputs = {"mic": "recovering"}
         result = app.command("audio/stop", {})
         self.assertEqual(result["audio"], "idle")
+        self.assertEqual(result["audio_inputs"], {})
         self.assertIn("2 句", result["audio_message"])
         self.assertIsNone(app._agent_proc)
         self.assertEqual(result["phase"], "ready")

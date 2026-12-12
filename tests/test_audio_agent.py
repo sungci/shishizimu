@@ -25,6 +25,193 @@ class _FakeRecorder:
         return self._samples
 
 
+class _Device:
+    """Each open uses the next scripted recorder, never an actual audio device."""
+    name = "private-device"
+
+    def __init__(self, *recorders):
+        self.recorder = mock.Mock(side_effect=recorders)
+
+
+def _recorder(*chunks):
+    rec = mock.MagicMock()
+    rec.__enter__.return_value = rec
+    rec.record.side_effect = list(chunks) if len(chunks) > 1 else None
+    if len(chunks) == 1:
+        if isinstance(chunks[0], Exception):
+            rec.record.side_effect = chunks[0]
+        else:
+            rec.record.return_value = chunks[0]
+    return rec
+
+
+class TestManagedCapture(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.object(audio_agent, "np", np))
+        self.now = 0.0
+        self.enterContext(mock.patch.object(audio_agent, "monotonic", side_effect=lambda: self.now))
+        self.args = SimpleNamespace(source="mix", rate=16000, frames=32, gain_system=1.0, gain_mic=1.0,
+                                    speaker="", mic="", managed=True)
+        self.stop = asyncio.Event()
+        self.done = asyncio.Event()
+        self.loud = np.full((32, 1), .25, dtype=np.float32)
+        self.silent = np.zeros_like(self.loud)
+        self.chunks = []
+        self.output = io.StringIO()
+
+    async def drive(self, system, mic, *, count=10, step=1.0):
+        async def send(chunk):
+            self.assertTrue(chunk, "空帧会被字幕服务识别成结束信号")
+            self.chunks.append(np.frombuffer(chunk, dtype="<i2").copy())
+            self.now += step
+            if len(self.chunks) >= count:
+                self.stop.set()
+
+        with mock.patch.object(audio_agent, "resolve_speaker", return_value=SimpleNamespace(name="private")), \
+             mock.patch.object(audio_agent, "resolve_loopback", return_value=system) as loopback, \
+             mock.patch.object(audio_agent, "resolve_mic", return_value=mic) as microphone, \
+             contextlib.redirect_stdout(self.output), \
+             audio_agent.open_recorders(audio_agent.build_recorders(self.args)) as opened:
+            healthy = await asyncio.wait_for(audio_agent._send_audio(
+                SimpleNamespace(send=send, closed=False), self.args, opened, self.stop, self.done), timeout=10)
+            self.assertLessEqual(loopback.call_count, 1)
+            self.assertLessEqual(microphone.call_count, 1)
+        self.assertNotIn("private", self.output.getvalue())
+        prefix = "=== AUDIO INPUTS === "
+        states = [json.loads(s[len(prefix):]) for s in self.output.getvalue().splitlines() if s.startswith(prefix)]
+        return healthy, states
+
+    async def test_signal_is_per_input_before_cancellation_and_silence_does_not_reopen(self):
+        system = _Device(_recorder(self.loud))
+        mic = _Device(_recorder(-self.loud, *([self.silent] * 29)))
+        ok, states = await self.drive(system, mic, count=30, step=.1)
+        self.assertTrue(ok)
+        self.assertTrue(np.all(self.chunks[0] == 0))
+        self.assertEqual(states, [{"system": "active", "mic": "active"},
+                                  {"system": "active", "mic": "quiet"}])
+        mic.recorder.assert_called_once()
+        system.recorder.assert_called_once()
+
+    async def test_nonfinite_input_does_not_mask_the_valid_track(self):
+        system = _Device(_recorder(np.full_like(self.loud, np.inf)), _recorder(self.silent))
+        ok, states = await self.drive(system, _Device(_recorder(self.loud)), count=3)
+        self.assertTrue(ok)
+        self.assertEqual(states[0], {"system": "recovering", "mic": "active"})
+        self.assertTrue(all(np.all(chunk == int(.25 * 32767)) for chunk in self.chunks))
+
+    async def test_only_the_faulty_input_reopens_and_healthy_audio_keeps_flowing(self):
+        broken = _recorder(OSError("private"))
+        broken.__exit__.side_effect = OSError("device gone")
+        replaced = _recorder(self.loud)
+        system, mic = _Device(broken, replaced), _Device(_recorder(self.loud))
+        ok, states = await self.drive(system, mic, step=.25)
+        self.assertTrue(ok)
+        self.assertEqual(states[0], {"system": "recovering", "mic": "active"})
+        self.assertEqual(states[-1], {"system": "active", "mic": "active"})
+        self.assertEqual(self.chunks[0][0], int(.25 * 32767))
+        self.assertEqual(self.chunks[-1][0], int(.5 * 32767))
+        self.assertEqual(system.recorder.call_count, 2)
+        mic.recorder.assert_called_once()
+        broken.__exit__.assert_called_once()
+        replaced.__exit__.assert_called_once()
+
+    async def test_repeated_failed_reads_have_a_finite_budget_even_if_open_succeeds(self):
+        unavailable = _Device(*[_recorder(OSError("private")) for _ in range(6)])
+        ok, states = await self.drive(_Device(_recorder(self.silent)), unavailable, count=15)
+        self.assertTrue(ok)
+        self.assertEqual(states, [{"system": "quiet", "mic": "recovering"},
+                                  {"system": "quiet", "mic": "unavailable"}])
+        self.assertEqual(unavailable.recorder.call_count, 4)
+        self.assertEqual(len(self.chunks), 15)
+
+    async def test_initial_mic_open_failure_does_not_block_system_or_switch_devices(self):
+        mic = _Device(OSError("private"), _recorder(self.silent))
+        ok, states = await self.drive(_Device(_recorder(self.loud)), mic)
+        self.assertTrue(ok)
+        self.assertEqual(states[0], {"system": "active", "mic": "recovering"})
+        self.assertEqual(states[-1], {"system": "active", "mic": "quiet"})
+        self.assertEqual(mic.recorder.call_count, 2)
+
+    async def test_missing_initial_input_is_visible_while_only_the_selected_peer_runs(self):
+        for missing in ("system", "mic"):
+            with self.subTest(missing=missing):
+                self.output = io.StringIO()
+                self.stop.clear()
+                self.chunks.clear()
+                devices = {"system": _Device(_recorder(self.loud)), "mic": _Device(_recorder(self.loud))}
+                devices[missing] = None
+                ok, states = await self.drive(**devices, count=5)
+                self.assertTrue(ok)
+                self.assertEqual(states, [{"system": "active", "mic": "active", missing: "unavailable"}])
+                self.assertTrue(np.all(self.chunks[0] == int(.25 * 32767)))
+
+    async def test_stop_while_waiting_for_last_device_suppresses_recovery(self):
+        self.args.source = "system"
+        system = _Device(_recorder(OSError("private")), _recorder(self.loud))
+        async def stop_during_wait(delay):
+            self.now += 10
+            self.stop.set()
+        with mock.patch.object(audio_agent.asyncio, "sleep", side_effect=stop_during_wait):
+            ok, states = await self.drive(system, None)
+        self.assertTrue(ok)
+        self.assertEqual(states, [{"system": "recovering"}])
+        self.assertEqual(self.chunks, [])
+        system.recorder.assert_called_once()
+
+    async def test_all_endpoints_lost_returns_failure_without_sending_end_frame_early(self):
+        self.args.source = "mic"
+        mic = _Device(_recorder(np.empty((0, 1))), *[OSError("private") for _ in range(4)])
+        async def advance(delay):
+            self.now += max(.1, delay)
+        with mock.patch.object(audio_agent.asyncio, "sleep", side_effect=advance):
+            ok, states = await self.drive(None, mic)
+        self.assertFalse(ok)
+        self.assertEqual(states, [{"mic": "recovering"}, {"mic": "unavailable"}])
+        self.assertEqual(self.chunks, [])
+        self.assertEqual(mic.recorder.call_count, 4)
+
+    async def test_total_capture_failure_still_releases_devices_and_drains_once_before_failing(self):
+        self.args.source = "mic"
+        self.args.url = "ws://test.invalid/asr?private"
+        self.args.language, self.args.context, self.args.token = "auto", "", "private"
+        failed = _recorder(OSError("private"))
+        mic = _Device(failed, *[OSError("private") for _ in range(3)])
+        sent = []
+        ended = asyncio.Event()
+
+        async def advance(delay):
+            self.now += delay
+
+        async def send(payload):
+            failed.__exit__.assert_called_once()
+            sent.append(payload)
+            ended.set()
+
+        async def reply():
+            await ended.wait()
+            yield json.dumps({"type": "error", "error": "private"})
+            yield json.dumps({"type": "ready_to_stop"})
+
+        ws = mock.MagicMock(closed=False)
+        ws.send = mock.AsyncMock(side_effect=send)
+        ws.__aiter__.side_effect = reply
+        client = mock.Mock()
+        conn = mock.MagicMock()
+        conn.__aenter__.return_value = ws
+        client.connect.return_value = conn
+        with mock.patch.object(asyncio.get_running_loop(), "add_signal_handler"), \
+             mock.patch.object(audio_agent, "threading"), \
+             mock.patch.object(audio_agent, "websockets", client), \
+             mock.patch.object(audio_agent, "resolve_mic", return_value=mic), \
+             mock.patch.object(audio_agent.asyncio, "sleep", side_effect=advance), \
+             contextlib.redirect_stdout(self.output):
+            with self.assertRaisesRegex(RuntimeError, "收音中断"):
+                await audio_agent.run(self.args)
+        self.assertEqual(sent, [b""])
+        self.assertEqual(self.output.getvalue().count("=== AUDIO DRAINED ==="), 1)
+        self.assertNotIn("private", self.output.getvalue())
+
+
 class TestAudioAgent(unittest.TestCase):
     def setUp(self):
         audio_agent.np = np

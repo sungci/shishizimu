@@ -72,7 +72,7 @@ from core.paths import (
     hf_model_cached, prepend_bin_to_path,
 )
 from core.speaker import SpeakerDiarizer
-from core.translation_check import conflicting_day
+from core.translation_check import conflicting_day, fact_warning
 from core.wlk_compat import FrameReader, build_wlk_config, common_prefix_size
 from core.zh_conv import to_simplified
 
@@ -929,6 +929,7 @@ class PendingTail:
     deadline: float
     settle_at: float
     timer: asyncio.TimerHandle | None = None
+    followup_at: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -982,6 +983,7 @@ class SessionState:
     cleared_line_count: int = 0
     cleared_buffer: str = ""
     pending_tail: PendingTail | None = None
+    fast_tail_index: int | None = None
     tail_work: TailWork | None = None
     preview: TailPreview | None = None
     preview_base: TailPreview | None = None  # Last complete clause, excluding a tentative ending.
@@ -1124,6 +1126,7 @@ def _payload_signature(payload: dict) -> tuple:
             ln.get("refined_text") or "",
             ln.get("translation") or "",
             bool(ln.get("same_lang")),
+            bool(ln.get("date_warning")), ln.get("fact_warning"),
             tuple(ln["preview"].items()) if ln.get("preview") else None,
         ))
     return (tuple(items), payload.get("buffer_transcription") or "",
@@ -1239,6 +1242,19 @@ def _save_preview(state: SessionState, pair: TailPreview, *, reusable: bool) -> 
         state.preview_base = pair
 
 
+def _mark_conflicts(pair: dict, source: str, target: str) -> None:
+    """Display hints belong to this exact pair only, never to translation caches or exports."""
+    pair.pop("fact_warning", None)
+    pair.pop("date_warning", None)
+    translated = pair.get("translation")
+    if not translated:
+        return
+    if conflicting_day(source, translated, target):
+        pair["date_warning"] = True
+    elif reason := fact_warning(source, translated, target):
+        pair["fact_warning"] = reason
+
+
 def _tail_preview(state: SessionState, line: dict, speech_idx: int,
                   stable_key: tuple[str, str], version: str) -> dict | None:
     """Expose an earlier *pair* only while this same utterance is still growing."""
@@ -1259,8 +1275,7 @@ def _tail_preview(state: SessionState, line: dict, speech_idx: int,
     pair = {"text": draft.text, "translation": draft.translation}
     if draft.refined:
         pair["refined_text"] = draft.refined
-    if conflicting_day(effective, draft.translation, target):
-        pair["date_warning"] = True
+    _mark_conflicts(pair, effective, target)
     return pair
 
 
@@ -1321,12 +1336,12 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
             if pair:
                 line["preview"] = pair
     for line in speech_lines:
-        translated = line.get("translation")
-        src = line.get("refined_text") or line.get("text") or ""
-        if translated and conflicting_day(src, translated, resolve_target_lang(src, tgt)):
-            line["date_warning"] = True
+        if line.get("translation"):
+            src = line.get("refined_text") or line["text"]
+            _mark_conflicts(line, src, resolve_target_lang(src, tgt))
         else:
             line.pop("date_warning", None)
+            line.pop("fact_warning", None)
     payload["buffer_translation"] = ""
     payload["mt_degraded"] = mt_state.degraded
     payload["target_lang"] = tgt
@@ -1467,7 +1482,7 @@ async def _translate_phrase(state: SessionState, pending: PendingTail,
         pending.timer.cancel()
         # Count inference time towards the minimum spacing between preview starts.
         # Slow engines can continue immediately. Fast ones leave room for ASR edits.
-        due = min(started + MT_DEBOUNCE, pending.settle_at)
+        due = min(max(started + MT_DEBOUNCE, pending.followup_at), pending.settle_at)
         delay = max(0, due - time.monotonic())
         pending.timer = asyncio.get_running_loop().call_later(delay, flush_pending_debounce, state)
 
@@ -1568,6 +1583,16 @@ def _schedule_tail(state: SessionState, ctx: TranslationTaskContext) -> None:
     state.pending_tail = PendingTail(ctx, deadline, now + _TAIL_SETTLE)
     delay = min(MT_DEBOUNCE, deadline - now)
     prior = state.preview
+    # Start one substantial first phrase sooner on an idle engine. Revisions
+    # and backlogged sessions still coalesce at the configured interval.
+    if (delay > 0.06 and not pending and not prior and not state.inflight
+            and state.fast_tail_index != ctx.speech_idx and _phrase_weight(ctx.source) >= 12
+            and MT_DEBOUNCE <= 0.18):
+        # Keep the second preview on its original schedule. Starting both
+        # early can translate a fragment right before the next ASR correction.
+        state.pending_tail.followup_at = now + 2 * MT_DEBOUNCE
+        delay = 0.06
+        state.fast_tail_index = ctx.speech_idx
     if (delay > 0 and prior and not ctx.source.endswith(_CLAUSE_BREAKS)
             and _safe_extension(prior.text, ctx.source)
             and _phrase_weight(ctx.source[len(prior.text):]) < 6):
@@ -2119,6 +2144,7 @@ async def health():
         "mt_failed": mt_state.failed,
         "sessions": sessions,
         "desktop_audio": _desktop_audio(),
+        "journal_revision": _journal_revision,
     })
 
 
@@ -2278,12 +2304,46 @@ async def delete_term(request: Request):
 
 
 @app.get("/export/defaults")
-async def get_export_defaults():
-    return JSONResponse({
+async def get_export_defaults(request: Request):
+    defaults = {
         "directory": str(default_export_dir()),
         "filename": default_filename(),
         "formats": list(VALID_FORMATS),
-    })
+    }
+    if write_request_ok(request):
+        try:
+            defaults["parts"] = await asyncio.to_thread(journal.list_parts)
+        except OSError:
+            defaults["parts"] = None  # 当前场次仍可单独导出。
+        defaults["has_current"] = journal.has_records()
+        defaults["journal_revision"] = _journal_revision
+    return JSONResponse(defaults)
+
+
+@app.post("/journal/split")
+async def split_live_journal(request: Request):
+    """只在用户确认并完成最后一句后分场。与收音启动、清空共用事件循环。"""
+    global _journal_revision, _recent_context_tail
+    if not write_request_ok(request):
+        return JSONResponse({"ok": False, "error": "invalid token"}, status_code=403)
+    if await request.body():
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or data.get("revision", _journal_revision) != _journal_revision:
+            return JSONResponse({"ok": False, "error": "当前场次已变化，请核对后再分场。"}, status_code=409)
+    try:
+        part = journal.split()
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=409)
+    except OSError:
+        return JSONResponse({"ok": False, "error": "分场保存失败，本场记录已保留。请检查目录权限和磁盘空间。"}, status_code=500)
+    _recent_context_tail = ""
+    _journal_revision += 1
+    revision = _journal_revision
+    await _broadcast_watchers({"lines": [], "journal_revision": revision})
+    return JSONResponse({"ok": True, "part": part, "journal_revision": revision})
 
 
 @app.post("/journal/clear")
@@ -2331,7 +2391,20 @@ async def export_meeting_records(request: Request):
     if not isinstance(records, list):
         return JSONResponse({"ok": False, "error": "records must be a list"}, status_code=400)
     use_journal = body.get("use_journal", True)
-    final_records = journal.resolve_export_records(records) if use_journal else list(records)
+    part_id = body.get("part", "")
+    if not isinstance(part_id, str):
+        return JSONResponse({"ok": False, "error": "无效场次"}, status_code=400)
+    if part_id:
+        try:
+            final_records = await asyncio.to_thread(journal.part_records, part_id)
+        except ValueError:
+            return JSONResponse({"ok": False, "error": "所选场次不存在，请重新选择。"}, status_code=400)
+        except OSError:
+            return JSONResponse({"ok": False, "error": "无法完整读取所选场次，已取消导出。"}, status_code=500)
+    else:
+        if use_journal and body.get("revision", _journal_revision) != _journal_revision:
+            return JSONResponse({"ok": False, "error": "当前场次已变化，请重新打开导出窗口。"}, status_code=409)
+        final_records = journal.resolve_export_records(records) if use_journal else list(records)
     if not final_records:
         return JSONResponse({"ok": False, "error": "暂无已定稿字幕记录可导出"}, status_code=400)
     fmt = str(body.get("format") or "docx")

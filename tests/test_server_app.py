@@ -652,6 +652,20 @@ class TestServerApp(unittest.TestCase):
         self.assertIsNone(srv.conflicting_day("明天", "Next Friday", "英语"))
         self.assertEqual(srv.conflicting_day("Tomorrow afternoon", "今天下午", "简体中文"), ("Tomorrow", "明天"))
 
+    def test_conflict_hints_follow_corrections_without_changing_saved_text(self):
+        srv = self.srv
+        state = srv.SessionState()
+        src = "距离为 15 公里。"
+        row = {"text": src, "speaker": 1}
+        for translated, warning in (("15 meters.", "单位"), ("16 kilometres.", "数字"), ("15 km.", None)):
+            state.text_translations[srv._text_cache_key(src)] = translated
+            srv.fill_translations({"lines": [row]}, state)
+            self.assertEqual(row.get("fact_warning"), warning)
+            srv.journal.upsert_payload_lines(1, [row])
+            record = srv.journal.all_records()[0]
+            self.assertEqual((record["src"], record["dst"]), (src, translated))
+            self.assertNotIn("fact_warning", record)
+
     def test_growing_source_never_carries_a_prefix_translation(self):
         srv = self.srv
         state = srv.SessionState()
@@ -813,7 +827,7 @@ class TestServerApp(unittest.TestCase):
         clock = mock.Mock()
 
         async def scenario():
-            for duration, expected in ((0.12, 0.06), (0.4, 0.0)):
+            for duration, expected in ((0.12, 0.18), (0.4, 0.0)):
                 clock.monotonic.return_value = 100.0
                 state = srv.SessionState()
                 row = {"speaker": 1, "start": "1", "text":
@@ -828,6 +842,8 @@ class TestServerApp(unittest.TestCase):
                         mock.patch.object(srv, "translate_one", side_effect=translate), \
                         mock.patch.object(srv, "refine_asr_text", side_effect=lambda text, **kw: text):
                     srv.schedule_translations({"lines": [row]}, state)
+                    self.assertAlmostEqual(schedule.call_args.args[0], 0.06)
+                    clock.monotonic.return_value += 0.06
                     srv.flush_pending_debounce(state)
                     await asyncio.gather(*state.inflight)
                     self.assertTrue(state.preview)
@@ -1549,6 +1565,69 @@ class TestServerApp(unittest.TestCase):
             self.assertEqual(h["mt_failed"], 3)
             # Fourth sentence skipped because circuit opened at 3 failures
             self.assertEqual(mock_client.post.call_count, 3)
+
+    def test_split_preserves_last_translation_and_exports_only_selected_meeting(self):
+        srv = self.srv
+        log = srv.journal
+        client, _ = self._make_client()
+        with client:
+            self.assertEqual(client.post("/journal/split").status_code, 403)
+            self.assertNotIn("parts", client.get("/export/defaults").json())
+            client.get("/subtitle")
+            self.assertEqual(client.post("/journal/split").status_code, 409)
+            self.assertEqual(client.get("/export/defaults").json()["parts"], [])
+            ids = []
+            for name in ("甲场", "乙场"):
+                ep = log.start_recording()
+                line = {"text": name, "speaker": 1}
+                log.upsert_payload_lines(ep, [line])
+                self.assertEqual(client.post("/journal/split").status_code, 409)
+                log.upsert_payload_lines(ep, [dict(line, translation="Translated")])
+                log.end_recording()
+                log.upsert_payload_lines(log.next_session_epoch(), [{"text": "再次收音"}])
+                previous = srv._journal_revision
+                srv._recent_context_tail = "old"
+                part = client.post("/journal/split").json()
+                self.assertTrue(part["ok"])
+                self.assertEqual(part["journal_revision"], previous + 1)
+                self.assertEqual(srv._recent_context_tail, "")
+                self.assertEqual(srv._latest_desktop["lines"], [])
+                self.assertEqual(log.all_records(), [])
+                ids.append(part["part"]["id"])
+                self.assertIn("2 条", part["part"]["label"])
+            srv.journal = srv.LiveSessionJournal(log.path)
+            srv.journal.upsert_payload_lines(srv.journal.next_session_epoch(), [{"text": "丙场"}])
+            self.assertEqual([p["id"] for p in client.get("/export/defaults").json()["parts"]], ids[::-1])
+            body = {"records": [{"src": "不可混入"}], "format": "txt", "directory": str(self.tmp_dir)}
+            self.assertEqual(client.post("/journal/split", json={"revision": previous}).status_code, 409)
+            self.assertEqual(client.post("/export", json=dict(body, revision=previous)).status_code, 409)
+            for part_id, name in zip(ids + [""], ("甲场", "乙场", "丙场")):
+                reply = client.post("/export", json=dict(body, part=part_id)).json()
+                text = Path(reply["path"]).read_text("utf-8-sig")
+                self.assertIn(name, text)
+                self.assertNotIn("不可混入", text)
+                self.assertEqual(reply["count"], 2 if part_id else 1)
+                self.assertEqual("Translated" in text, bool(part_id))
+            for bad in ("../bad", ids[0] + ".jsonl", "20010101-123456-000001-2", False, []):
+                self.assertEqual(client.post("/export", json=dict(body, part=bad)).status_code, 400)
+            client.post("/journal/clear")
+            self.assertFalse(srv.journal.all_records())
+            self.assertEqual(len(client.get("/export/defaults").json()["parts"]), 2)
+
+    def test_split_failure_keeps_current_meeting_and_revision(self):
+        srv = self.srv
+        client, _ = self._make_client()
+        with client:
+            client.get("/subtitle")
+            log = srv.journal
+            log.upsert_payload_lines(log.next_session_epoch(), [{"text": "保留本场"}])
+            rev = srv._journal_revision
+            with mock.patch.object(Path, "rename", side_effect=PermissionError):
+                self.assertEqual(client.post("/journal/split").status_code, 500)
+            self.assertEqual(srv._journal_revision, rev)
+            self.assertEqual(log.all_records()[0]["src"], "保留本场")
+            self.assertEqual(srv.LiveSessionJournal(log.path).all_records(), log.all_records())
+            self.assertEqual(client.get("/export/defaults").json()["parts"], [])
 
     def test_export_defaults_and_endpoints(self):
         client, _ = self._make_client()

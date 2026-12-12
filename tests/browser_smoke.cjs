@@ -22,7 +22,8 @@ async function run() {
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(4500);
-    let clears = 0, exports = 0, viewer;
+    let clears = 0, splits = 0, exports = 0, viewer, lastExport;
+    const part = {id:'20261212-162200-000000-2', label:'2026-12-12 16:22:00 · 2 条'};
     const errors = [];
     const shot = name => output && page.screenshot({path:path.join(output,name+'.png')});
     page.on('pageerror',e=>errors.push(e.message));
@@ -33,10 +34,15 @@ async function run() {
         case '/subtitle': return r.fulfill({contentType:'text/html; charset=utf-8',body:html});
         case '/health': return r.fulfill({json:data});
         case '/config': return r.fulfill({json:{ok:true}});
-        case '/export/defaults': return r.fulfill({json:{directory:'D:\\会议\\exports'}});
+        case '/journal/split':
+          splits++;
+          return r.fulfill({json:{ok:true,part,journal_revision:2}});
+        case '/export/defaults':
+          return r.fulfill({json:{directory:'D:\\会议\\exports',parts:splits ? [part] : [],has_current:!splits}});
         case '/export':
           assert.equal(r.request().postDataJSON().use_journal,true);
           exports++;
+          lastExport = r.request().postDataJSON();
           return r.fulfill({json:{ok:true,path:'会议记录.docx'}});
         case '/journal/clear':
           clears++;
@@ -132,6 +138,7 @@ async function run() {
     await page.click('#exportDoBtn');
     await page.locator('#exportMsg').filter({hasText:'已保存'}).waitFor({timeout:3000});
     assert.equal(exports,1);
+    assert.equal(lastExport.part,'');
     await page.keyboard.press('Escape');
     assert.equal(clears,0);
     emit({lines:Array.from({length:1200},(_,i)=>({...lines[i%2],text:'第'+i+'句。'}))});
@@ -247,13 +254,17 @@ async function run() {
       clearRenderedSubtitles();
       const items=[{speaker:1,text:'待译内容'},{speaker:2,text:'同语种文本',same_lang:true},
         {speaker:3,text:'明天',translation:'Today',date_warning:true},
-        {speaker:4,text:'试验',translation:'Test'}];
+        {speaker:4,text:'试验',translation:'Test'},
+        {speaker:5,text:'15 公里',translation:'15 meters',fact_warning:'单位'}];
       renderLines(items);
     });
     await page.click('#translationBtn');
-    assert.deepEqual(await page.locator('.src:visible').allTextContents(),['同语种文本','明天']);
+    assert.deepEqual(await page.locator('.src:visible').allTextContents(),['同语种文本','明天','15 公里']);
+    assert.equal(await page.getByText('15 meters').getAttribute('data-warning'),'请核对单位');
     await page.getByText('等待补译',{exact:true}).waitFor();
-    assert.deepEqual(await page.locator('.src:visible').allTextContents(),['待译内容','同语种文本','明天']);
+    assert.deepEqual(await page.locator('.src:visible').allTextContents(),['待译内容','同语种文本','明天','15 公里']);
+    await page.evaluate(()=>renderLines([{speaker:5,text:'15 公里',translation:'15 km'}], '', 4));
+    assert.equal(await page.getByText('15 km').getAttribute('data-warning'),null);
     await page.click('#translationBtn');
     await page.click('#settingsBtn');
     await page.click('#clearBtn');
@@ -294,11 +305,49 @@ async function run() {
     assert.equal(await page.evaluate(()=>window.synthetic.getAudioTracks()[0].readyState), 'ended');
     assert.deepEqual(errors, []);
     console.log('viewer, patch, keyboard, hide/restore, export, clear and 1200 lines passed');
+    // Independent, silent local Web Audio destinations. No physical capture or audible output.
+    await page.evaluate(() => {
+      const ctx = new AudioContext();
+      const out = ctx.createMediaStreamDestination(), mic = ctx.createMediaStreamDestination();
+      window.testOsc = ctx.createOscillator();
+      testOsc.connect(out);
+      testOsc.start();
+      navigator.mediaDevices.getDisplayMedia = async () => out.stream;
+      navigator.mediaDevices.getUserMedia = async () => mic.stream;
+    });
+    await page.click('#btn');
+    await page.waitForFunction(()=>byId('systemInput').dataset.state==='active' && byId('micInput').dataset.state==='quiet');
+    assert.equal(await page.evaluate(()=>processor.bufferSize === (audioCtx.sampleRate===16000 ? 1024 : 2048)),true);
+    await page.evaluate(()=>renderLines([{speaker:1,text:'保存本场',translation:'Save this meeting.'}]));
+    await page.click('#splitBtn');
+    await page.getByRole('button',{name:'停止收音并分场'}).waitFor();
+    await shot('08-split');
+    await page.keyboard.press('Escape');
+    assert.equal(splits,0);
+    assert.equal(await page.evaluate(()=>ws.readyState===1),true);
+    await page.click('#splitBtn');
+    await page.click('#confirmSwitch');
+    await page.getByText('准备开始下一场',{exact:true}).waitFor();
+    assert.equal(splits,1);
+    assert.equal(await page.locator('.seg').count(),0);
+    assert.equal(await page.evaluate(()=>!ws && !streams.length),true);
+    await page.click('#exportBtn');
+    await page.waitForFunction(()=>exportPart.selectedIndex===1);
+    await shot('09-parts');
+    await page.selectOption('#exportPart','');
+    await page.selectOption('#exportPart',part.id);
+    assert.match(await page.inputValue('#exportFilename'),/2026-12-12_16-22-00/);
+    await page.click('#exportDoBtn');
+    await page.locator('#exportMsg').filter({hasText:'已保存'}).waitFor();
+    assert.equal(lastExport.part,part.id);
+    await page.keyboard.press('Escape');
+    console.log('independent web signals, split, cancel, last-line drain and selected export passed');
     await page.routeWebSocket('**/asr*', socket => socket.onMessage(msg => {
       if (msg.length === 0) socket.close();
     }));
     await page.evaluate(() => {
       window.synthetic = new AudioContext().createMediaStreamDestination().stream;
+      navigator.mediaDevices.getUserMedia = async () => window.synthetic;
     });
     await page.selectOption('#source','mic');
     await page.click('#btn');
@@ -345,6 +394,7 @@ async function run() {
         case 'audio/start':
           starts++;
           state.audio = 'recording';
+          state.audio_inputs = {system:'active',mic:'quiet'};
           data.desktop_audio = {receiving:true,source:'mix',signal:true};
           break;
         case 'audio/stop':
@@ -392,6 +442,8 @@ async function run() {
     assert.ok(viewer.url().includes('127.0.0.1:8111/watch'));
     await page.evaluate(()=>pollHealth());
     await page.getByText('电脑收音中',{exact:true}).waitFor();
+    await page.locator('#systemInput[data-state=active]').waitFor();
+    await page.locator('#micInput[data-state=quiet]').waitFor();
     emit({lines:demo,buffer_transcription:'The next section of the report covers the remaining work.'});
     await page.getByText(demo.at(-1).text,{exact:true}).waitFor();
     await page.waitForTimeout(180);

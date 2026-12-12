@@ -24,13 +24,14 @@ Web 端会议可优先用 subtitle.html 的 getDisplayMedia，无需本代理。
   python audio_agent.py --source mix --speaker "扬声器" --mic "麦克风"
 """
 import argparse
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 import asyncio
 import json
 import os
 import signal
 import threading
 import sys
+from time import monotonic
 
 np = None
 sc = None
@@ -133,29 +134,98 @@ def resolve_loopback(spk):
     return candidate
 
 
-def build_recorders(args):
-    """返回 [(标签, recorder 对象, 增益), ...]，调用方负责 __enter__/__exit__。"""
-    out = []
-    if args.source in ("system", "mix"):
-        spk = resolve_speaker(args.speaker)
-        loopback = resolve_loopback(spk)
-        print(
-            f"[设备] 系统环回={getattr(loopback, 'name', spk.name)} "
-            f"(isloopback={getattr(loopback, 'isloopback', '?')})",
-            flush=True,
-        )
-        out.append(("system", loopback.recorder(
-            samplerate=args.rate, blocksize=args.frames), args.gain_system))
-    if args.source in ("mic", "mix"):
+class _Input:
+    """始终重开最初选定的设备。采集线程只读帧，打开和释放设备留在主线程。"""
+    RETRY_DELAYS = (1, 2, 4)
+
+    def __init__(self, device, args):
+        self.device = device
+        self.rate, self.frames = args.rate, args.frames
+        self.stack = ExitStack()
+        self.recorder = None
+        self.failed = False
+        self.retries = 0
+        self.retry_at = None
+        self.state = "unavailable"
+
+    def __enter__(self):
+        if self.device is not None:
+            self._open()
+        return self
+
+    def __exit__(self, *_):
+        self._close()
+
+    def _open(self):
+        self.retry_at = None
         try:
-            mic = resolve_mic(args.mic)
-            print(f"[设备] 麦克风={mic.name}", flush=True)
-            out.append(("mic", mic.recorder(
-                samplerate=args.rate, blocksize=args.frames), args.gain_mic))
+            rec = self.device.recorder(samplerate=self.rate, blocksize=self.frames)
+            self.recorder = self.stack.enter_context(rec)
+            self.last_signal = float("-inf")
+        except Exception:
+            self.disconnect()
+
+    def _close(self):
+        self.recorder = None
+        # 拔出设备后 WASAPI 的 Stop 本身也可能报错，不应中断另一条音轨。
+        with suppress(Exception):
+            self.stack.close()
+
+    def disconnect(self):
+        self._close()
+        self.failed = False
+        if self.retries < len(self.RETRY_DELAYS):
+            self.state = "recovering"
+            self.retry_at = monotonic() + self.RETRY_DELAYS[self.retries]
+        else:
+            self.state = "unavailable"
+
+    def retry_if_due(self, now):
+        if self.retry_at is not None and now >= self.retry_at:
+            self.retries += 1
+            self._open()
+
+    def record(self, numframes):
+        if self.recorder is None:
+            return None
+        try:
+            samples = np.asarray(self.recorder.record(numframes=numframes), dtype=np.float32)
+            peak = np.max(np.abs(samples))
+            if samples.ndim not in (1, 2) or not np.isfinite(peak):
+                raise ValueError("音频帧无效")
+        except Exception:
+            self.failed = True
+            return None
+        # 与服务端信号指示采用同一幅度阈值。短暂停顿保留亮灯，零采样值始终是有效帧。
+        now = monotonic()
+        if peak > 100 / 32767:
+            self.last_signal = now
+        self.state = "active" if now - self.last_signal < 2 else "quiet"
+        return samples
+
+
+def build_recorders(args):
+    """只在会话开始时解析设备。未找到的输入不能靠重选默认设备来替代。"""
+    out = []
+    managed = getattr(args, "managed", False)
+    for label in ("system", "mic"):
+        if args.source not in (label, "mix"):
+            continue
+        try:
+            device = (resolve_loopback(resolve_speaker(args.speaker)) if label == "system"
+                      else resolve_mic(args.mic))
         except Exception as exc:
             if args.source != "mix":
+                if managed:
+                    raise RuntimeError("未找到所选音频设备。") from None
                 raise
-            print(f"[警告] 麦克风不可用，仅采集电脑声音 ({exc})", flush=True)
+            device = None
+            if not managed:
+                print(f"[警告] {label} 设备不可用 ({exc})", flush=True)
+        if device is not None and not managed:
+            print(f"[设备] {label}={device.name}", flush=True)
+        gain = args.gain_system if label == "system" else args.gain_mic
+        out.append((label, _Input(device, args), gain))
     return out
 
 
@@ -181,6 +251,8 @@ def capture_chunk(recorders, frames):
     parts = []
     for _, rec, gain in recorders:
         data = rec.record(numframes=frames)
+        if data is None:
+            continue
         arr = np.asarray(data, dtype=np.float32)
         mono = arr.mean(axis=1) if arr.ndim > 1 else arr
         parts.append(mono * gain)
@@ -193,6 +265,46 @@ def capture_chunk(recorders, frames):
     return (mixed * 32767.0).astype("<i2").tobytes()
 
 
+async def _send_audio(ws, args, recorders, stop, done):
+    """每路独立退避，不用空帧填补恢复期（空帧是会话结束信号）。"""
+    loop = asyncio.get_running_loop()
+    last_states, last_report = {}, float("-inf")
+    while not stop.is_set() and not done.is_set() and not ws_is_closed(ws):
+        now = monotonic()
+        for _, track, _ in recorders:
+            track.retry_if_due(now)
+        chunk = None
+        if any(track.recorder is not None for _, track, _ in recorders):
+            chunk = await loop.run_in_executor(None, capture_chunk, recorders, args.frames)
+            if stop.is_set() or done.is_set() or ws_is_closed(ws):
+                break
+            for _, track, _ in recorders:
+                if track.failed:
+                    track.disconnect()
+
+        states = {label: track.state for label, track, _ in recorders}
+        lost = all(state == "unavailable" for state in states.values())
+        now = monotonic()
+        if states != last_states and (lost or now - last_report >= .5):
+            if args.managed:
+                print("=== AUDIO INPUTS === " + json.dumps(states), flush=True)
+            else:
+                for key, state in states.items():
+                    if state != last_states.get(key) and state in ("recovering", "unavailable"):
+                        print(f"[警告] {key} 设备{'正在恢复' if state == 'recovering' else '不可用'}", flush=True)
+            last_states, last_report = states, now
+        if lost:
+            return False
+        if not chunk:
+            await asyncio.sleep(.1)  # 仅在所有输入都中断时等待，停止后不再重试。
+            continue
+        try:
+            await ws.send(chunk)
+        except Exception:
+            return False
+    return True
+
+
 def ws_is_closed(ws) -> bool:
     """Compatible with both websockets <13 (.closed) and >=13 (.close_code / .state)."""
     closed = getattr(ws, "closed", None)
@@ -203,6 +315,7 @@ def ws_is_closed(ws) -> bool:
 
 async def receiver(ws, args, done: asyncio.Event):
     """打印服务端返回的字幕；收到 ready_to_stop 表示最终快照已送达。"""
+    managed = getattr(args, "managed", False)
     shown_src: set[str] = set()
     shown_trans: set[str] = set()
     try:
@@ -215,15 +328,18 @@ async def receiver(ws, args, done: asyncio.Event):
                 continue
             kind = msg.get("type")
             if kind == "ready_to_stop":
-                if getattr(args, "managed", False):
+                if managed:
                     print("=== AUDIO DRAINED ===", flush=True)
-                if msg.get("untranslated"):
-                    print(f"[警告] 仍有 {msg['untranslated']} 句没有译文，原文已保留。", flush=True)
+                remaining = msg.get("untranslated")
+                if isinstance(remaining, int) and remaining > 0:
+                    print(f"[警告] 仍有 {remaining} 句没有译文，原文已保留。", flush=True)
                 break
+            if managed:
+                continue
             if kind == "error":
                 print(f"[错误] {msg.get('error')}", flush=True)
                 continue
-            if kind == "config" or getattr(args, "managed", False):
+            if kind == "config":
                 continue
             lines = [line for _, line in msg.get("line_edits", [])]
             lines.extend(msg.get("lines") or [])
@@ -254,7 +370,8 @@ async def receiver(ws, args, done: asyncio.Event):
             if pending and args.show_buffer:
                 print(f"  ... {pending}", flush=True)
     except Exception as exc:
-        print(f"[接收异常] {exc}", flush=True)
+        if not managed:
+            print(f"[接收异常] {exc}", flush=True)
     finally:
         done.set()
 
@@ -293,29 +410,24 @@ async def run(args):
         params["token"] = token
     with ExitStack() as devices:
         recorders = devices.enter_context(open_recorders(recorders))
-        active_source = "mix" if len(recorders) > 1 else recorders[0][0]
+        selected = [label for label, track, _ in recorders if track.device is not None]
+        if not selected:
+            raise RuntimeError("未找到所选音频设备。")
+        active_source = "mix" if len(selected) > 1 else selected[0]
         params["desktop_source"] = active_source
         sep = "&" if "?" in args.url else "?"
         uri = f"{args.url}{sep}{urlencode(params)}"
         try:
             async with websockets.connect(uri, max_size=None, ping_interval=20) as ws:
-                print(f"[连接] {args.url}", flush=True)
-                print(f"[采集] source={active_source} rate={args.rate}Hz frames={args.frames} "
-                      f"gains=system:{args.gain_system}/mic:{args.gain_mic}", flush=True)
+                if args.managed:
+                    print(f"[采集] source={active_source}", flush=True)
+                else:
+                    print(f"[连接] {args.url}", flush=True)
+                    print(f"[采集] source={active_source} rate={args.rate}Hz frames={args.frames} "
+                          f"gains=system:{args.gain_system}/mic:{args.gain_mic}", flush=True)
                 recv_task = asyncio.create_task(receiver(ws, args, done))
 
-                while not stop.is_set() and not done.is_set():
-                    try:
-                        chunk = await loop.run_in_executor(None, capture_chunk, recorders, args.frames)
-                    except Exception as exc:
-                        print(f"[采集异常] {exc}", flush=True)
-                        break
-                    if stop.is_set() or ws_is_closed(ws):
-                        break
-                    try:
-                        await ws.send(chunk)
-                    except Exception:
-                        break
+                captured = await _send_audio(ws, args, recorders, stop, done)
 
                 devices.close()  # Release mic and loopback before waiting for the last translation.
                 # 发送空帧通知服务端会话结束，等待最终快照
@@ -329,7 +441,11 @@ async def run(args):
                 except asyncio.TimeoutError:
                     recv_task.cancel()
                     raise RuntimeError("未收到末句翻译确认，请检查最后几条记录。")
+                if not captured:
+                    raise RuntimeError("收音中断，请检查音频设备和字幕服务。")
         except OSError as exc:
+            if args.managed:
+                raise RuntimeError("无法连接字幕服务。") from None
             raise RuntimeError(
                 f"无法连接字幕服务 {args.url}（请先运行 python start.py 启动服务）：{exc}"
             ) from exc

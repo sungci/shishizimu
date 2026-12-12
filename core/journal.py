@@ -1,15 +1,10 @@
-"""单一动态会议记录账本（防丢、防膨胀、支持完整导出）。
-
-设计原则：
-  1. 全程只维护唯一 1 个本地动态文件（default: exports/.live_session.jsonl），绝不生成多份碎片；
-  2. 按会话和句序追加变更，同一键以最后一条为准，达到上限后合并旧版本；
-  3. 仅在达到极宽裕字节上限（默认 8 MB，可容纳 20+ 小时连续会议）时裁剪最旧前序，避免磁盘无限膨胀；
-  4. 点击「清屏」才显式清空账本并从头复用同一文件，点击「导出记录」时返回整场完整记录（含已被前端折叠的较早条目）。
-"""
+"""当前会议按句增量保存。仅在用户确认分场后，归档到同目录下的独立 JSONL 文件。"""
 from __future__ import annotations
 
 import json
 import os
+import re
+from datetime import datetime
 import threading
 from collections import OrderedDict
 from pathlib import Path
@@ -17,6 +12,7 @@ from typing import Any, BinaryIO
 
 from .exporter import default_export_dir
 
+_PART_ID = re.compile(r"([0-9]{8}-[0-9]{6}-[0-9]{6})-([1-9][0-9]{0,8})")
 DEFAULT_JOURNAL_MAX_BYTES = 8 * 1024 * 1024  # 8 MB
 
 
@@ -82,6 +78,9 @@ class LiveSessionJournal:
                         "dst": str(obj.get("dst") or ""),
                     }
         except OSError:
+            # A partial read must never be archived as a complete meeting.
+            self._records.clear()
+            self._dirty = False
             return
         self._epoch = max_epoch
 
@@ -160,12 +159,12 @@ class LiveSessionJournal:
         return (json.dumps({"k": key, **self._records[key]}, ensure_ascii=False,
                            separators=(",", ":")) + "\n").encode("utf-8")
 
-    def _flush_locked(self) -> None:
+    def _flush_locked(self, *, trim: bool = True) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         lines = [self._encode(k) for k in self._records]
         size = sum(map(len, lines))
         first = 0
-        while size > self.max_bytes and len(lines) - first > 1:
+        while trim and size > self.max_bytes and len(lines) - first > 1:
             drop = max(1, (len(lines) - first) // 4)
             size -= sum(map(len, lines[first:first + drop]))
             first += drop
@@ -174,6 +173,65 @@ class LiveSessionJournal:
         tmp.replace(self.path)
         for _ in range(first):
             self._records.popitem(last=False)
+
+    def _parts_dir(self) -> Path:
+        directory = self.path.with_name(self.path.name + ".parts")
+        if directory.resolve() != directory:
+            raise OSError("无效分场目录")
+        return directory
+
+    @staticmethod
+    def _part_info(part_id: str) -> dict[str, str]:
+        match = _PART_ID.fullmatch(part_id)
+        if not match:
+            raise ValueError("无效场次")
+        saved = datetime.strptime(match[1], "%Y%m%d-%H%M%S-%f")
+        return {"id": part_id, "label": f"{saved:%Y-%m-%d %H:%M:%S} · {match[2]} 条"}
+
+    def split(self) -> dict[str, str]:
+        """同卷改名即为分场提交点，任何保存错误都不清空内存。"""
+        with self._lock:
+            if self._recordings:
+                raise ValueError("仍在收音或处理末句，请停止收音后再分场。")
+            if not self._records:
+                raise ValueError("当前没有可保存的字幕，未分场。")
+            directory = self._parts_dir()
+            directory.mkdir(parents=True, exist_ok=True)
+            self._close_writer_locked()
+            if self._dirty or not self.path.is_file():
+                self._flush_locked(trim=False)
+            part = self._part_info(f"{datetime.now():%Y%m%d-%H%M%S-%f}-{len(self._records)}")
+            destination = directory / (part["id"] + ".jsonl")
+            if destination.exists() or destination.is_symlink():
+                raise FileExistsError("场次已存在")
+            self.path.rename(destination)
+            self._records.clear()
+            self._dirty = False
+            return part
+
+    def list_parts(self) -> list[dict[str, str]]:
+        """文件名已包含结束时间与句数，打开导出窗口无需重读历史字幕。"""
+        directory = self._parts_dir()
+        parts = []
+        if directory.is_dir():
+            for path in sorted(directory.glob("*.jsonl"), reverse=True):
+                if path.is_symlink() or not path.is_file():
+                    continue
+                try:
+                    parts.append(self._part_info(path.stem))
+                except ValueError:
+                    continue
+        return parts
+
+    def part_records(self, part_id: str) -> list[dict[str, str]]:
+        self._part_info(part_id)
+        path = self._parts_dir() / (part_id + ".jsonl")
+        if not path.is_file() or path.resolve() != path:
+            raise ValueError("找不到所选场次，请重新打开导出窗口。")
+        records = LiveSessionJournal(path).all_records()
+        if len(records) != int(part_id.rsplit("-", 1)[1]):
+            raise OSError("分场记录读取不完整")
+        return records
 
     def clear(self) -> None:
         """清空当前动态记录账本并原地重置唯一文件。"""
@@ -185,6 +243,10 @@ class LiveSessionJournal:
                 tmp.replace(self.path)
             self._records.clear()
             self._dirty = False
+
+    def has_records(self) -> bool:
+        with self._lock:
+            return bool(self._records)
 
     def all_records(self) -> list[dict[str, str]]:
         """返回整场会议的完整有序记录列表。"""

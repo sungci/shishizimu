@@ -28,6 +28,35 @@ from core.web_host import AppError, WebHost, local_request
 
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_INPUT_PREFIX = "=== AUDIO INPUTS === "
+_INPUT_NAMES = {"system": "电脑声音", "mic": "麦克风"}
+_INPUT_STATES = ("active", "quiet", "recovering", "unavailable")
+
+
+def _input_status(line):
+    """Only allow the agent's two track labels and discrete states into web state."""
+    if len(line) > 128:
+        return None
+    try:
+        states = json.loads(line[len(_INPUT_PREFIX):])
+    except ValueError:
+        return None
+    if not isinstance(states, dict) or not states:
+        return None
+    if any(k not in _INPUT_NAMES or v not in _INPUT_STATES for k, v in states.items()):
+        return None
+    return states
+
+
+def _input_warning(states):
+    issues = {"recovering": "正在恢复", "unavailable": "不可用"}
+    parts = [name + issues[states[key]] for key, name in _INPUT_NAMES.items() if states.get(key) in issues]
+    if not parts:
+        return ""
+    if len(parts) == 1 and len(states) == 2:
+        other = next(key for key, state in states.items() if state not in issues)
+        parts.append(f"仅采集{_INPUT_NAMES[other]}")
+    return "，".join(parts) + "。"
 
 _ASR_SPEC_MAP: dict[str, str] = {
     "large-v3-turbo": "faster-whisper large-v3-turbo（约 1.5 GB，高精度中英识别）",
@@ -253,6 +282,7 @@ class DesktopApp:
         self._audio_source = "agent_mix"
         self._audio_state = "idle"
         self._audio_message = ""
+        self._audio_inputs = {}
         self._audio_finished = threading.Event()
         self._audio_finished.set()
         self._audio_result = None
@@ -306,6 +336,7 @@ class DesktopApp:
                     "revision": self._revision, "form": self.form.copy(),
                     "port": self._sub_port if self._phase == "ready" else 0,
                     "audio": self._audio_state, "audio_message": self._audio_message,
+                    "audio_inputs": self._audio_inputs.copy(),
                     "models": {k: cfg.get(k) for k in ("tier", "refine_tier", "asr_model")},
                     "logs": list(self._logs)}
 
@@ -417,7 +448,7 @@ class DesktopApp:
             if self._phase != "ready" or not self._sub_port:
                 raise AppError("正在准备字幕服务。", 503)
             port, cookie, bearer = self._sub_port, self._cookie, self._bearer
-        if method == "POST" and not (cookie or bearer):
+        if (method == "POST" or path == "/export/defaults") and not (cookie or bearer):
             _, _, cookie = local_request(port, "GET", "/subtitle")
             with self._lock:
                 if port == self._sub_port:
@@ -444,6 +475,7 @@ class DesktopApp:
                                 env=self._service_env(), creationflags=_NO_WINDOW)
         self._agent_proc = proc
         self._audio_state, self._audio_message = "starting", "正在连接电脑声音和麦克风…"
+        self._audio_inputs = {}
         self._audio_result = None
         self._audio_finished = threading.Event()
         threading.Thread(target=DesktopApp._read_agent, args=(self, proc, self._audio_finished),
@@ -459,6 +491,12 @@ class DesktopApp:
                     confirmed = True
                 elif line.startswith("[警告] 仍有"):
                     last_warning = line[:80]
+                elif line.startswith(_INPUT_PREFIX):
+                    states = _input_status(line)
+                    with self._lock:
+                        if states and self._agent_proc is proc and self._audio_state == "recording":
+                            self._audio_inputs = states
+                            self._audio_message = _input_warning(states)
                 elif line.startswith("[采集]"):
                     with self._lock:
                         if self._agent_proc is proc and self._audio_state == "starting":
@@ -471,6 +509,7 @@ class DesktopApp:
                     self._audio_result = ok
                     self._agent_proc = None
                     self._audio_state = "idle" if ok else "error"
+                    self._audio_inputs = {}
                     self._audio_message = last_warning if ok else "收音中断或未收到末句确认，请检查音频设备和最后几条字幕。"
         finally:
             finished.set()
@@ -484,6 +523,8 @@ class DesktopApp:
                 return
             finished = self._audio_finished
             self._audio_state = "stopping"
+            self._audio_inputs = {}
+            self._audio_message = ""
             try:
                 if proc.stdin:
                     proc.stdin.close()
@@ -500,6 +541,7 @@ class DesktopApp:
             self._sub_port = 0
             self._cookie = self._bearer = ""
             self._audio_state, self._audio_message = "idle", ""
+            self._audio_inputs = {}
         terminate_process_tree(proc)
 
     def _apply(self, form, repair):

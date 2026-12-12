@@ -20,7 +20,7 @@ class AppError(Exception):
 # Restrict forwarding to the exact REST methods used by the subtitle page.
 # Audio and caption frames go directly to the ASR WebSocket, never through this server.
 READ = {"/health", "/export/defaults"}
-WRITE = {"/config", "/export", "/export/open-dir", "/export/pick-dir", "/journal/clear"}
+WRITE = {"/config", "/export", "/export/open-dir", "/export/pick-dir", "/journal/clear", "/journal/split"}
 
 
 def local_request(port, method, path, body=None, *, cookie="", bearer="", timeout=8):
