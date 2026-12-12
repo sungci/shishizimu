@@ -1,4 +1,4 @@
-"""实时字幕1.0 环境自检（跨平台、零第三方依赖）。
+"""实时字幕 环境自检（跨平台、零第三方依赖）。
 
 逐项检查 Python 版本、依赖包、ffmpeg、llama-server、GGUF 模型、资源文件、
 端口占用与 .env 配置，并给出可执行的修复建议。
@@ -25,6 +25,7 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
+from core import APP_DISPLAY_NAME
 from core.paths import APP_DIR, find_ffmpeg, find_gguf, find_llama_server, install_hint
 
 OK = "OK"
@@ -144,7 +145,7 @@ def summarize(checks: Sequence[dict[str, str]]) -> dict[str, Any]:
 
 def format_report(checks: Sequence[dict[str, str]], summary: dict[str, Any]) -> str:
     """生成人类可读的完整报告。"""
-    lines = ["=== 实时字幕1.0 环境自检 ===", ""]
+    lines = [f"=== {APP_DISPLAY_NAME} 环境自检 ===", ""]
     for check in checks:
         lines.append(f"[{check['status']}] {check['name']}：{check['detail']}")
         if check.get("fix"):
@@ -310,7 +311,7 @@ def run_checks() -> list[dict[str, str]]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """命令行入口。返回进程退出码。"""
-    parser = argparse.ArgumentParser(description="实时字幕1.0 环境自检")
+    parser = argparse.ArgumentParser(description=f"{APP_DISPLAY_NAME} 环境自检")
     parser.add_argument("--json", action="store_true", help="输出结构化 JSON")
     parser.add_argument("--quiet", action="store_true", help="只输出异常项（启动前快速检查）")
     args = parser.parse_args(argv)

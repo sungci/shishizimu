@@ -10,9 +10,10 @@ import os
 import subprocess
 from pathlib import Path
 
+from . import APP_DISPLAY_NAME
 from .paths import is_windows
 
-DEFAULT_SHORTCUT_NAME = "实时字幕 1.0"
+DEFAULT_SHORTCUT_NAME = APP_DISPLAY_NAME
 
 
 def resolve_desktop_dir() -> Path:
@@ -80,7 +81,7 @@ def create_shortcut(
     working_dir: str | Path | None = None,
     arguments: str = "",
     icon_path: str | Path | None = None,
-    description: str = "实时字幕 1.0 - 本地双语实时字幕与会议记录",
+    description: str = f"{APP_DISPLAY_NAME} - 本地双语实时字幕与会议记录",
 ) -> Path:
     """创建桌面快捷方式（Windows 下生成 .lnk，非 Windows 返回预期路径仅做兜底）。"""
     target = Path(target_path).expanduser().resolve()

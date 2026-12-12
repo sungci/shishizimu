@@ -3,6 +3,8 @@
 用 TestClient + mock 的 TranscriptionEngine/AudioProcessor/httpx，
 不加载真实 Whisper/CUDA 模型即可完整验证服务端行为。
 """
+import asyncio
+import json
 import importlib.util
 import sys
 import tempfile
@@ -90,6 +92,7 @@ class TestServerApp(unittest.TestCase):
         self.srv.MAX_SESSIONS = 2
         self.srv.sessions = 0
         self.srv._latest_broadcast = {}
+        self.srv._latest_desktop = {}
         self.srv._watchers.clear()
         self.srv.MT_DEBOUNCE = 0.0
         self.srv.CIRCUIT_THRESHOLD = 3
@@ -139,7 +142,7 @@ class TestServerApp(unittest.TestCase):
 
             sub = client.get("/subtitle")
             self.assertEqual(sub.status_code, 200)
-            self.assertIn("实时字幕1.0", sub.text)
+            self.assertIn("实时字幕 1.2.0", sub.text)
 
     def test_local_subtitle_page_establishes_write_session(self):
         client, _ = self._make_client()
@@ -551,23 +554,78 @@ class TestServerApp(unittest.TestCase):
             self.assertEqual(res, "")
             self.assertEqual(mock_client.post.call_count, 0)
 
-    def test_select_asr_strategy_handles_cpu_torch_with_cublas12(self):
+    def test_desktop_audio_reports_live_stalled_then_disconnected(self):
         srv = self.srv
-        with mock.patch.object(srv, "ASR_DEVICE", "cpu"):
-            self.assertEqual(srv._select_asr_strategy(), ("simulstreaming", "whisper", True))
-        with mock.patch.object(srv, "ASR_DEVICE", "auto"), \
-             mock.patch.object(srv, "cublas12_available", return_value=False):
-            self.assertEqual(srv._select_asr_strategy(), ("simulstreaming", "whisper", True))
-        with mock.patch.object(srv, "ASR_DEVICE", "auto"), \
-             mock.patch.object(srv, "ASR_POLICY", "auto"), \
-             mock.patch.object(srv, "cublas12_available", return_value=True), \
-             mock.patch("torch.cuda.is_available", return_value=False):
-            self.assertEqual(srv._select_asr_strategy(), ("localagreement", "faster-whisper", False))
-        with mock.patch.object(srv, "ASR_DEVICE", "auto"), \
-             mock.patch.object(srv, "ASR_POLICY", "auto"), \
-             mock.patch.object(srv, "cublas12_available", return_value=True), \
-             mock.patch("torch.cuda.is_available", return_value=True):
-            self.assertEqual(srv._select_asr_strategy(), ("simulstreaming", "faster-whisper", False))
+        state = srv.SessionState(desktop_source="system")
+        with mock.patch.object(srv, "_active_sessions", {123: state}):
+            self.assertFalse(srv._desktop_audio()["receiving"])
+            state.last_audio = srv.time.monotonic()
+            self.assertEqual(srv._desktop_audio(), {"source": "system", "receiving": True, "signal": False})
+            state.last_signal = state.last_audio
+            self.assertTrue(srv._desktop_audio()["signal"])
+            state.last_audio -= 10
+            self.assertFalse(srv._desktop_audio()["receiving"])
+        self.assertIsNone(srv._desktop_audio())
+
+    def test_day_contradiction_retries_once_with_original_glossary_and_flags_persistent_errors(self):
+        srv = self.srv
+        bad = mock.Mock()
+        bad.json.return_value = {"choices": [{"message": {"content": "This afternoon."}}]}
+        good = mock.Mock()
+        good.json.return_value = {"choices": [{"message": {"content": "Tomorrow afternoon."}}]}
+        client = mock.AsyncMock()
+        client.post.side_effect = [bad, good]
+        src = "明天下午开会。"
+        with mock.patch.object(srv, "_mt_client", client), mock.patch.object(srv, "MT_RETRIES", 1):
+            self.assertEqual(asyncio.run(srv.translate_one(src)), "Tomorrow afternoon.")
+        first, second = [call.kwargs["json"]["messages"][0]["content"] for call in client.post.await_args_list]
+        self.assertTrue(second.endswith(first))
+        self.assertIn("tomorrow", second)
+        self.assertEqual(srv.mt_state.retries, 1)
+        state = srv.SessionState()
+        row = {"text": src, "speaker": 1}
+        state.text_translations[srv._text_cache_key(src)] = "This afternoon."
+        srv.fill_translations({"lines": [row]}, state)
+        self.assertTrue(row.get("date_warning"))
+        self.assertIsNone(srv.conflicting_day("今天和明天", "Today", "英语"))
+        self.assertIsNone(srv.conflicting_day("今天下午", "This afternoon", "英语"))
+        self.assertIsNone(srv.conflicting_day("明天", "Next Friday", "英语"))
+        self.assertEqual(srv.conflicting_day("Tomorrow afternoon", "今天下午", "简体中文"), ("Tomorrow", "明天"))
+
+    def test_growing_source_never_carries_a_prefix_translation(self):
+        srv = self.srv
+        state = srv.SessionState()
+        line = {"start": "00:01", "text": "合同已批准", "speaker": 1}
+        state.translations[srv._cache_key(line, line["text"])] = "Approved."
+        srv.fill_translations({"lines": [line]}, state)
+        self.assertEqual(line["translation"], "Approved.")
+        line["text"] += "的说法并不准确。"
+        srv.fill_translations({"lines": [line]}, state)
+        self.assertFalse(line.get("translation"))
+
+    def test_finish_drains_more_than_one_batch_and_keeps_refine(self):
+        srv = self.srv
+        async def scenario():
+            raws = [dict(speaker=1 + i % 2, start=str(4*i), end=str(4*i + 2),
+                         text=f"会议讨论第{i}个问题。") for i in range(15)]
+            state = srv.SessionState(epoch=1)
+            srv._update_frame(state, srv._prepare_frame(state, {"lines": raws}))
+            async def translate(text, *args, **kwargs):
+                await asyncio.sleep(0)
+                return "ok " + text
+            with mock.patch.object(srv, "translate_one", side_effect=translate), \
+                    mock.patch.object(srv, "refine_asr_text", side_effect=lambda text, **kw: text) as refine:
+                await srv._finish_translations(state)
+            self.assertEqual(len(srv.journal.all_records()), len(raws))
+            self.assertTrue(all(item["dst"] for item in srv.journal.all_records()))
+            self.assertEqual(refine.await_count, len(raws))
+        asyncio.run(scenario())
+
+    def test_runtime_policy_and_device_in_health(self):
+        health = asyncio.run(self.srv.health())
+        data = json.loads(health.body)
+        self.assertIn(data["asr_device"], ("cuda", "cpu"))
+        self.assertEqual(data["policy"], self.srv._runtime.policy)
 
     def test_postprocess_simplifies_zh_and_drops_hallucinations(self):
         _FakeAudioProcessor.scripted_frames = [
@@ -612,6 +670,22 @@ class TestServerApp(unittest.TestCase):
             self.assertFalse(r.json()["denoise"])
             self.assertEqual(self.srv.resolve_target_lang("今天天气真好"), "英语")
             self.assertEqual(self.srv.resolve_target_lang("Hello everyone"), "简体中文")
+
+    def test_desktop_viewer_does_not_replay_browser_capture(self):
+        srv = self.srv
+        viewer = mock.Mock()
+        viewer.query_params = {"desktop": "1"}
+        viewer.send_json = mock.AsyncMock()
+        state = srv.SessionState(desktop_source="mix", input_ended=True)
+        frame = {"session_epoch": 1, "journal_revision": srv._journal_revision, "lines": []}
+        with mock.patch.object(srv, "_active_sessions", {1: state}), mock.patch.object(srv, "_watchers", {viewer}):
+            asyncio.run(srv._broadcast_watchers(frame))
+            asyncio.run(srv._broadcast_watchers(dict(frame, session_epoch=2)))
+            viewer.send_json.assert_awaited_once_with(frame)
+            self.assertEqual(srv._latest_desktop, frame)
+            self.assertIsNone(srv._desktop_audio())
+            asyncio.run(srv._broadcast_watchers({"journal_revision": srv._journal_revision, "lines": []}))
+            self.assertEqual(viewer.send_json.await_count, 2)
 
     def test_watch_endpoint_receives_asr_broadcast(self):
         _FakeAudioProcessor.scripted_frames = [
@@ -741,6 +815,8 @@ class TestServerApp(unittest.TestCase):
         state = srv.SessionState()
         echo = "用简体中文和规范标点。"
         frame = srv._prepare_frame(state, {"lines": [{"speaker": -2}], "buffer_transcription": echo})
+        self.assertEqual(frame["buffer_transcription"], "")
+        frame = srv._prepare_frame(state, {"lines": [], "buffer_transcription": "这项是简体中文和规范标点。"})
         self.assertEqual(frame["buffer_transcription"], "")
         frame = srv._prepare_frame(state, {"lines": [], "buffer_transcription": "我们讨论如何" + echo})
         self.assertEqual(frame["buffer_transcription"], "我们讨论如何" + echo)

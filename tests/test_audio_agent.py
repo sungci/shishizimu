@@ -99,6 +99,23 @@ class TestAudioAgent(unittest.TestCase):
             chosen = audio_agent.resolve_loopback(spk)
         self.assertIs(chosen, lb_dev)
 
+    def test_windows_loopback_never_substitutes_physical_microphone(self):
+        mic = SimpleNamespace(id="same", isloopback=False, name="USB")
+        devices = SimpleNamespace(all_microphones=lambda **kw: [mic], get_microphone=lambda **kw: mic)
+        with mock.patch.object(audio_agent, "sc", devices), mock.patch.object(sys, "platform", "win32"):
+            with self.assertRaisesRegex(RuntimeError, "系统回放"):
+                audio_agent.resolve_loopback(SimpleNamespace(id="same", name="USB"))
+
+    def test_mix_keeps_system_when_mic_cannot_open_and_releases_it(self):
+        system, mic = mock.MagicMock(), mock.MagicMock()
+        mic.__enter__.side_effect = OSError("device busy")
+        with audio_agent.open_recorders([("system", system, 1), ("mic", mic, 1)]) as active:
+            self.assertEqual(active, [("system", system, 1)])
+        system.__exit__.assert_called_once()
+        with self.assertRaises(RuntimeError):
+            with audio_agent.open_recorders([("mic", mic, 1)]):
+                self.fail("missing mic")
+
     def test_receiver_prints_delayed_translation_when_backfilled(self):
         frames = [
             json.dumps({"type": "config"}),

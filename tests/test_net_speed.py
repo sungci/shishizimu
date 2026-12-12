@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests._bootstrap import ROOT
+from tests._bootstrap import ROOT, complete_hf_snapshot
 
 sys.path.insert(0, str(ROOT))
 
@@ -240,6 +240,7 @@ class TestNetSpeedRacing(unittest.TestCase):
                 captured_envs.append(dict(env or {}))
                 snap = inst / "models" / ".cache" / "huggingface" / "hub" / hf_repo_dir_name("small") / "snapshots" / "r1"
                 snap.mkdir(parents=True, exist_ok=True)
+                complete_hf_snapshot(snap)
                 (snap / "model.bin").write_bytes(b"ok")
                 return 0
 

@@ -183,6 +183,9 @@ def _can_load_dll(dll_name: str) -> bool:
         return False
 
 
+_dll_handles: dict[str, object] = {}
+
+
 def ensure_cuda_dll_dirs() -> list[str]:
     """On Windows, expose CUDA 12 runtime DLL dirs (e.g. from llama-server) to ctranslate2."""
     if not is_windows() or _can_load_dll("cublas64_12.dll"):
@@ -208,9 +211,9 @@ def ensure_cuda_dll_dirs() -> list[str]:
         seen.add(key)
         if not ((cand / "cublas64_12.dll").is_file() or (cand / "cudnn64_9.dll").is_file()):
             continue
-        if hasattr(os, "add_dll_directory"):
+        if hasattr(os, "add_dll_directory") and key not in _dll_handles:
             try:
-                os.add_dll_directory(key)
+                _dll_handles[key] = os.add_dll_directory(key)
             except OSError:
                 pass
         if key not in path_parts:
@@ -256,15 +259,17 @@ def hf_repo_dir_name(model_size: str) -> str:
 
 
 def hf_model_cached(model_size: str, cache_dir: Path | None = None) -> bool:
-    """Return True when faster-whisper HF model.bin exists and is non-empty locally."""
+    """Require a usable offline snapshot, including its tokenizer and revision."""
     hub = cache_dir if cache_dir is not None else hf_hub_cache_dir()
     repo = hub / hf_repo_dir_name(model_size)
-    if not repo.is_dir():
+    try:
+        # Hub looks up refs/main before resolving cached files offline. An
+        # unrelated older snapshot cannot repair a broken current revision.
+        rev = (repo / "refs" / "main").read_text(encoding="utf-8").strip()
+        if not rev or rev in (".", "..") or Path(rev).name != rev:
+            return False
+        snap = repo / "snapshots" / rev
+        return all(p.is_file() and p.stat().st_size > 0
+                   for p in (snap / "model.bin", snap / "config.json", snap / "tokenizer.json"))
+    except (OSError, ValueError):
         return False
-    for model_bin in repo.glob("snapshots/*/model.bin"):
-        try:
-            if model_bin.is_file() and model_bin.stat().st_size > 0:
-                return True
-        except OSError:
-            continue
-    return False

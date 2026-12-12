@@ -196,7 +196,7 @@ class TestCudaDllDiscovery(unittest.TestCase):
 
     def test_ensure_cuda_dll_dirs_adds_llama_server_parent(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             dll_dir = root / "inference"
             dll_dir.mkdir()
             (dll_dir / "llama-server.exe").write_bytes(b"exe")

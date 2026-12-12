@@ -24,10 +24,12 @@ Web 端会议可优先用 subtitle.html 的 getDisplayMedia，无需本代理。
   python audio_agent.py --source mix --speaker "扬声器" --mic "麦克风"
 """
 import argparse
+from contextlib import ExitStack, contextmanager
 import asyncio
 import json
 import os
 import signal
+import threading
 import sys
 
 np = None
@@ -116,7 +118,8 @@ def resolve_loopback(spk):
             by_id = [m for m in mics if getattr(m, "id", None) == spk_id]
             if by_id:
                 lb = [m for m in by_id if getattr(m, "isloopback", False)]
-                return lb[0] if lb else by_id[0]
+                if lb:
+                    return lb[0]
         by_name_lb = [
             m for m in mics
             if getattr(m, "isloopback", False) and getattr(m, "name", None) == spk.name
@@ -124,7 +127,10 @@ def resolve_loopback(spk):
         if by_name_lb:
             return by_name_lb[0]
     target = str(spk_id) if spk_id else str(spk.name)
-    return sc.get_microphone(id=target, include_loopback=True)
+    candidate = sc.get_microphone(id=target, include_loopback=True)
+    if sys.platform == "win32" and not getattr(candidate, "isloopback", False):
+        raise RuntimeError("找不到对应的系统回放通道。请检查输出设备或改用浏览器标签页。")
+    return candidate
 
 
 def build_recorders(args):
@@ -141,11 +147,33 @@ def build_recorders(args):
         out.append(("system", loopback.recorder(
             samplerate=args.rate, blocksize=args.frames), args.gain_system))
     if args.source in ("mic", "mix"):
-        mic = resolve_mic(args.mic)
-        print(f"[设备] 麦克风={mic.name}", flush=True)
-        out.append(("mic", mic.recorder(
-            samplerate=args.rate, blocksize=args.frames), args.gain_mic))
+        try:
+            mic = resolve_mic(args.mic)
+            print(f"[设备] 麦克风={mic.name}", flush=True)
+            out.append(("mic", mic.recorder(
+                samplerate=args.rate, blocksize=args.frames), args.gain_mic))
+        except Exception as exc:
+            if args.source != "mix":
+                raise
+            print(f"[警告] 麦克风不可用，仅采集电脑声音 ({exc})", flush=True)
     return out
+
+
+@contextmanager
+def open_recorders(recorders):
+    """Always release earlier devices if the second endpoint cannot open."""
+    active = []
+    with ExitStack() as stack:
+        for label, rec, gain in recorders:
+            try:
+                stack.enter_context(rec)
+            except Exception as exc:
+                if label != "mic" or not active:
+                    raise RuntimeError(f"音频设备无法打开 ({label})，请检查设备和权限。{exc}") from exc
+                print(f"[警告] 麦克风无法打开，仅采集电脑声音 ({exc})", flush=True)
+                continue
+            active.append((label, rec, gain))
+        yield active
 
 
 def capture_chunk(recorders, frames):
@@ -187,6 +215,8 @@ async def receiver(ws, args, done: asyncio.Event):
                 continue
             kind = msg.get("type")
             if kind == "ready_to_stop":
+                if msg.get("untranslated"):
+                    print(f"[警告] 仍有 {msg['untranslated']} 句没有译文，原文已保留。", flush=True)
                 break
             if kind == "error":
                 print(f"[错误] {msg.get('error')}", flush=True)
@@ -230,7 +260,6 @@ async def receiver(ws, args, done: asyncio.Event):
 async def run(args):
     recorders = build_recorders(args)
 
-    entered = []
     loop = asyncio.get_running_loop()
     stop = asyncio.Event()
     done = asyncio.Event()
@@ -244,6 +273,14 @@ async def run(args):
     except (NotImplementedError, RuntimeError):
         signal.signal(signal.SIGINT, lambda *_: loop.call_soon_threadsafe(on_sigint))
 
+    if args.managed:
+        def wait_for_parent():
+            # EOF arrives both on Stop and on unexpected launcher exit.
+            sys.stdin.buffer.read(1)
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(stop.set)
+        threading.Thread(target=wait_for_parent, daemon=True).start()
+
     from urllib.parse import urlencode
     # The console already deduplicates by start/text, so only changed lines are needed.
     params = {"mode": "full", "language": args.language, "delta": "1", "patches": "1"}
@@ -252,18 +289,16 @@ async def run(args):
     token = getattr(args, "token", "") or os.getenv("ACCESS_TOKEN", "")
     if token:
         params["token"] = token
-    sep = "&" if "?" in args.url else "?"
-    uri = f"{args.url}{sep}{urlencode(params)}"
-
-    for _, rec, _ in recorders:
-        rec.__enter__()
-        entered.append(rec)
-
-    try:
+    with ExitStack() as devices:
+        recorders = devices.enter_context(open_recorders(recorders))
+        active_source = "mix" if len(recorders) > 1 else recorders[0][0]
+        params["desktop_source"] = active_source
+        sep = "&" if "?" in args.url else "?"
+        uri = f"{args.url}{sep}{urlencode(params)}"
         try:
             async with websockets.connect(uri, max_size=None, ping_interval=20) as ws:
                 print(f"[连接] {args.url}", flush=True)
-                print(f"[采集] source={args.source} rate={args.rate}Hz frames={args.frames} "
+                print(f"[采集] source={active_source} rate={args.rate}Hz frames={args.frames} "
                       f"gains=system:{args.gain_system}/mic:{args.gain_mic}", flush=True)
                 recv_task = asyncio.create_task(receiver(ws, args, done))
 
@@ -273,13 +308,14 @@ async def run(args):
                     except Exception as exc:
                         print(f"[采集异常] {exc}", flush=True)
                         break
-                    if ws_is_closed(ws):
+                    if stop.is_set() or ws_is_closed(ws):
                         break
                     try:
                         await ws.send(chunk)
                     except Exception:
                         break
 
+                devices.close()  # Release mic and loopback before waiting for the last translation.
                 # 发送空帧通知服务端会话结束，等待最终快照
                 try:
                     if not ws_is_closed(ws):
@@ -287,28 +323,24 @@ async def run(args):
                 except Exception:
                     pass
                 try:
-                    await asyncio.wait_for(recv_task, timeout=10)
+                    await asyncio.wait_for(recv_task, timeout=30)
                 except asyncio.TimeoutError:
                     recv_task.cancel()
+                    raise RuntimeError("未收到末句翻译确认，请检查最后几条记录。")
         except OSError as exc:
             raise RuntimeError(
                 f"无法连接字幕服务 {args.url}（请先运行 python start.py 启动服务）：{exc}"
             ) from exc
-    finally:
-        for rec in entered:
-            try:
-                rec.__exit__(None, None, None)
-            except Exception:
-                pass
 
 
 def parse_args():
     p = argparse.ArgumentParser(description="Hy MT3 字幕本地音频采集代理（WASAPI 环回）")
+    p.add_argument("--managed", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--source", choices=["system", "mic", "mix"], default="mix",
                    help="system=系统输出(对方声音)；mic=麦克风；mix=两者混音（默认）")
     p.add_argument("--url", default="ws://127.0.0.1:8000/asr", help="字幕服务 WebSocket 地址")
     p.add_argument("--token", default="", help="访问令牌（可选，也可通过 ACCESS_TOKEN 环境变量）")
-    p.add_argument("--language", default="zh", help="ASR 语言代码")
+    p.add_argument("--language", default=os.getenv("ASR_LANG", "zh"), help="ASR 语言代码")
     p.add_argument("--context", default="", help="ASR 上下文（专有名词，提升识别率）")
     p.add_argument("--speaker", default="", help="播放设备名（--list-devices 查看）")
     p.add_argument("--mic", default="", help="麦克风设备名（--list-devices 查看）")

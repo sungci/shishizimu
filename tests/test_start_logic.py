@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests._bootstrap import ROOT
+from tests._bootstrap import ROOT, complete_hf_snapshot
 
 sys.path.insert(0, str(ROOT))
 
@@ -109,6 +109,7 @@ class TestAsrCacheDetection(unittest.TestCase):
 
     def _make_hf_complete(self, size: str = "small", nonempty: bool = True) -> None:
         snap = self._make_snapshot(size)
+        complete_hf_snapshot(snap)
         (snap / "model.bin").write_bytes(b"x" * 100 if nonempty else b"")
 
     def _make_pt(self, size: str = "small", content: bytes | None = None) -> Path:
@@ -157,10 +158,11 @@ class TestAsrCacheDetection(unittest.TestCase):
         self.assertFalse(self._cached("small"))
 
     def test_multiple_snapshots_any_valid(self):
-        """多个 snapshot 目录中任一有非空 model.bin 即视为 HF 完整。"""
+        """只允许使用 refs/main 指向的完整快照。"""
         for name in ("aaa", "bbb"):
             snap = self.cache / "models--Systran--faster-whisper-small" / "snapshots" / name
             snap.mkdir(parents=True, exist_ok=True)
+            complete_hf_snapshot(snap)
         # 第一个空，第二个非空
         (self.cache / "models--Systran--faster-whisper-small" / "snapshots" / "aaa"
          / "model.bin").write_bytes(b"")
@@ -168,6 +170,15 @@ class TestAsrCacheDetection(unittest.TestCase):
          / "model.bin").write_bytes(b"x" * 100)
         self._make_pt("small")
         self.assertTrue(self._cached("small"))
+
+        complete_hf_snapshot(snap.parent / "aaa")
+        self.assertFalse(self._cached("small"))
+
+    def test_incomplete_tokenizer_is_not_offline_ready(self):
+        self._make_hf_complete()
+        self._make_pt()
+        (self._make_snapshot("small") / "tokenizer.json").write_bytes(b"")
+        self.assertFalse(self._cached())
 
     def test_other_size_pt_path_is_checked(self):
         """不同 size 检查对应 <size>.pt，不能错查 small.pt。"""
@@ -390,6 +401,7 @@ class TestReshapeAndStageTracker(unittest.TestCase):
             hub = Path(tmp)
             snap = hub / "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo" / "snapshots" / "rev1"
             snap.mkdir(parents=True)
+            complete_hf_snapshot(snap)
             (snap / "model.bin").write_bytes(b"turbo")
             self.assertTrue(start._hf_model_cached("large-v3-turbo", cache_dir=hub))
 

@@ -26,7 +26,12 @@ class Hardware:
 
     @property
     def has_nvidia(self) -> bool:
-        return self.has_gpu and "(metal)" not in self.gpu_name.lower()
+        return bool(re.search(r"\b(nvidia|geforce|quadro|tesla|rtx|gtx)\b", self.gpu_name, re.I))
+
+    @property
+    def balanced_cpu_asr(self) -> str:
+        # Usable memory often excludes the iGPU reservation on 8/16 GB laptops.
+        return "small" if self.ram_gb >= 12 else "base" if self.ram_gb >= 6 else "tiny"
 
     @property
     def gpu_vram_enough_7b(self) -> bool:
@@ -44,15 +49,9 @@ class Hardware:
         elif self.has_gpu and self.vram_gb >= 3.5:
             tier, ngl, asr_model = "1.8b", 99, "small"
             note = "GPU >=3.5GB: 1.8B Q4_K_M full GPU offload - best latency for subtitles."
-        elif self.ram_gb >= 12:
-            tier, ngl, asr_model = "1.8b", 0, "small"
-            note = "No usable GPU but RAM>=12GB: 1.8B on CPU; expect slower output."
-        elif self.ram_gb >= 6:
-            tier, ngl, asr_model = "1.8b", 0, "base"
-            note = "Low RAM: 1.8B on CPU with base ASR to reduce memory pressure."
         else:
-            tier, ngl, asr_model = "1.8b", 0, "tiny"
-            note = "Minimal RAM: 1.8B CPU + tiny ASR. Consider a stronger machine."
+            tier, ngl, asr_model = "1.8b", 0, self.balanced_cpu_asr
+            note = f"CPU mode: 1.8B with {asr_model} ASR, selected for {self.ram_gb:.1f} GB RAM."
         return {
             "tier": tier,
             "model_file": f"Hy-MT3-{('7B' if tier == '7b' else '1.8B')}-Q4_K_M.gguf",
@@ -69,6 +68,14 @@ def _win_flags() -> int:
 def _ram_gb() -> float:
     try:
         if is_windows():
+            import ctypes
+            class MemoryStatus(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32),
+                            ("physical", ctypes.c_uint64), ("other", ctypes.c_uint64 * 6)]
+            status = MemoryStatus()
+            status.length = ctypes.sizeof(status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return round(status.physical / (1024 ** 3), 1)
             out = subprocess.check_output(
                 ["powershell", "-NoProfile", "-Command",
                  "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory"],
@@ -99,10 +106,10 @@ def _nvidia() -> tuple[str, float]:
     try:
         out = subprocess.check_output(
             ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
-            stderr=subprocess.DEVNULL, text=True, timeout=10,
+            stderr=subprocess.DEVNULL, text=True, timeout=3,
             creationflags=_win_flags())
         line = out.strip().splitlines()[0]
-        parts = [p.strip() for p in line.split(",")]
+        parts = [p.strip() for p in line.rsplit(",", 1)]
         return parts[0], round(float(parts[1]) / 1024, 1)
     except Exception:
         return "", 0.0

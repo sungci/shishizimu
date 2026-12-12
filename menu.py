@@ -1,4 +1,4 @@
-"""实时字幕1.0 中文交互式主菜单（由纯 ASCII 启动器调用）。
+"""实时字幕 中文交互式主菜单（由纯 ASCII 启动器调用）。
 
 bat 启动器只负责设置 UTF-8 代码页与定位工作目录，所有中文交互提示都在这里
 由 Python 输出，从根上避免 cmd 按 CP936 解析 UTF-8 bat 字节流造成的乱码。
@@ -18,6 +18,7 @@ import time
 from typing import Sequence
 
 import doctor
+from core import APP_DISPLAY_NAME
 from core.hardware import detect, describe
 from core.paths import APP_DIR, find_llama_server
 
@@ -90,7 +91,7 @@ def format_menu() -> str:
     lines = [
         "",
         " " + "=" * 60,
-        "                    实时字幕 1.0",
+        f"                    {APP_DISPLAY_NAME}",
         "             Realtime Bilingual Subtitle (Local)",
         " " + "=" * 60,
         "",
@@ -198,7 +199,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             choice = input("  请输入序号后回车 [0-5]: ")
         except (EOFError, KeyboardInterrupt):
-            print("\n  已退出「实时字幕1.0」。")
+            print("\n  已退出「实时字幕」。")
             return 0
 
         action = resolve_action(choice)
@@ -208,7 +209,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 time.sleep(2)
             continue
         if action == "quit":
-            print("\n  已退出「实时字幕1.0」。\n")
+            print("\n  已退出「实时字幕」。\n")
             return 0
 
         try:

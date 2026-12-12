@@ -41,7 +41,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.websockets import WebSocketDisconnect as StarletteWebSocketDisconnect
 
+from core import __version__
 from core.asr_post import clean_asr_text
+from core.asr_runtime import detect_runtime
 from core.audio_prep import AudioPreprocessor
 from core.env import load_env
 from core.exporter import (
@@ -66,15 +68,22 @@ from core.glossary import (
 )
 from core.paths import (
     cublas12_available, default_glossaries_dir, default_terms_path,
-    ensure_cuda_dll_dirs, hf_model_cached, prepend_bin_to_path,
+    hf_model_cached, prepend_bin_to_path,
 )
 from core.speaker import SpeakerDiarizer
+from core.translation_check import conflicting_day
 from core.wlk_compat import FrameReader, build_wlk_config, common_prefix_size
 from core.zh_conv import to_simplified
 
 load_env()
 prepend_bin_to_path()
-_cuda_dll_dirs = ensure_cuda_dll_dirs()
+# WLK delegates to device="auto". Set visibility before importing the CUDA
+# consumers, in this process only. The two llama servers keep their own devices.
+ASR_DEVICE = os.getenv("ASR_DEVICE", "auto").strip().lower()
+ASR_POLICY = os.getenv("ASR_POLICY", "auto").strip().lower()
+_gpu_runtime = ASR_DEVICE != "cpu" and cublas12_available()
+if not _gpu_runtime:
+    os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
 
 from whisperlivekit import AudioProcessor, TranscriptionEngine, get_inline_ui_html  # noqa: E402
 from whisperlivekit.config import WhisperLiveKitConfig  # noqa: E402
@@ -88,8 +97,6 @@ SOURCE_LANG_FULL = os.getenv("SOURCE_LANG", "中文")
 TARGET_LANG_FULL = os.getenv("TARGET_LANG", "英语")   # full name required by Hy MT3
 ASR_LANG = os.getenv("ASR_LANG", "zh")
 ASR_MODEL = os.getenv("ASR_MODEL", "small")
-ASR_DEVICE = os.getenv("ASR_DEVICE", "auto").strip().lower()
-ASR_POLICY = os.getenv("ASR_POLICY", "auto").strip().lower()
 AUDIO_DENOISE = os.getenv("AUDIO_DENOISE", "1") not in ("0", "false", "False")
 AUDIO_AGC = os.getenv("AUDIO_AGC", "1") not in ("0", "false", "False")
 SIMPLIFY_ZH = os.getenv("SIMPLIFY_ZH", "1") not in ("0", "false", "False")
@@ -156,45 +163,13 @@ engine: TranscriptionEngine | None = None
 # build_wlk_config 以当前安装版本实际支持的字段为准动态过滤并打中文 [警告]；
 # 切句等行为的降级说明见 core/wlk_compat.py 的 DEGRADATION_NOTES。
 # 保留这些字段是为了未来版本重新支持时无需改动本文件（版本自适应）。
-def _select_asr_strategy() -> tuple[str, str, bool]:
-    """Pick (backend_policy, backend, disable_fast_encoder) that actually works on this runtime.
-
-    In WLK 0.2.19, SimulStreaming's faster-whisper encoder outputs a CUDA StorageView
-    which crashes when torch is CPU-only (torch.cuda.is_available() == False).
-    When CUDA 12 cuBLAS is available (ctranslate2 GPU) but torch is CPU-only,
-    LocalAgreement + faster-whisper runs end-to-end on GPU without PyTorch CUDA.
-    """
-    if ASR_DEVICE == "cpu":
-        log.info("ASR_DEVICE=cpu: using SimulStreaming with CPU PyTorch whisper")
-        return "simulstreaming", "whisper", True
-
-    if not cublas12_available():
-        log.warning("[警告] 未找到 cublas64_12.dll，faster-whisper GPU 不可用；已自动回退到 CPU whisper 后端")
-        return "simulstreaming", "whisper", True
-
-    if _cuda_dll_dirs:
-        log.info("CUDA 12 DLLs loaded from: %s", ", ".join(_cuda_dll_dirs))
-
-    if ASR_POLICY in ("simulstreaming", "localagreement"):
-        return ASR_POLICY, "faster-whisper", False
-
-    try:
-        import torch
-        torch_cuda = bool(torch.cuda.is_available())
-    except Exception:
-        torch_cuda = False
-
-    if torch_cuda:
-        return "simulstreaming", "faster-whisper", False
-
-    log.warning(
-        "[警告] 检测到 torch 为 CPU 版而 ctranslate2 支持 GPU：SimulStreaming+faster-whisper "
-        "在 WLK 0.2.19 会因 StorageView 跨设备转换失败，已自动切换为 LocalAgreement + faster-whisper GPU 模式"
-    )
-    return "localagreement", "faster-whisper", False
-
-
-_asr_policy, _asr_backend, _disable_fast_encoder = _select_asr_strategy()
+_runtime = detect_runtime(ASR_MODEL, ASR_DEVICE, ASR_POLICY, cublas=_gpu_runtime)
+_asr_policy = _runtime.policy
+_asr_backend = _runtime.backend
+_disable_fast_encoder = _runtime.disable_fast_encoder
+log.info("ASR %s · %s · %s · %s", ASR_MODEL, _asr_policy, _asr_backend, _runtime.device)
+if ASR_DEVICE in ("gpu", "cuda") and _runtime.device != "cuda":
+    log.warning("CUDA 不可用，使用 CPU 和原选定的语音模型。")
 
 WLK_DESIRED_CONFIG = {
     "backend": _asr_backend,
@@ -695,11 +670,13 @@ async def translate_one(
     snap = snapshot or _get_glossary_snapshot()
     mt_state.requests += 1
     t0 = time.monotonic()
+    correction = ""
+    prior_result = ""
     for attempt in range(MT_RETRIES + 1):
         try:
             payload = {
                 "model": MT_MODEL,
-                "messages": [{"role": "user", "content": build_prompt(text, effective_target, snapshot=snap)}],
+                "messages": [{"role": "user", "content": correction + build_prompt(text, effective_target, snapshot=snap)}],
                 "temperature": 0.7,
                 "top_p": 0.6,
                 "max_tokens": MT_MAX_TOKENS,
@@ -711,6 +688,12 @@ async def translate_one(
             result = r.json()["choices"][0]["message"]["content"].strip()
             if SIMPLIFY_ZH and _is_zh_target(effective_target):
                 result = to_simplified(result)
+            conflict = conflicting_day(text, result, effective_target)
+            if conflict and attempt < MT_RETRIES and not correction:
+                prior_result = result
+                correction = f"请保留原文的相对日期，{conflict[0]} 对应 {conflict[1]}。\n"
+                mt_state.retries += 1
+                continue
             mt_state.latencies.append(time.monotonic() - t0)
             mt_state.ok += 1
             mt_state.consecutive_failures = 0
@@ -720,7 +703,10 @@ async def translate_one(
                 mt_state.retries += 1
                 await asyncio.sleep(0.2)
                 continue
-            log.warning("MT failed for %r: %s", text[:40], exc)
+            log.warning("MT request failed (%s)", type(exc).__name__)
+            if prior_result:
+                # Keep the first response visibly flagged if retranslation fails.
+                return prior_result
     mt_state.failed += 1
     mt_state.consecutive_failures += 1
     if mt_state.consecutive_failures >= CIRCUIT_THRESHOLD:
@@ -919,13 +905,13 @@ class SessionState:
     translations: OrderedDict = field(default_factory=OrderedDict)
     text_translations: OrderedDict = field(default_factory=OrderedDict)
     finalized_results: OrderedDict = field(default_factory=OrderedDict)
-    prefix_translations: dict = field(default_factory=dict)
     refined_texts: dict = field(default_factory=dict)
     text_refined: dict = field(default_factory=dict)
     same_lang_keys: set = field(default_factory=set)
     text_same_lang: set = field(default_factory=set)
     scheduled: set = field(default_factory=set)
     inflight: set = field(default_factory=set)
+    completed: int = 0
     latest_payload: dict = field(default_factory=dict)
     # 合并、切分和静音会使原始行、展示行和语音句序不同。只在安全的分段边界回退。
     fixed_raw: list[dict] = field(default_factory=list)
@@ -941,6 +927,10 @@ class SessionState:
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     dirty: asyncio.Event = field(default_factory=asyncio.Event)
     epoch: int = 0
+    desktop_source: str = ""
+    last_audio: float = 0.0
+    last_signal: float = 0.0
+    input_ended: bool = False
     raw_line_count: int = 0
     cleared_line_count: int = 0
     cleared_buffer: str = ""
@@ -1171,10 +1161,16 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
                     translation=cached, same_lang=False, refined_text=refined,
                 )
             continue
-        start_key = f"{tgt}|{ver}|{line.get('start', '')}"
-        prev = state.prefix_translations.get(start_key)
-        if prev and src.startswith(prev[0]):
-            line["translation"] = prev[1]
+        # A prefix can change meaning (including polarity) when the speaker
+        # finishes the sentence. Only exact source matches are safe to export.
+        line.pop("translation", None)
+    for line in speech_lines:
+        translated = line.get("translation")
+        src = line.get("refined_text") or line.get("text") or ""
+        if translated and conflicting_day(src, translated, resolve_target_lang(src, tgt)):
+            line["date_warning"] = True
+        else:
+            line.pop("date_warning", None)
     payload["buffer_translation"] = ""
     payload["mt_degraded"] = mt_state.degraded
     payload["target_lang"] = tgt
@@ -1293,7 +1289,7 @@ def schedule_translations(payload: dict, state: SessionState, *, speech_offset: 
     busy = mt_state.is_compute_congested(len(state.inflight))
     max_backlog = max(MT_MAX_CONCURRENCY * 2, 4)
 
-    # Committed segments without finalized result translate first, skipping refine under heavy load.
+    # Prioritize committed segments. Congestion delays the tail, not quality settings.
     for speech_idx, ln in _translation_candidates(state, speech_lines, speech_offset, include_tail=False):
         src = (ln.get("text") or "").strip()
         stable_key = (tgt, _stable_line_id(ln, speech_idx))
@@ -1304,7 +1300,7 @@ def schedule_translations(payload: dict, state: SessionState, *, speech_offset: 
             _cancel_debounce(state)
         if len(state.inflight) >= max_backlog:
             break
-        _launch_translation(src, state, ctx=ctx, allow_refine=not busy)
+        _launch_translation(src, state, ctx=ctx)
 
     # Under compute congestion, yield GPU to ASR & committed lines; flusher() backfills tail once free.
     if busy or not speech_lines:
@@ -1364,6 +1360,7 @@ async def _translate_task(
             state.text_refined[tkey] = refined_val
         effective_target = resolve_target_lang(effective_src, tgt)
         if _already_in_target_language(effective_src, effective_target):
+            state.completed += 1
             state.same_lang_keys.add(key)
             state.text_same_lang.add(tkey)
             state.translations[key] = ""
@@ -1384,6 +1381,7 @@ async def _translate_task(
             return
         result = await translate_one(effective_src, tgt, snapshot=snap)
         if result:
+            state.completed += 1
             state.same_lang_keys.discard(key)
             state.text_same_lang.discard(tkey)
             state.translations[key] = result
@@ -1401,10 +1399,6 @@ async def _translate_task(
                 old_tk, _ = state.text_translations.popitem(last=False)
                 state.text_refined.pop(old_tk, None)
                 state.text_same_lang.discard(old_tk)
-            state.prefix_translations[ctx.start_key] = (src, result)
-            if len(state.prefix_translations) > CACHE_MAX:
-                oldest = next(iter(state.prefix_translations))
-                state.prefix_translations.pop(oldest, None)
             while len(state.translations) > CACHE_MAX:
                 old_k, _ = state.translations.popitem(last=False)
                 state.refined_texts.pop(old_k, None)
@@ -1648,6 +1642,7 @@ _active_sessions: dict[int, SessionState] = {}
 _journal_revision = 0
 _watchers: set[WebSocket] = set()
 _latest_broadcast: dict = {}
+_latest_desktop: dict = {}
 
 
 def _wire_frame(websocket: WebSocket, payload: dict, offset: int, *,
@@ -1664,7 +1659,7 @@ def _wire_frame(websocket: WebSocket, payload: dict, offset: int, *,
 
 async def _broadcast_watchers(payload: dict, offset: int = 0, *,
                               edits: list | None = None, tail_from: int = 0) -> None:
-    global _latest_broadcast
+    global _latest_broadcast, _latest_desktop
     revision = payload.get("journal_revision")
     if revision != _journal_revision:
         return
@@ -1672,12 +1667,19 @@ async def _broadcast_watchers(payload: dict, offset: int = 0, *,
         offset = 0
         edits = None
     _latest_broadcast = payload
+    source = _active_sessions.get(payload.get("session_epoch"))
+    # A journal reset must reach every viewer, regardless of source.
+    desktop = "session_epoch" not in payload or bool(source and source.desktop_source)
+    if desktop:
+        _latest_desktop = payload
     if not _watchers:
         return
     dead: list[WebSocket] = []
     for ws in list(_watchers):
         if revision != _journal_revision:
             break
+        if not desktop and ws.query_params.get("desktop") == "1":
+            continue
         try:
             await ws.send_json(_wire_frame(ws, payload, offset, edits=edits, tail_from=tail_from))
         except Exception:
@@ -1733,14 +1735,28 @@ async def index():
     return HTMLResponse(get_inline_ui_html())
 
 
+def _desktop_audio() -> dict | None:
+    # A /watch connection alone tells us nothing about an audio device.
+    state = max((s for s in _active_sessions.values() if s.desktop_source and not s.input_ended),
+                key=lambda s: s.last_audio, default=None)
+    if state is None:
+        return None
+    now = time.monotonic()
+    return {"source": state.desktop_source,
+            "receiving": bool(state.last_audio and now - state.last_audio < 3),
+            "signal": bool(state.last_signal and now - state.last_signal < 6)}
+
+
 @app.get("/health")
 async def health():
     snap = _get_glossary_snapshot()
     return JSONResponse({
         "status": "ok",
+        "version": __version__,
         "engine": engine is not None,
         "backend": wlk_config.backend,
         "policy": _asr_policy,
+        "asr_device": _runtime.device,
         "asr_model": wlk_config.model_size,
         "asr_lang": ASR_LANG,
         "source": SOURCE_LANG_FULL,
@@ -1761,6 +1777,7 @@ async def health():
         "mt_ok": mt_state.ok,
         "mt_failed": mt_state.failed,
         "sessions": sessions,
+        "desktop_audio": _desktop_audio(),
     })
 
 
@@ -1776,6 +1793,7 @@ async def get_config():
         "glossaries": list(_cached_glossaries_list),
         "asr_model": wlk_config.model_size,
         "policy": _asr_policy,
+        "asr_device": _runtime.device,
         "denoise": AUDIO_DENOISE,
         "agc": AUDIO_AGC,
         "simplify_zh": SIMPLIFY_ZH,
@@ -1929,7 +1947,7 @@ async def get_export_defaults():
 
 @app.post("/journal/clear")
 async def clear_live_journal(request: Request):
-    """Explicitly clear the single rolling live ledger when user clicks '清屏'."""
+    """Explicitly clear the single rolling live ledger after user confirmation."""
     if not write_request_ok(request):
         return JSONResponse({"ok": False, "error": "invalid token"}, status_code=403)
     try:
@@ -1949,7 +1967,6 @@ async def clear_live_journal(request: Request):
         state.finalized_results.clear()
         state.translations.clear()
         state.text_translations.clear()
-        state.prefix_translations.clear()
         state.refined_texts.clear()
         state.text_refined.clear()
         state.same_lang_keys.clear()
@@ -2075,7 +2092,8 @@ def _prepare_frame(state: SessionState, payload: dict) -> dict:
     # Whisper may echo the end of its initial prompt before committing any speech.
     # Suppress only that draft. Never remove words from a committed source line.
     draft = payload.get("buffer_transcription") or ""
-    if (not state.fixed_speech and len(draft) >= 10 and _SIMPLIFIED_ZH_PROMPT.endswith(draft)
+    if (not state.fixed_speech and len(draft) >= 10
+            and (_SIMPLIFIED_ZH_PROMPT.endswith(draft) or re.fullmatch(r"这.{0,2}是简体中文和规范标点。", draft))
             and not any(line.get("speaker") != -2 for line in payload["lines"])):
         payload["buffer_transcription"] = ""
     state.raw_ends = [line.pop("_raw_end") for line in payload["lines"]]
@@ -2172,6 +2190,34 @@ async def _publish_frame(state: SessionState, websocket: WebSocket, frame: dict)
     await _broadcast_watchers(payload, offset, edits=edits, tail_from=tail_from)
 
 
+async def _finish_translations(state: SessionState) -> None:
+    """Drain successive batches, including a tail deferred by GPU congestion.
+
+    Waiting on a single snapshot of inflight misses the tasks scheduled after
+    that batch finishes. Stop when no progress is possible or the budget expires.
+    """
+    deadline = time.monotonic() + MT_TIMEOUT + 2
+    while state.latest_payload:
+        if not mt_state.degraded:
+            active = state.active_frame()
+            if _has_unscheduled_work(active, state, include_tail=True, speech_offset=state.fixed_speech):
+                schedule_translations(active, state, speech_offset=state.fixed_speech)
+            flush_pending_debounce(state)
+        pending = [task for task in state.inflight if not task.done()]
+        remaining = deadline - time.monotonic()
+        if not pending or remaining <= 0:
+            return
+        before = state.completed
+        _, waiting = await asyncio.wait(pending, timeout=remaining)
+        if waiting:
+            return
+        async with state.send_lock:
+            if state.latest_payload:
+                _update_frame(state, _refresh_frame(state))
+        if before == state.completed:
+            return
+
+
 async def flusher(state: SessionState, websocket: WebSocket, stop: asyncio.Event):
     """Push corrected snapshots when background translations complete, recover, or backfill after congestion."""
     was_degraded = False
@@ -2214,8 +2260,9 @@ async def watch_endpoint(websocket: WebSocket):
     await websocket.accept()
     _watchers.add(websocket)
     try:
-        if _latest_broadcast:
-            await websocket.send_json(_latest_broadcast)
+        latest = _latest_desktop if websocket.query_params.get("desktop") == "1" else _latest_broadcast
+        if latest and latest.get("journal_revision") == _journal_revision:
+            await websocket.send_json(latest)
         while True:
             await websocket.receive_text()
     except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
@@ -2251,6 +2298,9 @@ async def websocket_endpoint(websocket: WebSocket):
     diarizer = SpeakerDiarizer(enable=SPEAKER_DIARIZATION)
     log.info("[说话人] 分辨模式：%s", diarizer.mode)
     state = SessionState(epoch=journal.start_recording(), diarizer=diarizer)
+    source = websocket.query_params.get("desktop_source")
+    if source in ("system", "mic", "mix"):
+        state.desktop_source = source
     _active_sessions[state.epoch] = state
     processor = None
     result_task = stop = flush_task = None
@@ -2291,26 +2341,33 @@ async def websocket_endpoint(websocket: WebSocket):
         while True:
             message = await websocket.receive_bytes()
             if message:
+                if state.desktop_source:
+                    state.last_audio = time.monotonic()
+                    # Sample only a few PCM values for the input indicator. Never alter transmitted audio.
+                    sample = memoryview(message)[:min(len(message) & ~1, 1024)].cast("h")
+                    if any(abs(x) > 100 for x in sample[::8]):
+                        state.last_signal = state.last_audio
                 diarizer.feed_pcm16_bytes(message)
                 preprocessor.denoise = AUDIO_DENOISE
                 preprocessor.agc = AUDIO_AGC
                 message = preprocessor.process_pcm_bytes(message)
+            if not message:
+                state.input_ended = True
             await processor.process_audio(message)
             if not message:
                 break
         if result_task:
             await result_task
-        # drain outstanding translations before final snapshot
-        flush_pending_debounce(state)
-        if state.inflight:
-            await asyncio.wait(list(state.inflight), timeout=MT_TIMEOUT + 2)
+        await _finish_translations(state)
         async with state.send_lock:
             if state.latest_payload:
                 _update_frame(state, _refresh_frame(state))
             payload = state.latest_payload or {"lines": [], "journal_revision": _journal_revision}
             try:
                 await websocket.send_json(payload)
-                await websocket.send_json({"type": "ready_to_stop"})
+                incomplete = sum(1 for ln in payload["lines"] if ln.get("speaker") != -2
+                                 and ln.get("text") and not ln.get("translation") and not ln.get("same_lang"))
+                await websocket.send_json({"type": "ready_to_stop", "untranslated": incomplete})
             except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
                 pass
         await _broadcast_watchers(payload)

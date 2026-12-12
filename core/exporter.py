@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Sequence
 from xml.sax.saxutils import escape as xml_escape
 
+from . import APP_DISPLAY_NAME
 from .paths import APP_DIR, is_macos, is_windows
 
 VALID_FORMATS = ("docx", "txt", "md")
@@ -127,7 +128,7 @@ def render_txt(
     items = _normalize_records(records)
     dt = now or datetime.now()
     lines = [
-        f"实时字幕1.0 · {title}",
+        f"{APP_DISPLAY_NAME} · {title}",
         f"导出时间：{dt:%Y-%m-%d %H:%M:%S}    共 {len(items)} 条发言",
         "=" * 48,
         "",
@@ -155,7 +156,7 @@ def render_md(
     lines = [
         f"# {title}",
         "",
-        f"> 导出时间：{dt:%Y-%m-%d %H:%M:%S} · 共 {len(items)} 条发言 · 实时字幕1.0",
+        f"> 导出时间：{dt:%Y-%m-%d %H:%M:%S} · 共 {len(items)} 条发言 · {APP_DISPLAY_NAME}",
         "",
     ]
     for i, rec in enumerate(items, 1):
@@ -197,7 +198,7 @@ def build_docx_bytes(
     paras = [
         _docx_p(title, bold=True, size_half_pt=32, color="0F172A", space_after=60),
         _docx_p(
-            f"导出时间：{dt:%Y-%m-%d %H:%M:%S}    共 {len(items)} 条发言    实时字幕1.0",
+            f"导出时间：{dt:%Y-%m-%d %H:%M:%S}    共 {len(items)} 条发言    {APP_DISPLAY_NAME}",
             size_half_pt=19, color="64748B", space_after=200,
         ),
     ]

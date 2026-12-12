@@ -1,31 +1,27 @@
-# Hy MT3 在线字幕方案（纯本地 · 实时双语）
+# 实时字幕 1.2.0
 
-> **封装程序：「实时字幕1.0」**。桌面端 exe 一键发布见 `build_exe.py`（产物 `dist/实时字幕1.0.exe`），终端一键入口见 `启动实时字幕1.0.bat`，快速上手见 `使用说明.md`；本文为底层技术方案（架构、调优、验收、边界）。
+面向中英会议的本地语音识别、翻译与记录工具。Windows 用户先看 [使用说明](使用说明.md)。本轮测试、性能数据与适用范围见 [1.2.0 评审](REVIEW_1.2.0.md)。
 
-> 需求收敛：仅保留「在线会议实时字幕」一条链路，文档翻译已移除。  
-> 架构升级：采用现成开源框架承担 ASR / VAD / 流式策略 / 前端，自写代码压缩到一个约 130 行的翻译注入服务。  
-> **可移植部署**：配置外部化、路径相对化、硬件自动探测，一套代码适配 Windows / macOS / Linux 与不同配置 PC。  
-> 方案版本：2026-11-28（**v5，可移植部署版**）  
-> 评审报告：`REVIEW.md`（第 1 轮 15 项 + 第 2 轮 11 项；AI 六模块已补齐）  
-> 版本增量：v4 音频来源全覆盖（Web 端 / 应用端）；v5 跨平台一键部署与硬件自适应
+桌面入口是 `desktop_app.py`，构建后为 `dist/实时字幕1.2.0.exe`。命令行仍兼容旧入口 `启动实时字幕1.0.bat`。常用字幕页为 `/subtitle`。
 
-
-
----
+- `core/asr_runtime.py` 根据本地模型与可用 CUDA 运行库选择识别后端。自动模式下，有完整 faster-whisper 快照即可使用 LocalAgreement。只有具备匹配的 PyTorch CUDA、CTranslate2 CUDA 和通过 SHA256 检查的 Whisper 权重时，才自动组合两者使用 SimulStreaming。仅有匹配的 Whisper 权重时可以走独立 Whisper 后端。
+- 便携安装的快速检查与完整检查都验证所选数据目录中的 HF 版本引用、权重、配置和分词器。完整性检查不能代替真实加载。强制 CPU 仅影响字幕识别进程。
+- 启动器会分开显示观看和桌面收音状态。新版字幕页观看时使用 `/watch?desktop=1`，仅显示桌面来源，普通 `/watch` 仍接收所有来源。音频代理通过 `desktop_source` 标记实际采集模式。
+- 清屏仅作用于本窗口。清空会议记录需要在设置里二次确认。导出读取完整记录。翻译精度取决于音源、识别、语境与模型，原文扩展后不会沿用短句译文。
 
 ## 一、结论先行
 
 | 决策             | 选择                               | 依据                                                                                                                        |
 | -------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| 承载模型           | **Hy-MT3-1.8B Q4_K_M（1.35 GB）**  | 完整装入 RTX 4060 4GB 显存，GPU 全速推理；7B/30B 在本机无速度优势且挤占 ASR 显存                                                                   |
+| 承载模型           | **Hy-MT3-1.8B Q4_K_M（1.35 GB）**  | 完整装入 RTX 4060 8GB 显存，GPU 全速推理；7B/30B 在本机无速度优势且挤占 ASR 显存                                                                   |
 | 翻译引擎           | **llama-server（llama.cpp）**      | 连续批处理、缓存感知槽位调度、`--jinja` 内置模板、KV cache 量化；原生 OpenAI 兼容 API                                                                |
-| ASR / 流式 / VAD | **WhisperLiveKit（WLK 0.2.19，PyPI 当前最新）** | 内置 SimulStreaming(AlignAtt)、Silero VAD、说话人分离；省掉自写 VAD / WebSocket / 增量提交逻辑。原方案文档误写为 0.2.28，见「已知版本约束」                        |
+| ASR / 流式 / VAD | **WhisperLiveKit（WLK 0.2.19，实测版本）** | 内置 SimulStreaming(AlignAtt)、Silero VAD、说话人分离；省掉自写 VAD / WebSocket / 增量提交逻辑。原方案文档误写为 0.2.28，见「已知版本约束」                        |
 | 应用封装           | **嵌入式 FastAPI + 异步翻译回填（v3）**     | WLK 的 MT 后端仅 `nllb`/`alignatt`/`mlx`，均不适配本机 + Hy MT3；用 `AudioProcessor` 官方 API，**原文先推送、译文后台翻译后回填**，避免阻塞 ASR 流水线（评审 RK-01） |
-| 前端             | **WLK 官方 UI（主）+ 自定义大字页（可选）**     | 官方 UI 原生渲染 `lines[].translation`，无需自写                                                                                     |
+| 前端 | 本地双语字幕页与 WLK 自带页面 | 主页面支持增量字幕、投屏、可恢复清屏和全量导出 |
 | 音频采集（v4）       | **麦克风 / 标签页 / 双轨混合 / 本地环回代理**    | 覆盖线下、Web 端、应用端会议；服务端 `/asr` 来源无关，采集端按会议形态选择，见第四节                                                                          |
 | 不引入            | vLLM / SGLang / LiteLLM / Ollama | GGUF 在 vLLM/SGLang 为实验性且冷启动重；单机单用户无路由需求；Ollama 默认串行，字幕场景不占优                                                               |
 
-**延迟预期**：端到端约 1–2 秒（准实时）。瓶颈在 ASR 侧的缓冲与提交策略，不在翻译侧。
+**延迟测量**  请分别记录首个草稿时间、说完到译文完成的等待时间，以及模型输出后的处理耗时。CPU、显卡、分句与初次加载都会影响结果。
 
 ---
 
@@ -105,12 +101,12 @@
 
 ```powershell
 python -m pip install pyinstaller pillow
-python build_exe.py                   # 输出 dist/实时字幕1.0.exe 与 dist/实时字幕1.0-便携版/
+python build_exe.py                   # 输出 dist/实时字幕1.2.0.exe 与 dist/实时字幕1.2.0-便携版/
 python build_exe.py --include-models  # 同时打入本地 models/ 与 bin/ 形成纯离线完整包
 ```
 
 设计要点：
-1. **轻量引导壳 + 按硬件就地装配**：`实时字幕1.0.exe`（约 12 MB）内置 Python 启动器、Tkinter 图形向导与全部项目源码/资源，刻意排除 PyTorch/CUDA 等重库，运行后由 `core/portable.py` 探测目标 PC 硬件再安装匹配版本的 `.venv` 依赖。
+1. **轻量引导壳 + 按硬件就地装配**：`实时字幕1.2.0.exe`内置 Python 启动器、Tkinter 图形向导与全部项目源码/资源，刻意排除 PyTorch/CUDA 等重库，运行后由 `core/portable.py` 探测目标 PC 硬件再安装匹配版本的 `.venv` 依赖。
 2. **无 Python 环境兜底**：目标机无兼容 Python（3.11–3.14）时，向导优先尝试 `winget` 安装 Python 3.12，否则自动下载官方便携 `embeddable` 包并启用 `import site` 与 `pip`（免管理员权限）。
 3. **目录可移植性**：`core/paths.py` 支持 `SHISHIZIMU_HOME` 覆盖及冻结态 `sys.executable` 同级目录定位；便携配置保存在安装目录 `portable.json`（辅以 `%LOCALAPPDATA%\RealtimeSubtitle\install.json` 索引），支持整夹拷贝迁移并在新 PC 上自动复检缺失组件。
 4. **桌面应用体验**：`core/shortcut.py` 使用 PowerShell `-EncodedCommand`（UTF-16LE Base64）调用 `WScript.Shell` 生成中文桌面 `.lnk` 快捷方式；`desktop_app.py` 支持一键托管启停服务、Edge/Chrome `--app` 无地址栏窗口打开字幕页及界面内启停 `audio_agent.py`。
@@ -184,7 +180,7 @@ $env:HF_ENDPOINT = "https://hf-mirror.com"
 python download_model.py
 ```
 
-### 3.4 显存预算（RTX 4060 4GB）
+### 3.4 显存预算（RTX 4060 8GB）
 
 | 组件                             | 占用          | 说明                 |
 | ------------------------------ | ----------- | ------------------ |
@@ -317,7 +313,7 @@ python audio_agent.py --source mix --speaker "CABLE Output" --mic "麦克风阵�
 
 ### 长会议更新
 
-字幕页和桌面收音端默认使用增量更新。服务端复用稳定的原文，单独跟踪待补译的句子。历史被识别引擎修订时，从修改点之前最近的完整分段重新处理。切换目标语言或清屏时重建相关状态。会议记录在采集期间复用文件句柄，每次变更立即追加并刷新。读取时同一会话、同一句序以最后一条为准，达到容量上限时合并旧版本。导出仍使用完整的逐句记录。
+字幕页和桌面收音端默认使用增量更新。服务端复用稳定的原文，单独跟踪待补译的句子。历史被识别引擎修订时，从修改点之前最近的完整分段重新处理。切换目标语言或清空记录时重建相关状态。会议记录在采集期间复用文件句柄，每次变更立即追加并刷新。读取时同一会话、同一句序以最后一条为准，达到容量上限时合并旧版本。导出仍使用完整的逐句记录。
 
 第三方客户端默认继续接收完整快照。`/asr` 和 `/watch` 可通过查询参数 `delta=1` 启用增量推送。收到 `lines_from` 时，保留此前下标小于该值的行，用本帧 `lines` 整体替换其余行。下标从 0 开始，包含静音行。没有 `lines_from` 的字幕帧为完整快照。新接入的观看端会先拿到完整快照。
 
@@ -355,11 +351,11 @@ python audio_agent.py --source mix --speaker "CABLE Output" --mic "麦克风阵�
 | 翻译引擎      | `curl localhost:8080/health`                                                                                                                         | `{"status":"ok"}`                 |
 | 字幕服务      | `curl localhost:8000/health`                                                                                                                         | `{"engine":true}`                 |
 | OpenAI 端点 | `curl localhost:8080/v1/chat/completions -d '{"model":"hy-mt3","messages":[{"role":"user","content":"将以下文本翻译为英语，注意只需要输出翻译后的结果，不要额外解释：\n今天天气真好。"}]}'` | 只返回译文，无解释                         |
-| 实时字幕      | 打开 `localhost:8000` 说中文                                                                                                                              | 1–2 秒内出现原文 + 英文译文                 |
+| 实时字幕      | 打开 `localhost:8000` 说中文                                                                                                                              | 记录原文和译文到达时间                 |
 | 术语一致      | 说「法力涌动」                                                                                                                                              | 译文为 `Mana Surge`                  |
 | GPU 卸载    | 看 llama-server 日志                                                                                                                                    | `offloaded 100/... layers to GPU` |
 | 大字页       | 打开 `localhost:8000/subtitle`                                                                                                                         | 双语分色显示，含音频来源选择器                |
-| 麦克风来源    | 大字页选「麦克风」并发声                                                                                                                                   | 1–2 秒出双语字幕                         |
+| 麦克风来源    | 大字页选「麦克风」并发声                                                                                                                                   | 验证双语字幕与收尾                         |
 | 标签页来源    | 选「浏览器标签页」共享 Web 会议并勾选音频                                                                                                                        | 对方语句出字幕；无音频轨时明确报错               |
 | 应用端来源    | 运行 `python audio_agent.py --source mix`                                                                                                             | 终端与页面显示双方字幕                       |
 
@@ -367,7 +363,7 @@ python audio_agent.py --source mix --speaker "CABLE Output" --mic "麦克风阵�
 
 ## 八、已知边界
 
-1. **准实时而非同传**：按句提交的固有延迟 1–2 秒。要 200–600 ms 的真流式翻译需 AlignAtt4LLM sidecar + 预校准模型，与本方案指定模型不兼容。
+1. **分句延迟**  译文随语音分段提交。纯 CPU 运行时需要评估整场积压风险。
 2. **只翻译已确认句**：不稳定 buffer 不翻译，避免译文反复改写；代价是译文滞后原文半句。
 3. **麦克风权限**：`localhost` 属安全上下文，Chrome/Edge 可直接授权；若从其他设备访问需 HTTPS（`wss://`）。
 4. **模型量化有损**：Q4_K_M 在部分语向有轻微质量损失。可用自己的语料对照 Q8_0 复测。
@@ -433,4 +429,4 @@ python audio_agent.py --source mix --speaker "CABLE Output" --mic "麦克风阵�
 | `POST /export/pick-dir` / `POST /export/open-dir` | 弹出本地目录选择器 / 在资源管理器打开保存目录 |
 | `WS /asr` / `WS /watch` | 音频识别双向流 / 只读广播推送流（供 `audio_agent` 同屏看字幕） |
 
-> 默认在本机打开 `/subtitle` 后，浏览器会获得用于清屏、配置、术语修改和导出的会话。API 客户端需配置 `ACCESS_TOKEN` 才能调用这些写接口。若需开放局域网访问，请配置 `ACCESS_TOKEN`，并使用 HTTPS。
+> 默认在本机打开 `/subtitle` 后，浏览器会获得用于清空记录、配置、术语修改和导出的会话。API 客户端需配置 `ACCESS_TOKEN` 才能调用这些写接口。若需开放局域网访问，请配置 `ACCESS_TOKEN`，并使用 HTTPS。

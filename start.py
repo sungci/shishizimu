@@ -11,7 +11,6 @@ Usage:
     python start.py --llama-server PATH   # explicit engine binary
 """
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -25,6 +24,9 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Sequence
 
+from core.asr_runtime import (
+    WHISPER_MODEL_SHA256, default_whisper_cache_dir, models_ready, sha256_matches,
+)
 from core.env import load_env
 from core.hardware import detect, describe
 from core.paths import (
@@ -40,8 +42,8 @@ SUB_PORT = 8000
 # 461MB 模型在首次启动 03_server.py 时由 WhisperLiveKit 内部下载，若无提示
 # 用户易把缓慢进度条误判为卡死而按 Ctrl+C，故前置说明并在等待期打印心跳。
 ASR_FIRST_DOWNLOAD_HINT = (
-    "[提示] 首次启动可能需要下载语音识别模型（约 460MB，两套模型合计约 461MB），"
-    "首次约 1-2 分钟，进度慢属正常，请勿按 Ctrl+C 误判为卡死；"
+    "[提示] 首次启动可能需要下载语音识别模型（small 约 460MB），"
+    "耗时取决于模型和网络，可按 Ctrl+C 取消。"
     "已下载部分会缓存，中断后重跑可续装。"
 )
 # 阶段感知心跳文案（体验优化）。
@@ -82,29 +84,6 @@ _TRACEBACK_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 _SUPPRESS_MAX_LINES = 10  # 抑制窗口最多吞掉的跟随行数，超过即解除，避免吞真实日志
-
-# 内置 whisper 官方模型的 SHA256（取自 whisperlivekit 0.2.19
-# whisperlivekit/whisper/__init__.py::_MODELS 的 URL 倒数第二段）。
-# SimulStreaming 模式同时需要 HF ctranslate2 的 model.bin 与内置 whisper 的
-# <size>.pt 两套模型；后者由 WLK 通过 _download() 下载并以 SHA256 校验完整性，
-# 因此缓存检测必须按同一 hash 校验，否则损坏的 .pt 会被误判为"已缓存"。
-WHISPER_MODEL_SHA256: dict[str, str] = {
-    "tiny.en": "d3dd57d32accea0b295c96e26691aa14d8822fac7d9d27d5dc00b4ca2826dd03",
-    "tiny": "65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9",
-    "base.en": "25a8566e1d0c1e2231d1c762132cd20e0f96a85d16145c3a00adf5d1ac670ead",
-    "base": "ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e",
-    "small.en": "f953ad0fd29cacd07d5a9eda5624af0f6bcf2258be67c92b79389873d91e0872",
-    "small": "9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794",
-    "medium.en": "d7440d1dc186f76616474e0ff0b3b6b879abc9d1a4926b7adfa41db2d497ab4f",
-    "medium": "345ae4da62f9b3d59415adc60127b97c714f32e89e936602e85993674d08dcb1",
-    "large-v1": "e4b87e7e0bf463eb8e6956e646f1e277e901512310def2c24bf0e11bd3c28e9a",
-    "large-v2": "81f7c96c852ee8fc832187b0132e569d6c3065a3252ed18e56effd0b6a73e524",
-    "large-v3": "e5b1a55b89c1367dacf97e3e19bfd829a01529dbfdeefa8caeb59b3f1b81dadb",
-    "large": "e5b1a55b89c1367dacf97e3e19bfd829a01529dbfdeefa8caeb59b3f1b81dadb",
-    "large-v3-turbo": "aff26ae408abcba5fbf8813c21e62b0941638c5f6eebfb145be0c9839262a19a",
-    "turbo": "aff26ae408abcba5fbf8813c21e62b0941638c5f6eebfb145be0c9839262a19a",
-}
-
 
 _NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -487,72 +466,15 @@ def heartbeat(stop_event: threading.Event, message: str | Callable[[], str],
         print(text, flush=True)
 
 
-def default_whisper_cache_dir() -> Path:
-    """返回内置 whisper 的 .pt 模型缓存目录（与 WLK load_model 默认逻辑一致）。
-
-    WLK 的 load_model(download_root=None) 内部使用：
-        os.path.join(os.getenv("XDG_CACHE_HOME", "~/.cache"), "whisper")
-    当前 WLK_DESIRED_CONFIG 未设置 model_cache_dir，故 download_root 为 None，
-    实际目录就是这里的结果。检测函数必须与之一致，否则会检测错目录。
-
-    尊重 XDG_CACHE_HOME，未设置时回退 ~/.cache/whisper（零第三方依赖）。
-    """
-    xdg = os.environ.get("XDG_CACHE_HOME")
-    base = Path(xdg).expanduser() if xdg else Path.home() / ".cache"
-    return base / "whisper"
-
-
-def sha256_matches(path: Path, expected_sha256: str) -> bool:
-    """流式校验文件 SHA256：匹配返回 True，缺文件/损坏/读取异常均返回 False。
-
-    纯函数、只用标准库；分块读取避免一次性把 461MB 模型载入内存。
-    expected_sha256 为空时视为校验失败，防止误判。
-    """
-    if not expected_sha256:
-        return False
-    try:
-        if not path.is_file():
-            return False
-        digest = hashlib.sha256()
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                digest.update(chunk)
-    except OSError:
-        return False
-    return digest.hexdigest().lower() == expected_sha256.strip().lower()
-
-
 _hf_repo_dir_name = hf_repo_dir_name
 _hf_model_cached = hf_model_cached
 
 
-def will_use_localagreement(env: dict[str, str]) -> bool:
-    """Predict whether 03_server.py will pick LocalAgreement (HF-only, no .pt needed)."""
-    policy = (env.get("ASR_POLICY") or "auto").strip().lower()
-    device = (env.get("ASR_DEVICE") or "auto").strip().lower()
-    if device == "cpu" or policy == "simulstreaming":
-        return False
-    if policy == "localagreement":
-        return True
-    try:
-        import torch
-        return not bool(torch.cuda.is_available())
-    except Exception:
-        return True
-
-
 def asr_model_cached(model_size: str, cache_dir: Path | None = None,
                      whisper_cache_dir: Path | None = None) -> bool:
-    """检测 SimulStreaming 所需的**两套** ASR 模型是否都已完整缓存。
+    """Diagnostic for both formats when using the optional SimulStreaming fast encoder.
 
-    0.2.19 的 SimulStreaming 同时加载：
-      1) HF ctranslate2 的 faster-whisper model.bin（已有逻辑）；
-      2) 内置 whisper 的 <size>.pt（WLK 用 _download 下载并按 SHA256 校验）。
-    任一套缺失/损坏都必须返回 False，否则用户会在无预警的情况下经历
-    461MB 下载后服务超时失败（本 Bug 的根因：旧实现只检查了第 1 套）。
-
-    cache_dir / whisper_cache_dir 均可注入临时目录便于测试；保持不变的调用
-    （只传 model_size 或 cache_dir）向后兼容。
+    Startup uses models_ready() because either individual backend can also work offline.
     """
     if not _hf_model_cached(model_size, cache_dir):
         return False
@@ -907,10 +829,7 @@ def main():
         if not args.only_mt:
             # 首次下载 ASR 模型时，前置醒目提示并在等待期打印心跳，避免误判卡死。
             asr_model = env["ASR_MODEL"]
-            if will_use_localagreement(env):
-                asr_cached = _hf_model_cached(asr_model)
-            else:
-                asr_cached = asr_model_cached(asr_model)
+            asr_cached = models_ready(asr_model, env.get("ASR_POLICY", "auto"))
             apply_asr_cache_env(env, asr_cached)
             first_dl_min = 480 if "large" in asr_model else 240
             sub_timeout = subtitle_wait_timeout(args.wait, asr_cached, first_download_min=first_dl_min)

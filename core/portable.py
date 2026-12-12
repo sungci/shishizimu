@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
+from . import APP_DISPLAY_NAME, EXE_NAME, __version__
 from .env import load_env
 from .hardware import Hardware, detect
 from .net_speed import normalize_download_source, race_endpoints, select_fastest_urls
@@ -37,8 +38,6 @@ from .paths import (
     is_windows,
 )
 
-APP_DISPLAY_NAME = "实时字幕 1.0"
-EXE_NAME = "实时字幕1.0.exe"
 CONFIG_FILENAME = "portable.json"
 
 REQUIRED_MODULES: tuple[tuple[str, str], ...] = (
@@ -128,15 +127,15 @@ _SETUP_PROCS_LOCK = threading.Lock()
 _ACTIVE_SETUP_PROCS: set[subprocess.Popen] = set()
 
 QUALITY_PRESETS: tuple[tuple[str, str], ...] = (
-    ("fast", "翻译更快（低延迟优先，流畅不卡顿）"),
-    ("balanced", "性能均衡（速度与准确度兼顾，推荐）"),
-    ("accurate", "翻译更准（高准确度优先，适合高配独显）"),
+    ("fast", "快速 · 优先低延迟"),
+    ("balanced", "均衡 · 推荐"),
+    ("accurate", "高精度 · 适合高配独显"),
 )
 
 AUDIO_SOURCE_CHOICES: tuple[tuple[str, str], ...] = (
-    ("agent_mix", "电脑声音+麦克风（会议客户端）"),
-    ("mic", "麦克风（本地会议）"),
-    ("mix", "浏览器标签页+麦克风（网页会议）"),
+    ("agent_mix", "电脑声音 + 麦克风"),
+    ("mic", "仅麦克风"),
+    ("mix", "标签页 + 麦克风"),
 )
 
 
@@ -200,23 +199,11 @@ def resolve_quality_preset(
             "balanced": ("small", "1.8b"),
             "accurate": (acc_asr, "1.8b"),
         }
-    elif ram >= 16.0:
-        table = {
-            "fast": ("tiny", "1.8b"),
-            "balanced": ("small", "1.8b"),
-            "accurate": ("medium", "1.8b"),
-        }
-    elif ram >= 8.0:
-        table = {
-            "fast": ("tiny", "1.8b"),
-            "balanced": ("base", "1.8b"),
-            "accurate": ("small", "1.8b"),
-        }
     else:
         table = {
             "fast": ("tiny", "1.8b"),
-            "balanced": ("tiny", "1.8b"),
-            "accurate": ("base", "1.8b"),
+            "balanced": (hw_obj.balanced_cpu_asr, "1.8b"),
+            "accurate": ("medium" if ram >= 16 else "small" if ram >= 8 else "base", "1.8b"),
         }
 
     asr, tier = table[norm]
@@ -236,8 +223,8 @@ def default_install_dir() -> Path:
     if is_windows():
         local_app = (os.environ.get("LOCALAPPDATA") or "").strip()
         if local_app:
-            return Path(local_app) / "RealtimeSubtitle"
-    return Path.home() / "RealtimeSubtitle"
+            return Path(local_app) / "RealtimeSubtitle" / __version__
+    return Path.home() / "RealtimeSubtitle" / __version__
 
 
 def pointer_file_path() -> Path:
@@ -245,8 +232,8 @@ def pointer_file_path() -> Path:
     if is_windows():
         local_app = (os.environ.get("LOCALAPPDATA") or "").strip()
         if local_app:
-            return Path(local_app) / "RealtimeSubtitle" / "install.json"
-    return Path.home() / ".realtime_subtitle_install.json"
+            return Path(local_app) / "RealtimeSubtitle" / __version__ / "install.json"
+    return Path.home() / f".realtime_subtitle_install_{__version__}.json"
 
 
 def config_path_for(install_dir: str | Path) -> Path:
@@ -300,7 +287,10 @@ def detect_existing_installation(current_dir: Path | None = None) -> dict[str, A
     )
     local_cfg = load_portable_config(cur)
     if local_cfg and (cur / "03_server.py").is_file():
-        local_cfg.setdefault("install_dir", str(cur))
+        if local_cfg.get("portable_mode"):
+            local_cfg.update(install_dir=str(cur.resolve()), data_dir=str(cur.resolve()))
+        else:
+            local_cfg.setdefault("install_dir", str(cur))
         return local_cfg
 
     ptr = pointer_file_path()
@@ -562,6 +552,14 @@ def _matching_gguf_in_dir(
     return str(filtered[0])
 
 
+def _asr_ready(inst: Path, models_dir: Path, cfg: dict, size: str) -> bool:
+    hub = models_dir / ".cache" / "huggingface" / "hub"
+    isolated = bool(cfg.get("portable_mode", True)) or bool(_read_env_value(inst / ".env", "HF_HOME"))
+    return hf_model_cached(size, cache_dir=hub) or (
+        not isolated and hf_model_cached(size, cache_dir=hf_hub_cache_dir())
+    )
+
+
 def quick_check_installation(
     install_dir: str | Path,
     data_dir: str | Path | None = None,
@@ -633,11 +631,7 @@ def quick_check_installation(
             missing.append("润色模型")
 
     target_asr = asr_model or _read_env_value(inst / ".env", "ASR_MODEL") or str(cfg.get("asr_model") or "small")
-    hub_dir = models_dir / ".cache" / "huggingface" / "hub"
-    isolated_hf = bool(cfg.get("portable_mode", True)) or bool(_read_env_value(inst / ".env", "HF_HOME"))
-    asr_ok = hf_model_cached(target_asr, cache_dir=hub_dir) or (
-        (not isolated_hf) and hf_model_cached(target_asr, cache_dir=hf_hub_cache_dir())
-    )
+    asr_ok = _asr_ready(inst, models_dir, cfg, target_asr)
     if not asr_ok:
         missing.append("语音模型")
 
@@ -733,11 +727,8 @@ def probe_environment(
                     found_ref = find_refine_gguf(eff_refine)
                     refine_gguf = str(found_ref) if found_ref else None
 
-            hub_dir = models_dir / ".cache" / "huggingface" / "hub"
-            if not hub_dir.is_dir():
-                hub_dir = hf_hub_cache_dir()
             target_asr = asr_model or _read_env_value(inst / ".env", "ASR_MODEL") or str(cfg.get("asr_model") or rec.get("asr_model") or "small")
-            asr_ok = hf_model_cached(target_asr, cache_dir=hub_dir) or hf_model_cached(target_asr, cache_dir=hf_hub_cache_dir())
+            asr_ok = _asr_ready(inst, models_dir, cfg, target_asr)
 
             return EnvironmentReport(
                 hw=hw,
@@ -827,11 +818,11 @@ def _cleanup_orphan_download_procs(install_dir: Path, data_dir: Path, log: LogFn
             live_pids.add(pid)
             if "download_model.py" in cmd.lower() and inst_low in cmd.lower() and pid != os.getpid():
                 dl_rows.append((pid, ppid, cmd))
-        # 同时检查所有 实时字幕1.0.exe 进程，避免误杀仍在正常前台运行的其他进程
+        # 同时检查所有本版本启动器进程，避免误杀仍在正常前台运行的其他进程
         exe_out = subprocess.check_output(
             [
                 "powershell", "-NoProfile", "-Command",
-                "Get-CimInstance Win32_Process -Filter \"Name='实时字幕1.0.exe'\" | ForEach-Object { $_.ProcessId }",
+                f"Get-CimInstance Win32_Process -Filter \"Name='{EXE_NAME}'\" | ForEach-Object {{ $_.ProcessId }}",
             ],
             text=True, encoding="utf-8", errors="replace", stderr=subprocess.DEVNULL, creationflags=_win_flags(), timeout=5,
         )
@@ -886,7 +877,7 @@ def _download_file(urls: Sequence[str], dest: Path, log: LogFn) -> bool:
     for url in urls:
         log(f"[下载] {url}")
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "RealtimeSubtitle-Installer/1.0"})
+            req = urllib.request.Request(url, headers={"User-Agent": f"RealtimeSubtitle-Installer/{__version__}"})
             with urllib.request.urlopen(req, timeout=60) as resp, open(dest, "wb") as out:
                 total = int(resp.headers.get("Content-Length") or 0)
                 done = 0
@@ -1155,7 +1146,7 @@ def _bootstrap_pip_from_mirror(rt_py: Path, tmp_dir: Path, log: LogFn, *, index_
     pip_index = f"{index_url.rstrip('/')}/pip/"
     log(f"[Python] 尝试从 PyPI 索引自举 pip：{pip_index}")
     try:
-        req = urllib.request.Request(pip_index, headers={"User-Agent": "RealtimeSubtitle-Installer/1.0"})
+        req = urllib.request.Request(pip_index, headers={"User-Agent": f"RealtimeSubtitle-Installer/{__version__}"})
         with urllib.request.urlopen(req, timeout=20) as resp:
             body = resp.read().decode("utf-8", errors="replace")
         hrefs = re.findall(r'href=["\']([^"\']*pip-[^"\']+-py3-none-any\.whl[^"\']*)["\']', body)
@@ -1537,7 +1528,7 @@ def ensure_portable_llama_server(
     try:
         req = urllib.request.Request(
             "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=5",
-            headers={"User-Agent": "RealtimeSubtitle-Installer/1.0", "Accept": "application/vnd.github+json"},
+            headers={"User-Agent": f"RealtimeSubtitle-Installer/{__version__}", "Accept": "application/vnd.github+json"},
         )
         with urllib.request.urlopen(req, timeout=20) as resp:
             releases = json.loads(resp.read().decode("utf-8", errors="replace"))
@@ -1634,6 +1625,7 @@ def ensure_asr_model_cached(
     log(f"[语音模型] 正在下载语音识别模型 ({asr_model} -> {repo_id})...")
     env = os.environ.copy()
     env["HF_HOME"] = str(hf_home)
+    env["HF_HUB_CACHE"] = str(hub_dir)
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONPATH"] = str(inst)
@@ -1780,7 +1772,7 @@ def save_user_preferences(
     )
     cfg = load_portable_config(inst) or {}
     cfg.update({
-        "version": "1.0",
+        "version": __version__,
         "install_dir": str(inst),
         "data_dir": str(data),
         "portable_mode": bool(portable_mode),
@@ -1930,7 +1922,7 @@ def run_auto_setup(
             log(f"[警告] 创建桌面快捷方式失败：{exc}")
 
     cfg = {
-        "version": "1.0",
+        "version": __version__,
         "install_dir": str(inst),
         "data_dir": str(data),
         "portable_mode": bool(portable_mode),

@@ -1,4 +1,4 @@
-"""「实时字幕 1.0」Windows 桌面客户端主程序（前置配置 + 一键确认进入字幕）。
+"""「实时字幕 1.2.0」Windows 桌面客户端主程序（前置配置 + 一键确认进入字幕）。
 
 产品体验原则：
   1. 所有环境安装、语音识别语种/质量、翻译目标、降噪与收音设置均前置在配置页面一次完成；
@@ -21,8 +21,9 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 import webbrowser
 
-from core.exporter import default_export_dir, open_directory
-from core.hardware import detect
+from core import EXE_NAME
+from core.exporter import open_directory
+from core.hardware import Hardware, detect
 from core.portable import (
     APP_DISPLAY_NAME,
     AUDIO_SOURCE_CHOICES,
@@ -38,7 +39,6 @@ from core.portable import (
     ensure_asr_model_cached,
     find_best_python,
     load_portable_config,
-    migrate_host_asr_cache,
     probe_environment,
     quick_check_installation,
     resolve_quality_preset,
@@ -50,17 +50,18 @@ from core.portable import (
 from core.paths import BUNDLE_DIR, is_windows
 from core.shortcut import create_shortcut
 
-BG = "#0b0e14"
-CARD = "#131924"
-CARD_ALT = "#192231"
-BORDER = "#243044"
-FG = "#f1f5f9"
-MUTED = "#94a3b8"
-PRIMARY = "#2563eb"
-PRIMARY_HOVER = "#1d4ed8"
-SUCCESS = "#10b981"
-WARN = "#f59e0b"
-DANGER = "#ef4444"
+BG = "#101419"
+CARD = "#1b222b"
+CARD_ALT = "#222c37"
+BORDER = "#343e4a"
+FG = "#f2f5f8"
+MUTED = "#b3bfcd"
+PRIMARY = "#71e6ce"
+PRIMARY_HOVER = "#96f4df"
+INK = "#092923"
+SUCCESS = PRIMARY
+WARN = "#ffcd86"
+DANGER = "#ff9c99"
 
 ASR_LANG_LABELS: tuple[tuple[str, str], ...] = (
     ("auto", "中英自动识别（推荐）"),
@@ -151,9 +152,9 @@ def build_model_specs_summary(
         ref_desc = _REFINE_SPEC_MAP.get(refine_tier, f"Qwen2.5-{refine_tier}") + _tag(refine_ready)
 
     if getattr(hw, "has_nvidia", False):
-        dev_desc = f"CUDA GPU 加速（{hw.gpu_name} / {hw.vram_gb:.1f} GB 显存 · {hw.ram_gb:.0f} GB 内存）"
+        dev_desc = f"检测到 {hw.gpu_name}（{hw.vram_gb:.1f} GB 显存 · {hw.ram_gb:.0f} GB 内存）"
     else:
-        dev_desc = f"CPU 推理模式（{hw.cpu_cores} 核 · {hw.ram_gb:.0f} GB 内存）"
+        dev_desc = f"CPU（{hw.cpu_cores} 线程 · {hw.ram_gb:.0f} GB 内存）"
 
     return [
         ("语音识别模型：", asr_desc),
@@ -317,15 +318,34 @@ def terminate_process_tree(proc: subprocess.Popen | None) -> None:
         pass
 
 
+def window_layout(width: int, height: int, dpi: float) -> tuple[int, int, int, int]:
+    """Keep the title bar, primary action and scrollable body within the screen."""
+    scale = max(1.0, dpi / 96)
+    w = min(round(850 * scale), max(300, width - round(48 * scale)))
+    h = min(round(665 * scale), max(280, height - round(105 * scale)))
+    return w, h, min(w, round(525 * scale)), min(h, round(370 * scale))
+
+
+def _wrap(label: tk.Label) -> None:
+    label.configure(justify="left", anchor="w", wraplength=320)
+    label.bind("<Configure>", lambda e: label.configure(wraplength=max(60, e.width - 6)))
+
+
 class DesktopApp:
-    """实时字幕 1.0 桌面端主窗口（前置配置界面 <-> 一键确认启动页）。"""
+    """实时字幕 1.2.0 桌面端主窗口（前置配置界面 <-> 一键确认启动页）。"""
 
     def __init__(self, force_setup: bool = False, initial_dir: str | None = None) -> None:
         enable_windows_dpi_awareness()
         self.root = tk.Tk()
         self.root.title(APP_DISPLAY_NAME)
-        self.root.geometry("860x680")
-        self.root.minsize(760, 580)
+        self._scale = max(1., self.root.winfo_fpixels("1i") / 96)
+        w, h, min_w, min_h = window_layout(self.root.winfo_screenwidth(), self.root.winfo_screenheight(),
+                                            self.root.winfo_fpixels("1i"))
+        self.root.geometry(f"{w}x{h}")
+        self.root.minsize(min_w, min_h)
+        self.root.bind("<MouseWheel>", self._on_wheel)
+        self.root.bind("<FocusIn>", self._reveal_focus)
+        self.root.bind("<Control-Return>", self._keyboard_start)
         self.root.configure(bg=BG)
         self._apply_icon()
         self._configure_ttk_style()
@@ -334,11 +354,16 @@ class DesktopApp:
         self._server_proc: subprocess.Popen | None = None
         self._agent_proc: subprocess.Popen | None = None
         self._service_ready = False
+        self._agent_stopping = False
+        self._stop_after_audio = False
+        self._quit_after_audio = False
         self._busy = False
         self._probe_seq = 0
         self._setup_ready_flag = False
         self._sub_port = "8000"
         self._active_view = ""
+        self._canvas = None
+        self._hw = None
 
         self.existing_cfg = detect_existing_installation()
         if initial_dir:
@@ -385,15 +410,16 @@ class DesktopApp:
 
     def _clear_container(self) -> None:
         self._probe_seq += 1
+        self._canvas = None
         for child in self.container.winfo_children():
             child.destroy()
 
     def _make_btn(self, parent, text: str, command, *, kind: str = "secondary", width: int = 0) -> tk.Button:
         bg_map = {
-            "primary": (PRIMARY, "#ffffff", PRIMARY_HOVER),
+            "primary": (PRIMARY, INK, PRIMARY_HOVER),
             "success": ("#059669", "#ffffff", "#047857"),
-            "danger": ("#b91c1c", "#ffffff", "#991b1b"),
-            "secondary": ("#1e293b", FG, "#334155"),
+            "danger": ("#472a31", DANGER, "#61333b"),
+            "secondary": ("#293542", FG, "#354252"),
         }
         bg, fg, active = bg_map.get(kind, bg_map["secondary"])
         kw = {
@@ -402,23 +428,61 @@ class DesktopApp:
             "bg": bg,
             "fg": fg,
             "activebackground": active,
-            "activeforeground": "#ffffff",
+            "activeforeground": fg,
+            "highlightthickness": 2,
+            "highlightcolor": "#a0ceff",
+            "highlightbackground": bg,
+            "takefocus": True,
             "relief": "flat",
             "bd": 0,
-            "padx": 16,
+            "padx": 12,
             "pady": 8,
             "cursor": "hand2",
             "font": ("Microsoft YaHei UI", 9, "bold" if kind in ("primary", "success") else "normal"),
         }
         if width:
             kw["width"] = width
-        return tk.Button(parent, **kw)
+        button = tk.Button(parent, **kw)
+        button.bind("<Return>", lambda e: button.invoke() if not e.state & 4 else None)
+        return button
+
+    def _keyboard_start(self, _event):
+        if self._active_view == "launcher" and not self._busy:
+            self.btn_start_srv.invoke()
+        return "break"
+
+    def _scroll_body(self):
+        wrap = tk.Frame(self.container, bg=BG)
+        wrap.pack(fill="both", expand=True)
+        canvas = self._canvas = tk.Canvas(wrap, bg=BG, highlightthickness=0, bd=0, yscrollincrement=18)
+        scrollbar = ttk.Scrollbar(wrap, orient="vertical", command=canvas.yview)
+        body = tk.Frame(canvas, bg=BG)
+        item = canvas.create_window((0, 0), window=body, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        body.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(item, width=e.width))
+        return body
+
+    def _on_wheel(self, event):
+        if self._canvas and not isinstance(event.widget, (tk.Text, ttk.Combobox)):
+            if self._canvas.yview() != (0., 1.):
+                self._canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
+
+    def _reveal_focus(self, event):
+        canvas = self._canvas
+        if canvas and str(event.widget).startswith(str(canvas) + "."):
+            y = event.widget.winfo_rooty() - canvas.winfo_rooty()
+            h = event.widget.winfo_height()
+            if y < 0 or y + h > canvas.winfo_height():
+                canvas.yview_scroll((y - 8) // 18, "units")
 
     def _make_card(self, parent, title: str) -> tk.Frame:
         outer = tk.Frame(parent, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
         outer.pack(fill="x", pady=(0, 10))
         hdr = tk.Label(
-            outer, text=title, bg=CARD, fg="#93c5fd",
+            outer, text=title, bg=CARD, fg=PRIMARY,
             font=("Microsoft YaHei UI", 10, "bold"), anchor="w",
         )
         hdr.pack(fill="x", padx=16, pady=(10, 6))
@@ -444,12 +508,12 @@ class DesktopApp:
         top = tk.Frame(self.container, bg=BG)
         top.pack(side="top", fill="x", pady=(0, 10))
         tk.Label(
-            top, text=f"{APP_DISPLAY_NAME} · 环境与模型配置",
+            top, text="环境与字幕设置",
             bg=BG, fg=FG, font=("Microsoft YaHei UI", 15, "bold"),
         ).pack(side="left")
         if self.existing_cfg:
             self._make_btn(
-                top, "返回确认页",
+                top, "返回首页",
                 lambda: self.show_launcher(self.existing_cfg),
             ).pack(side="right")
 
@@ -461,33 +525,18 @@ class DesktopApp:
         btn_bar = tk.Frame(f_inner, bg=CARD)
         btn_bar.pack(fill="x", pady=(0, 8))
         self.btn_install = self._make_btn(btn_bar, "一键完成配置", self._start_or_save_setup, kind="primary")
-        self.btn_install.pack(side="left")
-        self.btn_repair = self._make_btn(btn_bar, "重新修复依赖与模型", self._force_reinstall)
-        self.btn_repair.pack(side="left", padx=(8, 0))
-        self.lbl_prog = tk.Label(btn_bar, text="确认以上配置后点击左侧按钮", bg=CARD, fg=MUTED, font=("Microsoft YaHei UI", 9))
-        self.lbl_prog.pack(side="left", padx=12)
+        self.btn_install.grid(row=0, column=0)
+        btn_bar.columnconfigure(2, weight=1)
+        self.btn_repair = self._make_btn(btn_bar, "修复环境", self._force_reinstall)
+        self.btn_repair.grid(row=0, column=1, padx=(8, 0))
+        self.lbl_prog = tk.Label(btn_bar, text="设置完成后即可启动", bg=CARD, fg=MUTED, font=("Microsoft YaHei UI", 9))
+        self.lbl_prog.grid(row=0, column=2, padx=(12, 0), sticky="ew")
+        _wrap(self.lbl_prog)
 
         self.progress_bar = ttk.Progressbar(f_inner, style="Dark.Horizontal.TProgressbar", maximum=100, value=0)
         self.progress_bar.pack(fill="x")
 
-        scroll_wrap = tk.Frame(self.container, bg=BG)
-        scroll_wrap.pack(side="top", fill="both", expand=True)
-        canvas = tk.Canvas(scroll_wrap, bg=BG, highlightthickness=0, bd=0)
-        scrollbar = ttk.Scrollbar(scroll_wrap, orient="vertical", command=canvas.yview)
-        body_parent = tk.Frame(canvas, bg=BG)
-        win_id = canvas.create_window((0, 0), window=body_parent, anchor="nw")
-        canvas.configure(yscrollcommand=scrollbar.set)
-        canvas.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
-
-        def _sync_scroll(_e=None):
-            canvas.configure(scrollregion=canvas.bbox("all"))
-
-        def _sync_width(ev):
-            canvas.itemconfigure(win_id, width=ev.width)
-
-        body_parent.bind("<Configure>", _sync_scroll)
-        canvas.bind("<Configure>", _sync_width)
+        body_parent = self._scroll_body()
 
         # 1. 配置状态横幅（不暴露复杂硬件与工程参数，只告知完成或未完成）
         status_card = tk.Frame(body_parent, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
@@ -498,17 +547,19 @@ class DesktopApp:
             st_inner, text="● 正在检查本机配置状态...",
             bg=CARD, fg=MUTED, font=("Microsoft YaHei UI", 11, "bold"),
         )
-        self.lbl_setup_dot.pack(side="left")
+        self.lbl_setup_dot.grid(row=0, column=0, sticky="w")
+        st_inner.columnconfigure(0, weight=1)
         self.lbl_setup_desc = tk.Label(
             st_inner, text="正在确认必要运行组件与离线模型是否已就绪",
             bg=CARD, fg=MUTED, font=("Microsoft YaHei UI", 9),
         )
-        self.lbl_setup_desc.pack(side="left", padx=12)
+        self.lbl_setup_desc.grid(row=1, column=0, sticky="ew")
+        _wrap(self.lbl_setup_desc)
         self.btn_rescan = self._make_btn(st_inner, "重新检查", self._trigger_setup_probe)
-        self.btn_rescan.pack(side="right")
+        self.btn_rescan.grid(row=0, column=1, rowspan=2, padx=(10, 0))
 
         # 2. 前置语音、翻译与模型配置卡片
-        pref_card = self._make_card(body_parent, "语音与翻译配置（配置一次，后续点开即用）")
+        pref_card = self._make_card(body_parent, "音频与翻译")
 
         cur_asr_lang = str(cfg.get("asr_lang") or env_vals["ASR_LANG"])
         cur_target = str(cfg.get("target_lang") or env_vals["TARGET_LANG"])
@@ -533,14 +584,23 @@ class DesktopApp:
         grid.columnconfigure(1, weight=1)
         grid.columnconfigure(3, weight=1)
 
+        cells = []
+
         def _combo_cell(r: int, c: int, label_txt: str, var: tk.StringVar, values: tuple[str, ...]):
-            tk.Label(grid, text=label_txt, bg=CARD, fg=MUTED, font=("Microsoft YaHei UI", 9), anchor="w").grid(
-                row=r, column=c * 2, sticky="w", pady=5, padx=(0, 6)
-            )
-            box = ttk.Combobox(grid, textvariable=var, values=values, state="readonly")
-            box.grid(row=r, column=c * 2 + 1, sticky="ew", pady=5, padx=(0, 14 if c == 0 else 0))
+            label = tk.Label(grid, text=label_txt, bg=CARD, fg=MUTED, font=("Microsoft YaHei UI", 9))
+            box = ttk.Combobox(grid, textvariable=var, values=values, state="readonly", width=1)
+            cells.append((r, c, label, box))
             return box
 
+        def arrange(event):
+            single = event.width < 675 * self._scale
+            grid.columnconfigure(3, weight=0 if single else 1)
+            for r, c, label, box in cells:
+                row, col = (r * 2 + c, 0) if single else (r, c * 2)
+                label.grid(row=row, column=col, sticky="w", pady=5, padx=(0, 6))
+                box.grid(row=row, column=col + 1, sticky="ew", pady=5, padx=(0, 14 if not single and c == 0 else 0))
+
+        grid.bind("<Configure>", arrange)
         _combo_cell(0, 0, "识别语音：", self.var_asr_lang_zh, tuple(v for _, v in ASR_LANG_LABELS))
         target_box = _combo_cell(0, 1, "翻译结果：", self.var_target_zh, tuple(v for _, v in TARGET_LANG_LABELS))
         target_box.bind("<<ComboboxSelected>>", lambda _e: self._trigger_setup_probe())
@@ -557,7 +617,7 @@ class DesktopApp:
             font=("Microsoft YaHei UI", 9),
         ).pack(side="left", padx=(0, 18))
         tk.Checkbutton(
-            chk_row, text="以后打开快捷方式直接启动字幕",
+            chk_row, text="下次自动启动字幕",
             variable=self.var_autolaunch,
             bg=CARD, fg=FG, selectcolor="#0f1520", activebackground=CARD, activeforeground=FG,
             font=("Microsoft YaHei UI", 9),
@@ -567,11 +627,12 @@ class DesktopApp:
         spec_box = tk.Frame(pref_card, bg=CARD_ALT, padx=10, pady=8)
         spec_box.pack(fill="x", pady=(8, 0))
         tk.Label(
-            spec_box, text="当前选择对应的具体模型规格与算力环境：",
+            spec_box, text="模型与硬件",
             bg=CARD_ALT, fg=FG, anchor="w", font=("Microsoft YaHei UI", 9, "bold"),
         ).pack(fill="x", pady=(0, 4))
         spec_grid = tk.Frame(spec_box, bg=CARD_ALT)
         spec_grid.pack(fill="x")
+        spec_grid.columnconfigure(1, weight=1)
         self._spec_labels: dict[str, tk.Label] = {}
         for idx, key in enumerate(("语音识别模型：", "离线翻译模型：", "内置润色模型：", "运行算力环境：")):
             tk.Label(
@@ -582,13 +643,15 @@ class DesktopApp:
                 spec_grid, text="正在适配本机规格...", bg=CARD_ALT, fg=FG, anchor="w",
                 font=("Microsoft YaHei UI", 8),
             )
-            val_lbl.grid(row=idx, column=1, sticky="w", pady=1)
+            val_lbl.grid(row=idx, column=1, sticky="ew", pady=1)
+            _wrap(val_lbl)
             self._spec_labels[key] = val_lbl
         self.lbl_hw_tip = tk.Label(
             spec_box, text="", bg=CARD_ALT, fg=MUTED, anchor="w", justify="left",
             wraplength=580, font=("Microsoft YaHei UI", 8),
         )
         self.lbl_hw_tip.pack(fill="x", pady=(4, 0))
+        _wrap(self.lbl_hw_tip)
 
         # 条件化内置润色选项：仅当本机硬件支持双引擎并行时显现，无任何外部依赖
         self._pref_card_ref = pref_card
@@ -599,10 +662,11 @@ class DesktopApp:
             values=tuple(v for _, v in REFINE_CHOICES),
             width=34, state="readonly",
         )
-        self.refine_box.pack(side="left", padx=(0, 10))
+        self.refine_box.pack(fill="x", padx=(0, 10))
         self.refine_box.bind("<<ComboboxSelected>>", lambda _e: self._trigger_setup_probe())
         self.lbl_refine_hint = tk.Label(self.refine_row, text="", bg=CARD_ALT, fg=MUTED, font=("Microsoft YaHei UI", 8))
-        self.lbl_refine_hint.pack(side="left", fill="x", expand=True)
+        self.lbl_refine_hint.pack(fill="x")
+        _wrap(self.lbl_refine_hint)
 
         # 3. 存放位置与可折叠高级选项
         loc_card = self._make_card(body_parent, "安装与存放目录")
@@ -628,7 +692,7 @@ class DesktopApp:
         sub_row = tk.Frame(loc_card, bg=CARD)
         sub_row.pack(fill="x")
         tk.Checkbutton(
-            sub_row, text="绿色便携存放（全部文件保存在同一文件夹，可整夹迁移）",
+            sub_row, text="便携模式 · 模型与程序放在一起",
             variable=self.var_portable, command=self._sync_portable_mode,
             bg=CARD, fg=FG, selectcolor="#0f1520", activebackground=CARD, activeforeground=FG,
             font=("Microsoft YaHei UI", 9),
@@ -640,7 +704,7 @@ class DesktopApp:
         self.adv_frame = tk.Frame(loc_card, bg=CARD_ALT, padx=12, pady=10)
         adv_r1 = tk.Frame(self.adv_frame, bg=CARD_ALT)
         adv_r1.pack(fill="x", pady=(0, 6))
-        tk.Label(adv_r1, text="独立数据与模型目录：", bg=CARD_ALT, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(side="left")
+        tk.Label(adv_r1, text="数据目录", bg=CARD_ALT, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(side="left")
         self._data_ent = tk.Entry(
             adv_r1, textvariable=self.var_data_dir, bg="#0f1520", fg=FG, insertbackground=FG,
             relief="flat", highlightbackground=BORDER, highlightthickness=1, font=("Consolas", 9),
@@ -651,7 +715,7 @@ class DesktopApp:
 
         adv_r2a = tk.Frame(self.adv_frame, bg=CARD_ALT)
         adv_r2a.pack(fill="x", pady=(0, 6))
-        tk.Label(adv_r2a, text="语音模型微调:", bg=CARD_ALT, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(side="left")
+        tk.Label(adv_r2a, text="识别模型", bg=CARD_ALT, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(side="left")
         custom_asr_box = ttk.Combobox(
             adv_r2a, textvariable=self.var_custom_asr,
             values=("auto", "large-v3-turbo", "medium", "small", "base", "tiny"),
@@ -659,7 +723,7 @@ class DesktopApp:
         )
         custom_asr_box.pack(side="left", padx=(4, 16))
         custom_asr_box.bind("<<ComboboxSelected>>", lambda _e: self._trigger_setup_probe())
-        tk.Label(adv_r2a, text="翻译模型微调:", bg=CARD_ALT, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(side="left")
+        tk.Label(adv_r2a, text="翻译模型", bg=CARD_ALT, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(side="left")
         custom_tier_box = ttk.Combobox(
             adv_r2a, textvariable=self.var_custom_tier,
             values=("auto", "1.8b", "7b"),
@@ -735,10 +799,7 @@ class DesktopApp:
         audio_source = _ZH_TO_AUDIO.get(self.var_audio_zh.get(), "agent_mix")
         custom_asr = self.var_custom_asr.get().strip()
         custom_tier = self.var_custom_tier.get().strip()
-        refine_capable = True if self._refine_cap is None else self._refine_cap.capable
-        raw_refine = _ZH_TO_REFINE.get(self.var_refine_zh.get(), "none")
-        allowed = ("none", "1.5b", "3b") if self._refine_cap is None else self._refine_cap.choices
-        refine_tier = raw_refine if (refine_capable and raw_refine in allowed) else "none"
+        refine_tier = _ZH_TO_REFINE.get(self.var_refine_zh.get(), "none")
         return {
             "quality_preset": preset,
             "asr_lang": asr_lang,
@@ -753,6 +814,8 @@ class DesktopApp:
         }
 
     def _trigger_setup_probe(self) -> None:
+        if self._busy:
+            return
         self._probe_seq += 1
         seq = self._probe_seq
         inst = self.var_install_dir.get().strip() or str(recommended_default_install_dir())
@@ -797,9 +860,10 @@ class DesktopApp:
         refine_tier: str = "none",
         target_lang: str = "双语互译",
     ) -> None:
-        if self._active_view != "setup" or not hasattr(self, "lbl_setup_dot"):
+        if self._busy or self._active_view != "setup" or not hasattr(self, "lbl_setup_dot"):
             return
         self.btn_rescan.configure(state="normal")
+        self._hw = rep.hw
         self._setup_ready_flag = bool(rep.is_runtime_ready)
         if rep.is_runtime_ready:
             self.lbl_setup_dot.configure(text="● 配置已完成", fg=SUCCESS)
@@ -818,8 +882,15 @@ class DesktopApp:
 
         if refine_cap is not None and hasattr(self, "refine_row"):
             self._refine_cap = refine_cap
-            # 基于本机硬件实力显现内置润色下拉选择；不依赖任何第三方客户端
-            if refine_cap.capable and len(refine_cap.choices) > 1:
+            # When a bundle moves, keep a previously explicit choice visible.
+            current = _ZH_TO_REFINE.get(self.var_refine_zh.get(), "none")
+            if current not in refine_cap.choices and current in ("1.5b", "3b"):
+                self.refine_box.configure(values=tuple(_REFINE_TO_ZH[c] for c in (*refine_cap.choices, current)))
+                self.lbl_refine_hint.configure(text="保留了原有润色档位，本机资源偏紧，可能影响速度。", fg=WARN)
+                self.refine_row.pack(fill="x", pady=(8, 0))
+                refine_tier = current
+            # 基于硬件能力提供新设备可选档位。
+            elif refine_cap.capable and len(refine_cap.choices) > 1:
                 labels = tuple(_REFINE_TO_ZH[c] for c in refine_cap.choices if c in _REFINE_TO_ZH)
                 self.refine_box.configure(values=labels)
                 cur_tier = _ZH_TO_REFINE.get(self.var_refine_zh.get(), "none")
@@ -880,6 +951,9 @@ class DesktopApp:
 
     def _append_log(self, widget: scrolledtext.ScrolledText, msg: str) -> None:
         widget.insert("end", msg.rstrip() + "\n")
+        # Keep only the most recent diagnostics in Tk; the transcript is independent.
+        if int(widget.index("end-1c").split(".")[0]) > 1500:
+            widget.delete("1.0", "301.0")
         widget.see("end")
 
     def _force_reinstall(self) -> None:
@@ -901,7 +975,7 @@ class DesktopApp:
 
         # 若本机已就绪，先快速检查用户选定的质量预设对应模型是否也已就绪
         if not force_full:
-            hw = detect()
+            hw = self._hw or detect()
             target_asr, target_tier = resolve_quality_preset(
                 str(prefs["quality_preset"]),
                 hw,
@@ -934,6 +1008,7 @@ class DesktopApp:
                 return
 
         self._busy = True
+        self._probe_seq += 1
         self.btn_install.configure(state="disabled")
         self.btn_repair.configure(state="disabled")
         self.btn_rescan.configure(state="disabled")
@@ -972,6 +1047,8 @@ class DesktopApp:
     # 日常快捷方式确认与直达页面
     # ------------------------------------------------------------------
     def show_launcher(self, cfg: dict) -> None:
+        if self._busy:
+            return
         self._clear_container()
         self._active_view = "launcher"
         self.existing_cfg = cfg
@@ -997,107 +1074,121 @@ class DesktopApp:
             refine_tier=refine_tier,
         )
 
-        # 顶部栏
         top = tk.Frame(self.container, bg=BG)
-        top.pack(fill="x", pady=(0, 12))
-        tk.Label(top, text=APP_DISPLAY_NAME, bg=BG, fg=FG, font=("Microsoft YaHei UI", 16, "bold")).pack(side="left")
-        self._make_btn(top, "修改配置 / 环境修复", self.show_setup_wizard).pack(side="right")
+        top.pack(fill="x", pady=(0, 10))
+        tk.Label(top, text=APP_DISPLAY_NAME, bg=BG, fg=FG, font=("Microsoft YaHei UI", 15, "bold")).pack(side="left")
+        self.btn_config = self._make_btn(top, "设置与修复", self.show_setup_wizard)
+        self.btn_config.pack(side="right")
+        self._make_btn(top, "导出目录", self._open_exports).pack(side="right", padx=8)
 
-        # 1. 状态与主操作卡片
         hero = tk.Frame(self.container, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
-        hero.pack(fill="x", pady=(0, 12))
-        h_in = tk.Frame(hero, bg=CARD)
-        h_in.pack(fill="x", padx=20, pady=18)
+        hero.pack(fill="x", pady=(0, 10))
+        inside = tk.Frame(hero, bg=CARD)
+        inside.pack(fill="x", padx=16, pady=12)
+        self.lbl_srv_dot = tk.Label(inside, text="●  准备就绪" if ready else "●  需补齐组件",
+                                    bg=CARD, fg=SUCCESS if ready else WARN, font=("Microsoft YaHei UI", 12, "bold"))
+        self.lbl_srv_dot.pack(anchor="w")
+        self.lbl_srv_hint = tk.Label(inside, bg=CARD, fg=MUTED, font=("Microsoft YaHei UI", 9))
+        self.lbl_srv_hint.pack(fill="x", pady=(2, 9))
+        _wrap(self.lbl_srv_hint)
+        self.audio_choice = tk.StringVar(value=_AUDIO_TO_ZH[self._audio_source])
+        def source_changed(_event=None):
+            self._audio_source = _ZH_TO_AUDIO[self.audio_choice.get()]
+            tips = {
+                "agent_mix": "启动后采集电脑声音和麦克风。关闭字幕页后仍会收音，可在此停止。",
+                "mic": "打开字幕页后，请在浏览器允许使用麦克风。",
+                "mix": "打开字幕页后选择会议标签页，记得勾选分享音频。",
+            }
+            self.lbl_srv_hint.configure(text=tips[self._audio_source] if ready else "缺少 " + "、".join(missing_items))
+        source_changed()
+        controls = tk.Frame(inside, bg=CARD)
+        controls.pack(fill="x")
+        self.btn_start_srv = self._make_btn(controls, "启动字幕" if ready else "完成配置",
+                                           self._on_launcher_primary if ready else self.show_setup_wizard,
+                                           kind="primary")
+        self.btn_start_srv.pack(side="left", padx=(0, 10))
+        self.btn_stop_srv = self._make_btn(controls, "停止服务", self._stop_server, kind="danger")
+        self.btn_audio = self._make_btn(controls, "停止收音", self._toggle_agent)
+        self.source_box = ttk.Combobox(controls, textvariable=self.audio_choice, state="readonly",
+                                       values=tuple(_AUDIO_TO_ZH.values()), width=18)
+        self.source_box.pack(side="right", fill="x", expand=True, ipady=4)
+        self.source_box.bind("<<ComboboxSelected>>", source_changed)
 
-        status_line = tk.Frame(h_in, bg=CARD)
-        status_line.pack(fill="x", pady=(0, 8))
-        if ready:
-            self.lbl_srv_dot = tk.Label(status_line, text="● 本机配置已完成", bg=CARD, fg=SUCCESS, font=("Microsoft YaHei UI", 12, "bold"))
-            self.lbl_srv_hint = tk.Label(status_line, text="请确认下方配置无误后直接进入字幕窗口", bg=CARD, fg=MUTED, font=("Microsoft YaHei UI", 9))
-        else:
-            self.lbl_srv_dot = tk.Label(status_line, text="● 本机配置未完成", bg=CARD, fg=WARN, font=("Microsoft YaHei UI", 12, "bold"))
-            hint_msg = f"当前缺少：{ '、'.join(missing_items) }，请先一键补齐配置"
-            self.lbl_srv_hint = tk.Label(status_line, text=hint_msg, bg=CARD, fg=WARN, font=("Microsoft YaHei UI", 9))
-        self.lbl_srv_dot.pack(side="left")
-        self.lbl_srv_hint.pack(side="left", padx=12)
-
-        cta_row = tk.Frame(h_in, bg=CARD)
-        cta_row.pack(fill="x", pady=(6, 4))
-        self._cta_row = cta_row
-        self.btn_stop_srv = self._make_btn(cta_row, "停止字幕服务", self._stop_server, kind="danger")
-        if ready:
-            self.btn_start_srv = self._make_btn(cta_row, "确认配置并进入字幕窗口", self._on_launcher_primary, kind="primary")
-            self.btn_start_srv.pack(side="left", padx=(0, 10))
-        else:
-            self.btn_start_srv = self._make_btn(cta_row, "前往完成配置", self.show_setup_wizard, kind="primary")
-            self.btn_start_srv.pack(side="left", padx=(0, 10))
-
-        self._make_btn(cta_row, "打开导出目录", self._open_exports).pack(side="left", padx=(0, 8))
+        body = self._scroll_body()
+        summary = self._make_card(body, "本次会议")
         self.var_skip_confirm = tk.BooleanVar(value=auto_launch)
         tk.Checkbutton(
-            cta_row, text="下次打开自动启动并进入字幕",
-            variable=self.var_skip_confirm, command=self._persist_autolaunch_pref,
-            bg=CARD, fg=MUTED, selectcolor="#0f1520", activebackground=CARD, activeforeground=FG,
-            font=("Microsoft YaHei UI", 9),
-        ).pack(side="right")
+            summary, text="下次打开时自动启动字幕", variable=self.var_skip_confirm,
+            command=self._persist_autolaunch_pref, bg=CARD, fg=MUTED, selectcolor=BG,
+            activebackground=CARD, activeforeground=FG, font=("Microsoft YaHei UI", 9),
+        ).pack(side="bottom", anchor="w", pady=(8, 0))
 
-        # 2. 当前配置确认摘要卡（兼顾选项说明与具体模型规格，便于核对调整）
-        hw = detect()
-        eff_asr, eff_tier = resolve_quality_preset(
-            preset,
-            hw,
-            explicit_tier=(str(cfg.get("tier")) if cfg.get("tier") in ("1.8b", "7b") else None),
-            explicit_asr=(str(cfg.get("asr_model") or settings["ASR_MODEL"]) or None),
-        )
+        # All labels are immediately available. Only the hardware line needs a probe.
+        hw = self._hw
+        eff_asr = str(cfg.get("asr_model") or settings["ASR_MODEL"])
+        eff_tier = str(cfg.get("tier") or "1.8b")
         spec_rows = build_model_specs_summary(
-            hw,
+            hw or Hardware(0, "", 0, 0, sys.platform),
             asr_model=eff_asr,
             tier=eff_tier,
             refine_tier=refine_tier,
             target_lang=target_lang,
         )
-        summary = self._make_card(self.container, "当前生效配置与模型规格确认")
         rows = [
-            ("识别与翻译方向：", f"{_ASR_LANG_TO_ZH.get(asr_lang, asr_lang)}  →  {_TARGET_TO_ZH.get(target_lang, target_lang)}"),
-            ("方案与辅助开关：", f"{_PRESET_TO_ZH.get(preset, _PRESET_TO_ZH['balanced'])} | 智能降噪：{'开' if denoise else '关'} | {_REFINE_TO_ZH.get(refine_tier, REFINE_CHOICES[0][1])}"),
+            ("语言", f"{_ASR_LANG_TO_ZH.get(asr_lang, asr_lang)}  →  {_TARGET_TO_ZH.get(target_lang, target_lang)}"),
+            ("处理", f"{_PRESET_TO_ZH.get(preset, _PRESET_TO_ZH['balanced'])}    ·    智能降噪{'开' if denoise else '关'}"),
             *spec_rows,
-            ("默认收音：", _AUDIO_TO_ZH.get(self._audio_source, AUDIO_SOURCE_CHOICES[0][1])),
-            ("保存与导出位置：", str(self.data_dir / "exports")),
+            ("导出位置", str(self.data_dir / "exports")),
         ]
-        s_grid = tk.Frame(summary, bg=CARD)
-        s_grid.pack(fill="x")
+        grid = tk.Frame(summary, bg=CARD)
+        grid.pack(fill="x")
+        grid.columnconfigure(1, weight=1)
         for idx, (k, v) in enumerate(rows):
-            tk.Label(s_grid, text=k, bg=CARD, fg=MUTED, width=16, anchor="w", font=("Microsoft YaHei UI", 9)).grid(row=idx, column=0, sticky="w", pady=4)
-            tk.Label(s_grid, text=v, bg=CARD, fg=FG, anchor="w", font=("Microsoft YaHei UI", 9)).grid(row=idx, column=1, sticky="w", pady=4)
+            tk.Label(grid, text=k.rstrip("："), bg=CARD, fg=MUTED, anchor="w",
+                     font=("Microsoft YaHei UI", 9)).grid(row=idx, column=0, sticky="nw", pady=5, padx=(0, 20))
+            label = tk.Label(grid, text=v, bg=CARD, fg=FG, font=("Microsoft YaHei UI", 9))
+            label.grid(row=idx, column=1, sticky="ew", pady=5)
+            _wrap(label)
+            if k == "运行算力环境：" and hw is None:
+                label.configure(text="正在检测本机硬件…")
+                self.hw_label = label
+                seq = self._probe_seq
+                def probe():
+                    device = detect()
+                    text = build_model_specs_summary(device, asr_model=eff_asr, tier=eff_tier,
+                                                     refine_tier=refine_tier, target_lang=target_lang)[-1][1]
+                    self._ui_queue.put(("hardware", (seq, device, text)))
+                threading.Thread(target=probe, daemon=True).start()
 
-        # 3. 底部快捷辅助 + 可折叠详情日志
-        util_bar = tk.Frame(self.container, bg=BG)
+        util_bar = tk.Frame(body, bg=BG)
         util_bar.pack(fill="x", pady=(0, 6))
         self._log_open = False
-        self.btn_log_toggle = self._make_btn(util_bar, "▶ 查看运行详情", self._toggle_run_log)
+        self.btn_log_toggle = self._make_btn(util_bar, "▶ 运行详情", self._toggle_run_log)
         self.btn_log_toggle.pack(side="left")
-        self._make_btn(util_bar, "打开软件目录", lambda: open_directory(self.install_dir)).pack(side="left", padx=8)
-        self._make_btn(util_bar, "创建桌面快捷方式", self._recreate_shortcut).pack(side="left")
+        self._make_btn(util_bar, "程序目录", lambda: open_directory(self.install_dir)).pack(side="left", padx=8)
+        self._make_btn(util_bar, "创建快捷方式", self._recreate_shortcut).pack(side="left")
 
-        self.run_log_card = tk.Frame(self.container, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
+        self.run_log_card = tk.Frame(body, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
         self.run_log = scrolledtext.ScrolledText(
             self.run_log_card, height=9, bg="#090d14", fg="#cbd5e1", relief="flat",
             highlightbackground=BORDER, highlightthickness=1, font=("Consolas", 9),
         )
         self.run_log.pack(fill="both", expand=True, padx=12, pady=10)
-        self._append_log(self.run_log, f"[状态] 配置已完成，软件目录：{self.install_dir}")
+        self._append_log(self.run_log, f"[程序目录] {self.install_dir}")
 
         if ready and auto_launch:
-            self.root.after(250, self._start_server)
+            launch_seq = self._probe_seq
+            self.root.after(250, lambda: self._start_server() if self._probe_seq == launch_seq else None)
 
     def _toggle_run_log(self) -> None:
         self._log_open = not self._log_open
         if self._log_open:
             self.run_log_card.pack(fill="both", expand=True)
-            self.btn_log_toggle.configure(text="▼ 收起运行详情")
+            self.btn_log_toggle.configure(text="▼ 收起详情")
+            self.root.after_idle(lambda: self._canvas.yview_moveto(1) if self._canvas else None)
         else:
             self.run_log_card.pack_forget()
-            self.btn_log_toggle.configure(text="▶ 查看运行详情")
+            self.btn_log_toggle.configure(text="▶ 运行详情")
 
     def _persist_autolaunch_pref(self) -> None:
         if self.existing_cfg is None:
@@ -1106,25 +1197,44 @@ class DesktopApp:
         save_portable_config(self.install_dir, self.existing_cfg)
 
     def _resolve_target_python(self) -> str:
+        for subpath in ((".venv/Scripts/python.exe", "runtime/python.exe") if is_windows()
+                        else (".venv/bin/python", "runtime/bin/python")):
+            local = self.install_dir / subpath
+            if local.is_file():
+                return str(local)
         saved = (self.existing_cfg or {}).get("python_exe")
         if saved and Path(saved).is_file():
             return str(saved)
         py_exe, _, _ = find_best_python(self.install_dir)
         if py_exe:
             return py_exe
-        raise RuntimeError("运行环境不完整，请点击右上角「修改配置 / 环境修复」。")
+        raise RuntimeError("运行环境不完整，请点击右上角「设置与修复」。")
 
     def _service_env(self) -> dict[str, str]:
         env = os.environ.copy()
-        env.update(read_env_dict(self.install_dir / ".env"))
+        local = read_env_dict(self.install_dir / ".env")
+        env.update(local)
+        cfg = self.existing_cfg or {}
         env["SHISHIZIMU_HOME"] = str(self.install_dir)
         env["PYTHONIOENCODING"] = "utf-8"
-        if not env.get("MODELS_DIR"):
+        if cfg.get("portable_mode") or not env.get("MODELS_DIR"):
             env["MODELS_DIR"] = str(self.data_dir / "models")
-        if not env.get("EXPORT_DIR"):
+        if cfg.get("portable_mode") or not env.get("EXPORT_DIR"):
             env["EXPORT_DIR"] = str(self.data_dir / "exports")
-        if not env.get("HF_HOME"):
+        if cfg.get("portable_mode") or not env.get("HF_HOME"):
             env["HF_HOME"] = str(self.data_dir / "models" / ".cache" / "huggingface")
+        if cfg.get("portable_mode") or "HF_HOME" in local:
+            env["HF_HUB_CACHE"] = str(Path(env["HF_HOME"]) / "hub")
+        # A copied offline bundle needs no machine-specific .env.
+        for field in ("asr_model", "asr_lang", "target_lang", "refine_tier"):
+            if field in cfg and field.upper() not in local:
+                env[field.upper()] = str(cfg[field])
+        for field, key in (("asr_refine", "ASR_REFINE"), ("denoise", "AUDIO_DENOISE")):
+            if field in cfg and key not in local:
+                env[key] = "1" if cfg[field] else "0"
+        tier = env.get("REFINE_TIER")
+        if tier in ("1.5b", "3b") and not env.get("REFINE_MODEL"):
+            env["REFINE_MODEL"] = f"qwen2.5-{tier}-instruct"
         bin_dir = self.install_dir / "bin"
         if bin_dir.is_dir():
             env["PATH"] = os.pathsep.join([str(bin_dir), env.get("PATH", "")])
@@ -1144,7 +1254,7 @@ class DesktopApp:
             self._start_server()
 
     def _start_server(self) -> None:
-        if self._server_proc is not None and self._server_proc.poll() is None or self._busy:
+        if self._busy or (self._server_proc is not None and self._server_proc.poll() is None):
             return
         try:
             py_exe = self._resolve_target_python()
@@ -1154,7 +1264,7 @@ class DesktopApp:
 
         cfg = self.existing_cfg or {}
         settings = read_ui_env_settings(self.install_dir)
-        hw = detect()
+        hw = self._hw or detect()
         raw_preset = str(cfg.get("quality_preset") or "balanced")
         preset = "balanced" if raw_preset == "auto" else raw_preset
         eff_asr, eff_tier = resolve_quality_preset(
@@ -1165,7 +1275,7 @@ class DesktopApp:
         )
         refine_tier = _resolve_cfg_refine_tier(cfg, settings)
 
-        # 启动服务前先检查当前档位所需模型是否已就绪；优先本地秒迁，真缺失则先用 6 线程直链补齐
+        # Cache migration and downloads run in the worker, outside Tk callbacks.
         ready, missing = quick_check_installation(
             self.install_dir,
             self.data_dir,
@@ -1174,19 +1284,11 @@ class DesktopApp:
             refine_tier=refine_tier,
         )
         missing_models = [m for m in missing if m in ("语音模型", "翻译模型", "润色模型")]
-        if missing_models and "语音模型" in missing_models and migrate_host_asr_cache(self.data_dir, eff_asr):
-            ready, missing = quick_check_installation(
-                self.install_dir,
-                self.data_dir,
-                asr_model=eff_asr,
-                tier=eff_tier,
-                refine_tier=refine_tier,
-            )
-            missing_models = [m for m in missing if m in ("语音模型", "翻译模型", "润色模型")]
-
         if missing_models:
             self._busy = True
-            self.btn_start_srv.configure(text="正在准备缺失模型...", state="disabled", bg="#334155")
+            self.source_box.configure(state="disabled")
+            self.btn_config.configure(state="disabled")
+            self.btn_start_srv.configure(text="准备模型…", state="disabled", bg="#334155")
             self.lbl_srv_dot.configure(text="● 正在准备当前档位模型...", fg=WARN)
             self.lbl_srv_hint.configure(
                 text=f"检测到切换/缺失：{'、'.join(missing_models)}，正在自动补齐（完成后立即启动字幕）…",
@@ -1235,11 +1337,16 @@ class DesktopApp:
             threading.Thread(target=_preflight, daemon=True).start()
             return
 
-        self._launch_start_py(py_exe)
+        try:
+            self._launch_start_py(py_exe)
+        except OSError as exc:
+            self._reset_service_ui(str(exc), failed=True)
 
     def _launch_start_py(self, py_exe: str) -> None:
         self._service_ready = False
-        self.btn_start_srv.configure(text="正在启动字幕窗口...", state="disabled", bg="#334155")
+        self.btn_config.configure(state="disabled")
+        self.source_box.configure(state="disabled")
+        self.btn_start_srv.configure(text="启动中…", state="disabled", bg="#334155")
         if hasattr(self, "btn_stop_srv"):
             self.btn_stop_srv.pack(side="left", padx=(0, 10), after=self.btn_start_srv)
         self.lbl_srv_dot.configure(text="● 正在启动字幕服务...", fg=WARN)
@@ -1248,7 +1355,7 @@ class DesktopApp:
         env = self._service_env()
         self._sub_port = env.get("PORT", "8000")
         tier = (self.existing_cfg or {}).get("tier") or "auto"
-        cmd = [py_exe, "-u", str(self.install_dir / "start.py"), "--replace"]
+        cmd = [py_exe, "-u", str(self.install_dir / "start.py")]
         if tier in ("1.8b", "7b"):
             cmd.extend(["--tier", tier])
 
@@ -1270,44 +1377,81 @@ class DesktopApp:
                     self._ui_queue.put(("run_log", line))
                     m = re.search(r"(?:http://localhost:|subtitle service on :)(\d+)", line)
                     if m:
-                        self._ui_queue.put(("srv_port", m.group(1)))
+                        self._ui_queue.put(("srv_port", (proc, m.group(1))))
                     if "=== READY ===" in line:
-                        self._ui_queue.put(("srv_ready", None))
+                        self._ui_queue.put(("srv_ready", (proc, None)))
             rc = proc.wait()
-            self._ui_queue.put(("srv_exit", rc))
+            self._ui_queue.put(("srv_exit", (proc, rc)))
 
         threading.Thread(target=_reader, args=(self._server_proc,), daemon=True).start()
 
+    def _reset_service_ui(self, message: str, *, failed: bool = False) -> None:
+        self._service_ready = False
+        if self._active_view != "launcher":
+            return
+        self.btn_start_srv.configure(text="启动字幕", state="normal", bg=PRIMARY, activebackground=PRIMARY_HOVER)
+        self.btn_stop_srv.pack_forget()
+        self.btn_stop_srv.configure(state="normal")
+        self.btn_audio.pack_forget()
+        self.btn_audio.configure(state="normal")
+        self._stop_after_audio = False
+        self._agent_stopping = False
+        self.source_box.configure(state="readonly")
+        self.btn_config.configure(state="normal")
+        self.lbl_srv_dot.configure(text="●  服务未启动" if failed else "●  准备就绪", fg=WARN if failed else SUCCESS)
+        self.lbl_srv_hint.configure(text=message, fg=WARN if failed else MUTED)
+
     def _stop_server(self) -> None:
+        if self._agent_proc is not None and self._agent_proc.poll() is None:
+            self._stop_after_audio = True
+            self.btn_start_srv.configure(state="disabled")
+            self.btn_stop_srv.configure(state="disabled")
+            self._request_audio_stop()
+            return
         self._stop_agent()
         terminate_process_tree(self._server_proc)
         self._server_proc = None
-        self._service_ready = False
-        if self._active_view == "launcher":
-            self.btn_start_srv.configure(
-                text="确认配置并进入字幕窗口", state="normal",
-                bg=PRIMARY, activebackground=PRIMARY_HOVER,
-            )
-            if hasattr(self, "btn_stop_srv"):
-                self.btn_stop_srv.pack_forget()
-            self.lbl_srv_dot.configure(text="● 本机配置已完成", fg=SUCCESS)
-            self.lbl_srv_hint.configure(text="服务已停止，可随时再次进入", fg=MUTED)
+        self._reset_service_ui("服务已停止。可切换音源后再次启动。")
+
+    def _request_audio_stop(self) -> None:
+        if self._agent_stopping:
+            return
+        self._agent_stopping = True
+        self.btn_audio.configure(state="disabled", text="收尾中…")
+        self.lbl_srv_hint.configure(text="正在结束收音并保存末句翻译…", fg=MUTED)
+        proc = self._agent_proc
+        if proc and proc.stdin:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            self.root.after(35000, lambda: terminate_process_tree(proc) if proc is self._agent_proc else None)
+
+    def _toggle_agent(self) -> None:
+        if self._agent_proc is not None:
+            self._request_audio_stop()
+        elif self._service_ready:
+            try:
+                self._start_agent_if_needed()
+            except (RuntimeError, OSError) as exc:
+                self.lbl_srv_hint.configure(text=f"收音启动失败，{exc}", fg=WARN)
+                return
+            if self._agent_proc is not None:
+                self.btn_audio.configure(text="停止收音")
+                self.lbl_srv_hint.configure(text="正在启动桌面收音…", fg=MUTED)
 
     def _start_agent_if_needed(self) -> None:
         if self._audio_source != "agent_mix":
             return
         if self._agent_proc is not None and self._agent_proc.poll() is None:
             return
-        try:
-            py_exe = self._resolve_target_python()
-        except RuntimeError:
-            return
+        py_exe = self._resolve_target_python()
         env = self._service_env()
         ws_url = f"ws://127.0.0.1:{self._sub_port}/asr?mode=full"
-        cmd = [py_exe, "-u", str(self.install_dir / "audio_agent.py"), "--url", ws_url]
+        cmd = [py_exe, "-u", str(self.install_dir / "audio_agent.py"), "--url", ws_url, "--managed"]
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if is_windows() else 0
         self._agent_proc = subprocess.Popen(
-            cmd,
+            cmd, stdin=subprocess.PIPE,
             cwd=str(self.install_dir),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -1321,8 +1465,10 @@ class DesktopApp:
                 line = raw.decode("utf-8", errors="replace").rstrip()
                 if line:
                     self._ui_queue.put(("run_log", f"[音频] {line}"))
+                    if line.startswith("[采集]"):
+                        self._ui_queue.put(("agent_started", (proc, "source=system" in line)))
             rc = proc.wait()
-            self._ui_queue.put(("agent_exit", rc))
+            self._ui_queue.put(("agent_exit", (proc, rc)))
 
         threading.Thread(target=_reader, args=(self._agent_proc,), daemon=True).start()
 
@@ -1332,19 +1478,16 @@ class DesktopApp:
             self._agent_proc = None
 
     def _open_subtitle(self, app_mode: bool = True) -> None:
-        self._start_agent_if_needed()
         url = subtitle_page_url(self._sub_port, self._audio_source)
         open_subtitle_window(url, app_mode=app_mode)
 
     def _open_exports(self) -> None:
         os.environ["SHISHIZIMU_HOME"] = str(self.install_dir)
         exp_dir = self.data_dir / "exports"
-        if not exp_dir.exists():
-            exp_dir = default_export_dir()
         open_directory(exp_dir)
 
     def _recreate_shortcut(self) -> None:
-        exe_path = self.install_dir / "实时字幕1.0.exe"
+        exe_path = self.install_dir / EXE_NAME
         target = exe_path if exe_path.is_file() else Path(sys.executable).resolve()
         icon_file = self.install_dir / "assets" / "app_icon.ico"
         try:
@@ -1365,7 +1508,17 @@ class DesktopApp:
         try:
             while True:
                 kind, payload = self._ui_queue.get_nowait()
-                if kind == "probe_done":
+                if kind in ("srv_port", "srv_ready", "srv_exit", "agent_exit", "agent_started"):
+                    proc, payload = payload
+                    current = self._agent_proc if kind.startswith("agent_") else self._server_proc
+                    if proc is not current:
+                        continue  # Stale exit/ready events from a previous run.
+                if kind == "hardware":
+                    seq, device, text = payload
+                    if seq == self._probe_seq and self._active_view == "launcher":
+                        self._hw = device
+                        self.hw_label.configure(text=text)
+                elif kind == "probe_done":
                     seq, rep, refine_cap, asr_m, mt_t, ref_t, tgt_l = payload  # type: ignore[misc]
                     if seq == self._probe_seq:
                         self._render_probe_report(
@@ -1433,50 +1586,46 @@ class DesktopApp:
                     self._busy = False
                     if payload:
                         try:
-                            py_exe = self._resolve_target_python()
-                            self._launch_start_py(py_exe)
-                        except RuntimeError as exc:
-                            messagebox.showwarning(APP_DISPLAY_NAME, str(exc))
+                            self._launch_start_py(self._resolve_target_python())
+                        except (OSError, RuntimeError) as exc:
+                            self._reset_service_ui(str(exc), failed=True)
                     else:
-                        if self._active_view == "launcher" and hasattr(self, "btn_start_srv"):
-                            self.btn_start_srv.configure(
-                                text="确认配置并进入字幕窗口", state="normal",
-                                bg=PRIMARY, activebackground=PRIMARY_HOVER,
-                            )
-                            self.lbl_srv_dot.configure(text="● 模型尚未下载完成", fg=WARN)
-                            self.lbl_srv_hint.configure(text="部分模型下载失败，请检查网络或点下方「查看运行详情」", fg=WARN)
+                        self._reset_service_ui("模型准备失败，请检查网络或展开运行详情。", failed=True)
                 elif kind == "srv_port":
                     self._sub_port = str(payload)
                 elif kind == "srv_ready":
                     self._service_ready = True
-                    if self._active_view == "launcher" and hasattr(self, "lbl_srv_dot"):
-                        self.btn_start_srv.configure(
-                            text="重新打开字幕窗口", state="normal",
-                            bg="#059669", activebackground="#047857",
-                        )
-                        self.lbl_srv_dot.configure(text="● 字幕服务运行中", fg=SUCCESS)
-                        self.lbl_srv_hint.configure(text="已打开独立字幕窗口；关闭本软件将停止后台服务", fg=MUTED)
+                    self.btn_start_srv.configure(text="打开字幕", state="normal", bg=PRIMARY, activebackground=PRIMARY_HOVER)
+                    self.lbl_srv_dot.configure(text="●  字幕服务运行中", fg=SUCCESS)
+                    self.lbl_srv_hint.configure(text="关闭启动器会同时停止字幕服务。", fg=MUTED)
+                    if self._audio_source == "agent_mix":
+                        self.btn_audio.pack(side="left", padx=(0, 8), after=self.btn_start_srv)
+                        self.btn_audio.configure(text="开启收音", state="normal")
+                        self._toggle_agent()
                     self._open_subtitle(True)
-                    try:
-                        self.root.iconify()
-                    except Exception:
-                        pass
                 elif kind == "srv_exit":
-                    if self._server_proc is not None:
-                        self._server_proc = None
-                        self._service_ready = False
-                        self._stop_agent()
-                        if self._active_view == "launcher" and hasattr(self, "btn_start_srv"):
-                            self.btn_start_srv.configure(
-                                text="确认配置并进入字幕窗口", state="normal",
-                                bg=PRIMARY, activebackground=PRIMARY_HOVER,
-                            )
-                            if hasattr(self, "btn_stop_srv"):
-                                self.btn_stop_srv.pack_forget()
-                            self.lbl_srv_dot.configure(text="● 本机配置已完成", fg=SUCCESS)
-                            self.lbl_srv_hint.configure(text=f"服务已退出（代码 {payload}），如需查看请点下方「查看运行详情」", fg=MUTED)
+                    self._server_proc = None
+                    self._stop_agent()
+                    self._reset_service_ui(f"服务已退出（代码 {payload}），可展开运行详情。", failed=bool(payload))
+                    if self._quit_after_audio:
+                        self.root.after_idle(self._close_window)
+                elif kind == "agent_started" and not self._agent_stopping:
+                    self.lbl_srv_hint.configure(
+                        text="麦克风不可用，仅采集电脑声音。" if payload else "正在采集电脑声音与麦克风。关闭字幕页后仍会收音。",
+                        fg=WARN if payload else MUTED)
                 elif kind == "agent_exit":
+                    expected = self._agent_stopping and payload == 0
                     self._agent_proc = None
+                    self._agent_stopping = False
+                    self.btn_audio.configure(text="开启收音", state="normal")
+                    if self._stop_after_audio:
+                        self._stop_server()
+                        if self._quit_after_audio:
+                            self.root.after_idle(self._close_window)
+                    elif expected:
+                        self.lbl_srv_hint.configure(text="桌面收音已停止，仍可查看与导出。", fg=MUTED)
+                    else:
+                        self.lbl_srv_hint.configure(text="收音中断，请检查设备及运行详情后重新开启。", fg=WARN)
         except queue.Empty:
             pass
         finally:
@@ -1489,9 +1638,15 @@ class DesktopApp:
                 "字幕服务正在运行，关闭软件将自动停止字幕。\n若需继续观看字幕，请点「否」并最小化本窗口。\n\n确定要退出吗？",
             ):
                 return
+            self._quit_after_audio = True
             self._stop_server()
+            if self._agent_stopping:
+                return
         else:
             self._stop_agent()
+        self._close_window()
+
+    def _close_window(self) -> None:
         terminate_active_setup_procs()
         self.root.destroy()
 
@@ -1509,12 +1664,16 @@ def main() -> None:
     if args.check:
         import json
         target = args.install_dir or str(recommended_default_install_dir())
-        ready, missing = quick_check_installation(target)
+        cfg = load_portable_config(target) or {}
+        data = target if cfg.get("portable_mode", True) else cfg.get("data_dir") or target
+        ready, missing = quick_check_installation(target, data)
         print(json.dumps({
             "install_dir": target,
             "configured": ready,
             "missing": missing,
         }, ensure_ascii=False, indent=2))
+        if not ready:
+            raise SystemExit(2)
         return
 
     app = DesktopApp(force_setup=args.setup, initial_dir=args.install_dir or None)

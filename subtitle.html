@@ -1,247 +1,292 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>实时字幕1.0 · 双语字幕</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>实时字幕 1.2.0 · 双语会议</title>
 <style>
-  :root {
-    --src-size: 13px;
-    --dst-size: 15px;
-    --bg: #0b0e14;
-    --card: #131822;
-    --card-border: #232b3a;
-    --muted: #8b95a7;
-    --accent: #3b82f6;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif;
-    background: var(--bg); color: #eef2f7; height: 100vh;
-    display: flex; flex-direction: column; overflow: hidden;
-  }
-  header {
-    padding: 7px 14px; border-bottom: 1px solid #1f2633;
-    display: flex; align-items: center; justify-content: space-between;
-    font-size: 12.5px; color: var(--muted); gap: 8px; flex-wrap: wrap;
-    background: #0e121a; z-index: 10;
-  }
-  header h1 {
-    font-size: 14px; font-weight: 600; color: #f1f5f9;
-    margin-right: auto; letter-spacing: 0.2px; white-space: nowrap;
-  }
-  .dot {
-    display:inline-block; width:8px; height:8px; border-radius:50%;
-    background:#64748b; margin-right:6px; vertical-align: middle;
-  }
-  .dot.on { background:#22c55e; box-shadow: 0 0 8px rgba(34,197,94,.6); }
-  .dot.warn { background:#eab308; }
-  .controls { display:flex; gap:6px; align-items:center; flex-wrap: wrap; }
-  label.ctl-label { font-size:11.5px; color:#94a3b8; }
-  select, input[type="text"] {
-    background:#19202d; color:#eef2f7; border:1px solid #2e384b;
-    border-radius:6px; padding:4px 8px; font-size:12px;
-  }
-  button {
-    background:#2563eb; color:#fff; border:0; border-radius:6px;
-    padding:5px 12px; font-size:12px; font-weight:500; cursor:pointer;
-    transition: background .15s ease;
-  }
-  button:hover:not(:disabled) { background:#1d4ed8; }
-  button.secondary {
-    background:#19202d; color:#cbd5e1; border:1px solid #2e384b;
-  }
-  button.secondary:hover:not(:disabled) { background:#232c3d; }
-  button.toggle-on {
-    background:#132a20; color:#86efac; border:1px solid #1e5638;
-  }
-  button:disabled { background:#334155; color:#94a3b8; cursor:not-allowed; }
-  #exportPanel {
-    display:none; background:#111620; border-bottom:1px solid #1f2633;
-    padding:10px 20px; font-size:12.5px; color:#cbd5e1;
-  }
-  #exportPanel.open { display:block; }
-  .export-grid { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-  .export-field { display:inline-flex; align-items:center; gap:6px; }
-  .export-dir-input { min-width:240px; width:320px; max-width:48vw; }
-  #stageWrap { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; width:100%; }
-  #stage {
-    flex:1; padding: 8px clamp(10px, 1.4vw, 20px); overflow-y:auto;
-    overflow-anchor: auto;
-    display:flex; flex-direction:column; gap:6px;
-    width: 100%; margin: 0;
-  }
-  .seg {
-    background: rgba(19, 24, 34, 0.58);
-    border: 1px solid #1d2534;
-    border-left: 3px solid var(--accent);
-    border-radius: 6px;
-    padding: 8px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-  .seg.seg-spk-1 { border-left-color: #3b82f6; }
-  .seg.seg-spk-2 { border-left-color: #10b981; }
-  .seg.seg-spk-3 { border-left-color: #f59e0b; }
-  .seg.seg-spk-4 { border-left-color: #a855f7; }
-  .spk {
-    align-self: flex-start;
-    display: inline-flex; align-items: center;
-    border-radius: 4px; padding: 1px 6px; font-size: 10.5px; font-weight: 500;
-    line-height: 1.3;
-  }
-  .spk-1 { background: rgba(59,130,246,.14); color: #93c5fd; }
-  .spk-2 { background: rgba(16,185,129,.14); color: #6ee7b7; }
-  .spk-3 { background: rgba(245,158,11,.14); color: #fcd34d; }
-  .spk-4 { background: rgba(168,85,247,.14); color: #d8b4fe; }
-  .tag-pending {
-    flex-shrink: 0; font-size: 10.5px; font-weight: 500;
-    padding: 1px 5px; border-radius: 4px; user-select: none;
-    background: rgba(234,179,8,.16); color: #fde047; border: 1px solid rgba(234,179,8,.35);
-  }
-  .src {
-    font-size: var(--src-size); font-weight: 400; color: #9aa7b8; line-height: 1.48;
-    word-break: break-word;
-  }
-  .seg.same-lang .src {
-    font-size: var(--dst-size); font-weight: 400; color: #e2e8f0; line-height: 1.48;
-  }
-  .dst {
-    font-size: var(--dst-size); font-weight: 500; color: #f1f5f9;
-    line-height: 1.5; word-break: break-word; min-height: 1.5em;
-  }
-  .dst.waiting { color: #64748b; font-weight: 400; font-style: italic; font-size: calc(var(--dst-size) * 0.85); }
-  #liveBar {
-    flex-shrink: 0;
-    height: 32px;
-    padding: 0 clamp(10px, 1.4vw, 20px);
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    background: #0e131d;
-    border-top: 1px solid #1c2433;
-    overflow: hidden;
-  }
-  #liveBar.empty { opacity: 0.55; }
-  #liveBarText {
-    flex: 1;
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: var(--src-size);
-    color: #94a3b8;
-    font-style: italic;
-  }
-  .session-sep {
-    text-align:center; font-size:11px; color:#64748b;
-    border-top:1px dashed #232b3a; padding-top:6px; margin-top:2px;
-  }
-  .hint {
-    font-size:12px; color:#94a3b8; background:#141a24;
-    border: 1px solid #222b3a; border-left:3px solid #3b82f6;
-    padding:7px 11px; border-radius:6px; line-height:1.5;
-  }
-  #scrollBtn {
-    display:none; position:absolute; right:22px; bottom:14px;
-    background:#2563eb; color:#fff; border-radius:18px; padding:6px 14px;
-    box-shadow:0 4px 14px rgba(0,0,0,0.45); font-size:12px;
-  }
-  #scrollBtn.show { display:block; }
-  footer {
-    padding:5px 14px; border-top:1px solid #1f2633; font-size:11px;
-    color:#64748b; display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;
-    background:#0e121a;
-  }
-  #sharePreview { display:none; }
+:root {
+  --bg: #101419; --panel: #1b222b; --edge: #303944; --text: #f2f5f8;
+  --soft: #c1cad4; --muted: #9daab9; --accent: #71e6ce; --ink: #092923;
+  --warn: #ffcd86; --bad: #ff9c99; --src-size: 16px; --dst-size: 21px;
+  --pad: clamp(16px, 3.5vw, 64px); --measure: 1100px;
+  font: 14px/1.55 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  background: var(--bg); color: var(--text);
+}
+* { box-sizing: border-box; }
+body,h1,h2,p { margin: 0; }
+body { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+button,select,input { color: inherit; font: inherit; border-radius: 9px; min-height: 40px; }
+button,select { cursor: pointer; }
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 0 15px; background: #25303b; color: var(--text);
+  border: 1px solid #394552; white-space: nowrap; font-weight: 550;
+}
+button:hover { background: #354252; }
+button:active { transform: translateY(1px); }
+button:disabled { opacity: .6; cursor: progress; }
+button.ghost { background: transparent; border-color: transparent; color: var(--soft); padding-inline: 11px; }
+button.ghost:hover { background: var(--panel); color: var(--text); }
+button.primary,#btn { background: var(--accent); color: var(--ink); border-color: transparent; font-weight: 700; }
+button.primary:hover,#btn:hover { background: #96f4df; }
+button.toggle-on { background: #163d39; border-color: #327d72; color: var(--accent); }
+button.danger { color: var(--bad); background: #332429; border-color: #684147; }
+button.danger:hover { background: #4c2a2f; }
+select,input { min-width: 0; width: 100%; background: #121920; border: 1px solid #414c59; padding-inline: 12px; }
+select { text-overflow: ellipsis; }
+button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible { outline: 3px solid #9ecbff; outline-offset: 2px; }
+svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+[hidden],#sharePreview { display: none !important; }
+header,.brand,nav,.statusLine,.actions,footer,.dialogTitle,.toggleRow,.dock,.tools,.identity { display: flex; align-items: center; gap: 10px; }
+header { min-height: 72px; border-bottom: 1px solid #262e36; padding: 10px var(--pad); gap: 22px; }
+h1 { font-size: 18px; line-height: 1; letter-spacing: .05em; font-weight: 650; white-space: nowrap; }
+.brand svg { width: 34px; height: 34px; padding: 5px; color: var(--ink); background: var(--accent); border-radius: 10px; stroke-width: 2.2; }
+.version { color: var(--muted); font-size: 12px; letter-spacing: .02em; }
+.statusLine { border-left: 1px solid var(--edge); padding-left: 22px; color: var(--soft); min-width: 0; font-size: 13px; }
+#status { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#dot { width: 8px; height: 8px; border-radius: 50%; background: #8592a2; flex: none; }
+#dot.on { background: var(--accent); box-shadow: 0 0 0 4px #71e6ce18; }
+#dot.warn { background: var(--warn); }
+#meter { width: 42px; height: 12px; background: #334048; flex: none; }
+#meter i { display: block; height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); }
+#meter { mask-image: repeating-linear-gradient(90deg,#000 0 4px, transparent 4px 6px); }
+nav { margin-left: auto; gap: 4px; }
+#exportBtn { margin-left: 8px; }
+main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+#stage { flex: 1; min-height: 0; overflow-y: auto; scrollbar-color: #414e5a transparent; padding: 0 var(--pad); }
+#empty { min-height: 100%; display: grid; place-content: center; justify-items: center; text-align: center; padding: 16px 0; }
+.wave { width: min(590px,80vw); height: clamp(100px,21vh,210px); display: grid; place-items: center; position: relative; }
+.wave::before { content: ""; position: absolute; inset: -25% 0; background: radial-gradient(ellipse,#37d4ac14,transparent 69%); }
+#waveform { position: absolute; width: 100%; height: 100%; stroke-width: 3; }
+.mic { position: relative; border: 1px solid #397267; background: linear-gradient(155deg,#234841,#162c2d);
+  display: grid; place-items: center; width: 84px; aspect-ratio: 1; color: var(--accent); border-radius: 50%;
+  box-shadow: 0 0 0 9px #326f6119,0 0 0 10px #326f614a,0 0 50px #25ffc017; }
+.mic svg { width: 37px; height: 37px; stroke-width: 1.6; }
+#empty h2 { font-size: clamp(23px,2.2vw,32px); font-weight: 600; letter-spacing: .04em; margin: 12px 0 8px; }
+#hint { font-size: 15px; color: var(--muted); max-width: 38em; line-height: 1.8; }
+.tools { width: min(var(--measure),100% - 2 * var(--pad)); margin: 0 auto; justify-content: flex-end; font-size: 13px; padding-top: 8px; }
+.tools button { font-size: 13px; min-height: 34px; padding: 0 12px; }
+.tools .label { margin-right: auto; color: var(--muted); }
+.seg,.session-sep { max-width: var(--measure); margin: auto; overflow-wrap: anywhere; }
+.seg { --speaker: var(--accent); display: grid; grid-template-columns: 98px 1fr; gap: 5px 16px; padding: 24px 0; border-bottom: 1px solid #29313a; }
+.seg:last-child { border: 0; padding-bottom: 32px; }
+.seg-spk-2 { --speaker: #a8bfff; }
+.seg-spk-3 { --speaker: #ffc48b; }
+.seg-spk-4 { --speaker: #d6afff; }
+.spk { font-size: 14px; font-weight: 600; color: var(--speaker); grid-row: span 2; padding-top: 3px; }
+.spk::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin: 0 9px 2px 0; background: currentColor; }
+.spk time { display: block; color: var(--muted); font: normal 12px/2 Consolas,monospace; padding-left: 16px; }
+.src { font-size: var(--src-size); color: var(--soft); line-height: 1.65; }
+.dst,.same-lang .src { font-size: var(--dst-size); font-weight: 550; line-height: 1.55; color: var(--text); }
+.date-warning::after { content: "请核对原文日期"; display: block; color: var(--warn); font-size: 14px; }
+.waiting { color: var(--muted); font-weight: normal; font-size: 15px; }
+.session-sep { padding: 16px 0; text-align: center; font-size: 13px; color: var(--muted); }
+#scrollBtn { display: none; position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: #254742; border-color: #407b71; color: #cbfff5; box-shadow: 0 6px 22px #0006; }
+#scrollBtn.show { display: flex; }
+#liveBar,.notice { width: min(var(--measure),100% - 2 * var(--pad)); margin: 0 auto 10px; overflow-wrap: anywhere; }
+#liveBar { display: flex; align-items: baseline; gap: 15px; color: var(--soft); font-size: var(--src-size); padding: 12px 0; border-top: 1px solid var(--edge); }
+#liveBar.empty { display: none; }
+.tag-pending { color: var(--accent); font-size: 13px; white-space: nowrap; }
+.notice { color: var(--warn); font-size: 13px; text-align: center; }
+.dock { align-self: center; width: min(984px, 100% - 2 * var(--pad)); background: var(--panel);
+  border: 1px solid #343e4a; box-shadow: 0 14px 34px #0002; padding: 12px; gap: 0; border-radius: 18px; }
+.dock label { flex: 1; display: grid; min-width: 0; padding: 1px clamp(8px,1.6vw,24px); gap: 1px; color: var(--muted); font-size: 12px; }
+.dock label:first-child { flex: 1.23; }
+.dock label+label { border-left: 1px solid #38414c; }
+.dock select { margin: 0 -4px; padding: 0; min-height: 29px; width: calc(100% + 8px);
+  background: var(--panel); border: 0; color: var(--text); font-size: 15px; font-weight: 550; border-radius: 4px; }
+.dock select:hover { color: var(--accent); }
+#btn { margin-left: 12px; height: 56px; min-width: clamp(136px,15vw,184px); font-size: 16px; border-radius: 11px; }
+#btn::before { content: ""; width: 13px; height: 15px; background: currentColor; clip-path: polygon(0 0,100% 50%,0 100%); }
+#btn.running { background: #472a31; color: #ffb8b6; border-color: #81444a; }
+#btn.running:hover { background: #61333b; }
+#btn.running::before { clip-path: none; width: 12px; height: 12px; border-radius: 3px; }
+footer { padding: 14px var(--pad) 20px; color: var(--muted); font-size: 12px; gap: 16px; width: min(984px + 2 * var(--pad),100%); align-self: center; }
+footer svg { width: 15px; height: 15px; }
+.identity { gap: 6px; }
+#metaInfo { margin-right: auto; }
+kbd { font: 12px "Segoe UI",sans-serif; border: 1px solid #414b57; border-radius: 5px; padding: 2px 6px; }
+dialog { width: min(478px,93vw); max-height: 91vh; max-height: 91dvh; padding: 24px; border: 1px solid #394553; color: inherit;
+  border-radius: 18px; background: var(--panel); box-shadow: 0 22px 80px #0008; }
+dialog::backdrop { background: #03070caa; }
+.dialogTitle { justify-content: space-between; margin-bottom: 18px; }
+dialog h2 { font-size: 20px; }
+dialog p { color: var(--soft); font-size: 14px; overflow-wrap: anywhere; }
+dialog label { display: grid; gap: 7px; font-size: 13px; color: var(--soft); margin: 15px 0; }
+dialog input,dialog select { color: var(--text); font-size: 14px; }
+dialog .close { font: 24px/1 sans-serif; width: 40px; }
+.actions,.toggleRow { flex-wrap: wrap; margin-top: 18px; }
+.actions { justify-content: flex-end; }
+#settingsPanel .actions { justify-content: space-between; border-top: 1px solid var(--edge); padding-top: 16px; }
+#exportMsg:not(:empty),#settingsMsg:not(:empty),#clearMsg:not(:empty) { margin-top: 14px; color: var(--warn); }
+#exportDoBtn { margin-left: auto; }
+#deviceInfo,.fine { color: var(--muted); font-size: 13px; margin-top: 14px; }
+.focus .dock,.focus footer,.focus nav button:not(#focusBtn),.focus .tools,.focus .version { display: none; }
+.focus { --src-size: clamp(20px,2vw,36px) !important; --dst-size: clamp(28px,2.8vw,48px) !important; --measure: 91vw; }
+.focus header { min-height: 52px; padding-block: 5px; }
+.focus .seg { padding: 18px 0; }
+@media(max-width:850px) {
+  header { min-height: 60px; gap: 14px; }
+  .version,.keys { display: none; }
+  .statusLine { padding-left: 14px; }
+  .dock select { font-size: 14px; }
+  #btn { min-width: 122px; }
+}
+@media(max-width:690px) {
+  :root { --pad: 12px; }
+  header { padding-block: 6px; gap: 10px; }
+  header button .label,.brand .version,.tools .label { display: none; }
+  nav button,nav button.ghost { width: 40px; padding: 0; }
+  #exportBtn { margin-left: 0; }
+  h1 { font-size: 16px; }
+  .brand { gap: 6px; }
+  .dock { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 9px; gap: 8px; border-radius: 12px; }
+  .dock label:first-child { grid-row: 1; grid-column: 1; }
+  #btn { grid-row: 1; grid-column: 2; margin: 0; height: 44px; min-width: 0; font-size: 15px; }
+  .dock label:nth-child(2) { border: 0; }
+  .dock select { min-height: 26px; }
+  .dock label { gap: 0; }
+  .seg { display: block; padding: 16px 0; }
+  .spk { display: flex; align-items: center; margin-bottom: 6px; }
+  .dst { margin-top: 5px; }
+  footer { padding-block: 8px; flex-wrap: wrap; gap: 8px; }
+  .mic { width: 64px; }
+  .mic svg { width: 28px; height: 28px; }
+  #hint { font-size: 14px; }
+}
+@media(max-width:430px) {
+  .brand h1,footer .identity { display: none; }
+  .tools { justify-content: center; gap: 4px; }
+  .tools button { padding: 0 8px; }
+}
+@media(max-height:600px) {
+  header { min-height: 52px; padding-block: 5px; }
+  .wave { height: 94px; }
+  .mic { width: 64px; }
+  .mic svg { width: 28px; height: 28px; }
+  #empty h2 { margin: 8px 0 2px; }
+  .dock { padding-block: 8px; }
+  #btn { height: 46px; }
+  footer { padding-block: 7px; }
+  .seg { padding: 12px 0; }
+}
+@media(max-height:415px) {
+  .wave,footer { display: none; }
+  #empty { padding: 6px 0; }
+  #liveBar { margin: 0 auto; padding-block: 4px; }
+}
+@media(forced-colors:active) { #dot,.spk::before,#btn::before { background: ButtonText; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>实时字幕1.0 · 双语字幕</h1>
-  <div class="controls">
-    <label class="ctl-label" for="source">音频</label>
-    <select id="source">
-      <option value="agent" selected>电脑声音+麦克风（会议客户端）</option>
-      <option value="mic">麦克风（本地会议）</option>
-      <option value="mix">浏览器标签页+麦克风（网页会议）</option>
-    </select>
-    <label class="ctl-label" for="asrLang">识别</label>
-    <select id="asrLang" title="语音识别语言">
-      <option value="auto">中英自动识别</option>
-      <option value="zh">中文为主</option>
-      <option value="en">英文为主</option>
-    </select>
-    <label class="ctl-label" for="targetLang">译为</label>
-    <select id="targetLang" title="翻译目标语言">
-      <option value="英语">译为英语</option>
-      <option value="简体中文">译为简体中文</option>
-      <option value="双语互译">中英双语互译</option>
-      <option value="不翻译">仅识别润色（不翻译）</option>
-    </select>
-    <select id="fontSize" title="字幕字号">
-      <option value="sm">紧凑字号</option>
-      <option value="md" selected>标准字号</option>
-      <option value="lg">大号投屏</option>
-    </select>
-    <button id="denoiseBtn" class="toggle-on" type="button" title="自动过滤环境杂音">智能降噪: 开</button>
-    <button id="refineBtn" class="secondary" type="button" style="display:none;" title="使用内置模型修正口语断句与同音错字">润色: 关</button>
-    <button id="scrollLockBtn" class="secondary" type="button" title="锁定当前阅读位置，不被底部新字幕上推">锁定屏幕</button>
-    <label class="ctl-label" for="glossarySel">术语表</label>
-    <select id="glossarySel" title="选择行业术语表以优化识别与翻译（默认交通工程）">
-      <option value="交通工程" selected>交通工程</option>
-      <option value="none">不使用术语表</option>
-    </select>
-    <button id="exportBtn" class="secondary" type="button">导出记录</button>
-    <button id="clearBtn" class="secondary" type="button">清屏</button>
-    <span><span class="dot" id="dot"></span><span id="status">未连接</span></span>
-    <button id="btn" type="button">开始字幕</button>
+  <div class="brand">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4.5-9v14M12 2v20m4.5-15v10M21 9v6"/></svg>
+    <h1>实时字幕</h1><span class="version">1.2.0</span>
   </div>
+  <div class="statusLine" role="status"><span id="dot"></span><span id="status">待开始</span><span id="meter" hidden aria-hidden="true"><i></i></span></div>
+  <nav aria-label="字幕工具">
+    <button id="focusBtn" class="ghost" title="投屏模式 (F)" aria-label="投屏模式" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg>
+      <span class="label">投屏</span>
+    </button>
+    <button id="settingsBtn" class="ghost" title="字幕设置" aria-label="字幕设置" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3m4 0h9M4 17h9m4 0h3"/><circle cx="9" cy="7" r="2.4"/><circle cx="15" cy="17" r="2.4"/></svg>
+      <span class="label">设置</span>
+    </button>
+    <button id="exportBtn" title="导出记录" aria-label="导出记录" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+      <span class="label">导出记录</span>
+    </button>
+  </nav>
 </header>
-
-<div id="exportPanel">
-  <div class="export-grid">
-    <strong>导出会议记录：</strong>
-    <label class="export-field">格式
-      <select id="exportFormat">
-        <option value="docx">Word 文档 (.docx)</option>
-        <option value="txt">纯文本 (.txt)</option>
-        <option value="md">Markdown 文档 (.md)</option>
-      </select>
-    </label>
-    <label class="export-field">文件名
-      <input id="exportFilename" type="text" placeholder="会议记录_YYYY-MM-DD_HH时" />
-    </label>
-    <label class="export-field">保存位置
-      <input id="exportDir" class="export-dir-input" type="text" placeholder="默认目录（载入中…）" />
-    </label>
-    <button id="exportPickBtn" class="secondary" type="button">选择位置…</button>
-    <button id="exportOpenDirBtn" class="secondary" type="button">打开目录</button>
-    <button id="exportDoBtn" type="button">确认导出</button>
-    <span id="exportMsg" style="color:#94a3b8;"></span>
+<main>
+  <div class="tools" id="readTools" hidden>
+    <span class="label">会议字幕</span>
+    <button id="scrollLockBtn" aria-pressed="false" title="暂停或恢复自动滚动">锁定位置</button>
+    <button id="hideBtn" title="暂时隐藏已显示的字幕，完整记录仍可导出">清屏</button>
   </div>
-</div>
-
-<div id="stageWrap">
-  <div id="stage">
-    <div class="hint" id="hint">
-      提示：点击右上角「开始字幕」即可实时显示双语字幕；识别与翻译全程在本机运行，隐私安全不上传。
-    </div>
+  <div id="stage" tabindex="0" role="region" aria-label="会议字幕">
+    <section id="empty">
+      <div class="wave" aria-hidden="true">
+        <svg id="waveform" viewBox="0 0 600 160" preserveAspectRatio="none">
+          <defs><linearGradient id="fade"><stop stop-color="#71e6ce" stop-opacity="0"/><stop offset=".42" stop-color="#71e6ce"/><stop offset=".58" stop-color="#71e6ce"/><stop offset="1" stop-color="#71e6ce" stop-opacity="0"/></linearGradient></defs>
+          <path id="wavePath" stroke="url(#fade)"/>
+        </svg>
+        <div class="mic"><svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="13" rx="4"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-4 0h8"/></svg></div>
+      </div>
+      <h2 id="emptyTitle">准备开始会议</h2>
+      <p id="hint"></p>
+    </section>
   </div>
-  <button id="scrollBtn" type="button">有新字幕 · 回到底部 ↓</button>
-</div>
-
-<div id="liveBar" class="empty">
+  <button id="scrollBtn">回到最新字幕 ↓</button>
+</main>
+<div id="liveBar" class="empty" role="status">
   <span class="tag-pending">识别中</span>
   <span id="liveBarText">等待语音输入…</span>
 </div>
-
+<p id="notice" class="notice" role="alert" hidden></p>
+<p id="agentNote" class="notice" role="status" hidden></p>
+<section class="dock" aria-label="音频与语言">
+  <label>音频来源<select id="source">
+    <option value="mic">麦克风</option>
+    <option value="mix">标签页 + 麦克风</option>
+    <option value="agent">桌面端字幕</option>
+  </select></label>
+  <label>识别语言<select id="asrLang">
+    <option value="auto">中英自动识别</option><option value="zh">中文为主</option><option value="en">英文为主</option>
+  </select></label>
+  <label>翻译模式<select id="targetLang">
+    <option value="双语互译">中英双语互译</option><option value="英语">译为英语</option>
+    <option value="简体中文">译为简体中文</option><option value="不翻译">仅原文</option>
+  </select></label>
+  <button id="btn" aria-keyshortcuts="Control+Enter">开始字幕</button>
+</section>
 <footer>
-  <span>本地离线运行 · 隐私安全</span>
+  <span class="identity" id="engineState"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H4zM8 20h8m-4-4v4"/></svg><span>连接服务中</span></span>
   <span id="metaInfo"></span>
+  <span class="keys"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 开始或停止</span>
 </footer>
 <video id="sharePreview" autoplay muted playsinline></video>
+
+<dialog id="settingsPanel" aria-labelledby="settingsTitle">
+  <div class="dialogTitle"><h2 id="settingsTitle">字幕设置</h2><button class="close ghost" aria-label="关闭设置">×</button></div>
+  <label>字幕字号<select id="fontSize">
+    <option value="sm">紧凑</option><option value="md" selected>标准</option><option value="lg">大号</option>
+  </select></label>
+  <label>术语表<select id="glossarySel">
+    <option value="交通工程">交通工程</option><option value="none">不使用术语表</option>
+  </select></label>
+  <div class="toggleRow">
+    <button id="denoiseBtn" class="toggle-on" aria-pressed="true">智能降噪 · 开</button>
+    <button id="refineBtn" aria-pressed="false" style="display:none">润色 · 关</button>
+  </div>
+  <p id="deviceInfo"></p>
+  <p class="fine">按 F 切换投屏，按 Esc 退出投屏或关闭面板。</p>
+  <p id="settingsMsg" role="alert"></p>
+  <div class="actions"><button id="clearBtn" class="danger">清空会议记录…</button><button class="closePanel primary">完成</button></div>
+</dialog>
+<dialog id="clearPanel" aria-labelledby="clearTitle" aria-describedby="clearInfo">
+  <div class="dialogTitle"><h2 id="clearTitle">清空整场会议记录？</h2></div>
+  <p id="clearInfo">所有窗口的当前字幕和本次会议的本地记录都将清空，无法恢复。已经导出的文件会保留。</p>
+  <p id="clearMsg" role="alert"></p>
+  <div class="actions"><button class="closePanel" autofocus>取消</button><button id="confirmClear" class="danger">确认清空</button></div>
+</dialog>
+<dialog id="exportPanel" aria-labelledby="exportTitle">
+  <div class="dialogTitle"><h2 id="exportTitle">导出会议记录</h2><button class="close ghost" aria-label="关闭导出">×</button></div>
+  <p>导出当前会议的全部记录，包含已折叠和已隐藏的字幕。</p>
+  <label>文件格式<select id="exportFormat">
+    <option value="docx">Word 文档 (.docx)</option>
+    <option value="txt">纯文本 (.txt)</option>
+    <option value="md">Markdown (.md)</option>
+  </select></label>
+  <label>文件名<input id="exportFilename" placeholder="使用会议日期和时间"></label>
+  <label>保存位置<input id="exportDir" placeholder="默认导出目录"></label>
+  <div class="actions"><button id="exportPickBtn">选择位置…</button><button id="exportOpenDirBtn">打开目录</button><button id="exportDoBtn" class="primary">确认导出</button></div>
+  <p id="exportMsg" role="status"></p>
+</dialog>
 
 <script>
 const stage = document.getElementById('stage');
@@ -285,16 +330,96 @@ let stopping = false;
 let pendingSourceSwitch = false;
 let stopTimer = null;
 let mtDegraded = false;
-let hasAnySessionContent = false;
+const byId = id => document.getElementById(id);
+const empty = byId('empty'), hideBtn = byId('hideBtn'), focusBtn = byId('focusBtn');
+const settingsPanel = byId('settingsPanel'), clearPanel = byId('clearPanel');
+const tips = {
+  mic: '点击「开始字幕」并允许使用麦克风，适合面对面交流。',
+  mix: '选择会议标签页并勾选「分享标签页音频」，麦克风可单独授权。',
+  agent: '从桌面启动器开启收音，在这里查看会议字幕。',
+};
+let desktopAudio = null, activeEpoch = null;
+let historyCards = [], viewCleared = false, hiddenThrough = 0;
+let configQueue = Promise.resolve(), configSequence = 0, appliedConfig = 0, healthSequence = 0;
+let wavePath = '';
+for (let i = 0; i <= 100; i++) {
+  if (Math.abs(i - 50) < 12) continue;
+  const envelope = Math.exp(-(((i - 31) / 8) ** 2)) + Math.exp(-(((i - 70) / 9) ** 2));
+  const h = Math.round(1 + (6 + 50 * envelope) * (.54 + .32 * Math.sin(i * 1.43) + .14 * Math.sin(i * 3.28)));
+  wavePath += 'M' + (6 * i) + ' ' + (80 - h) + 'v' + (2 * h);
+}
+byId('wavePath').setAttribute('d', wavePath);
+
+function notice(text = '') {
+  byId('notice').textContent = text;
+  byId('notice').hidden = !text;
+}
+
+function showIdleButton() {
+  btn.textContent = sourceSel.value === 'agent' ? '查看字幕' : '开始字幕';
+  btn.classList.remove('running');
+  byId('meter').hidden = true;
+  btn.disabled = false;
+}
+
+function updateDesktopStatus() {
+  const label = { system: '仅电脑声音', mix: '电脑声音 + 麦克风', mic: '仅麦克风' };
+  const viewing = watchWs && watchWs.readyState === WebSocket.OPEN;
+  const receiving = desktopAudio?.receiving;
+  const note = byId('agentNote');
+  note.hidden = !desktopAudio && !viewing;
+  if (desktopAudio) {
+    const signal = desktopAudio.signal === false ? '，暂未检测到声音' : '';
+    note.textContent = receiving
+      ? '桌面端正在采集 ' + label[desktopAudio.source] + signal + '。请在启动器中停止收音。'
+      : '桌面端已连接，暂未收到音频。请检查设备或重新开启收音。';
+  } else {
+    note.textContent = '暂无桌面音频，请在启动器开启收音或切换音频来源。';
+  }
+  if (viewing) {
+    setStatus(receiving ? '正在观看' : '等待桌面收音', !!receiving, !receiving);
+    if (!viewCleared && !receiving) {
+      byId('emptyTitle').textContent = '等待会议音频';
+      hint.textContent = '观看窗口已连接。启动收音后，字幕会显示在这里。';
+    }
+  }
+}
+
+function toggleFocus() {
+  const on = document.documentElement.classList.toggle('focus');
+  focusBtn.querySelector('.label').textContent = on ? '退出投屏' : '投屏';
+  focusBtn.title = on ? '退出投屏 (Esc)' : '投屏模式 (F)';
+  focusBtn.setAttribute('aria-label', focusBtn.title);
+  focusBtn.setAttribute('aria-pressed', String(on));
+  scrollToBottom();
+}
+focusBtn.addEventListener('click', toggleFocus);
+byId('settingsBtn').addEventListener('click', () => settingsPanel.showModal());
+for (const close of document.querySelectorAll('.close,.closePanel')) {
+  close.addEventListener('click', () => close.closest('dialog').close());
+}
+document.addEventListener('keydown', e => {
+  if (e.repeat || e.isComposing || document.querySelector('dialog[open]') || e.altKey) return;
+  if (e.key === 'Escape' && document.documentElement.classList.contains('focus')) toggleFocus();
+  if (e.target.matches('input,textarea,[contenteditable=true]')) return;
+  if (e.ctrlKey && e.key === 'Enter') {
+    e.preventDefault();
+    btn.click();
+  } else if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'f' && !e.target.matches('select')) {
+    e.preventDefault();
+    toggleFocus();
+  }
+});
+
 let denoiseEnabled = true;
 let refineAvailable = false;
 let refineEnabled = false;
 const MAX_VISIBLE_CARDS = 120;
 
 const FONT_PRESETS = {
-  sm: ['12px', '13.5px'],
-  md: ['13px', '15px'],
-  lg: ['16px', '19px'],
+  sm: ['15px', '18px'],
+  md: ['16px', '21px'],
+  lg: ['21px', '28px'],
 };
 
 function applyFontPreset(key) {
@@ -303,16 +428,22 @@ function applyFontPreset(key) {
   document.documentElement.style.setProperty('--dst-size', pair[1]);
 }
 
-const savedFont = localStorage.getItem('subtitleFontSize') || 'md';
+let savedFont;
+try { savedFont = localStorage.getItem('subtitleFontSize'); } catch {}
 if (FONT_PRESETS[savedFont]) fontSel.value = savedFont;
 applyFontPreset(fontSel.value);
 fontSel.addEventListener('change', () => {
-  localStorage.setItem('subtitleFontSize', fontSel.value);
+  try { localStorage.setItem('subtitleFontSize', fontSel.value); } catch {}
   applyFontPreset(fontSel.value);
 });
 
 function setStatus(text, on, warn = false) {
   statusEl.textContent = text;
+  statusEl.title = text;
+  if (!viewCleared) {
+    byId('emptyTitle').textContent = on ? '等待发言' : '准备开始会议';
+    hint.textContent = on ? '语音识别与翻译结果会在这里显示。' : tips[sourceSel.value];
+  }
   dot.classList.toggle('on', !!on);
   dot.classList.toggle('warn', !!warn);
 }
@@ -336,7 +467,8 @@ function tokenQuery() {
 let scrollRaf = null;
 function updateScrollUi() {
   if (scrollLockBtn) {
-    scrollLockBtn.textContent = scrollLocked ? '已锁定屏' : '锁定屏幕';
+    scrollLockBtn.textContent = scrollLocked ? '恢复跟随' : '锁定位置';
+    scrollLockBtn.setAttribute('aria-pressed', String(scrollLocked));
     scrollLockBtn.className = scrollLocked ? 'toggle-on' : 'secondary';
   }
   const nearBottom = (stage.scrollHeight - stage.scrollTop - stage.clientHeight) < 20;
@@ -385,6 +517,7 @@ function buildWsUrl(path = '/asr') {
   const params = new URLSearchParams();
   params.set('delta', '1');
   params.set('patches', '1');
+  if (path === '/watch') params.set('desktop', '1');
   if (path === '/asr') {
     params.set('mode', 'full');
     params.set('language', asrLangSel.value || 'zh');
@@ -525,12 +658,64 @@ function removePending() {
   if (liveBarText) liveBarText.textContent = '等待语音输入…';
 }
 
+function beginSession(epoch) {
+  if (epoch == null || epoch === activeEpoch) return;
+  if (activeEpoch !== null) {
+    for (const entry of sessionNodes.values()) historyCards.push(entry.card);
+    sessionNodes.clear();
+    updateTranscript([]);
+    hiddenThrough = 0;
+  }
+  activeEpoch = epoch;
+}
+
+function updateEmptyView() {
+  const visible = sessionNodes.size > 0 || historyCards.some(card => !card.hidden);
+  byId('readTools').hidden = !visible && !viewCleared;
+  empty.hidden = visible;
+  hideBtn.textContent = viewCleared ? '恢复显示' : '清屏';
+  hideBtn.title = viewCleared ? '恢复最近的字幕' : '暂时隐藏已显示的字幕，完整记录仍可导出';
+  if (viewCleared && !visible) {
+    byId('emptyTitle').textContent = '已隐藏之前的字幕';
+    hint.textContent = '新字幕会继续显示，整场记录仍可导出。';
+  }
+}
+
+hideBtn.addEventListener('click', () => {
+  viewCleared = !viewCleared;
+  hiddenThrough = viewCleared ? transcript.lines.length : 0;
+  if (!viewCleared) setStatus(statusEl.textContent, dot.classList.contains('on'), dot.classList.contains('warn'));
+  for (const card of historyCards) card.hidden = viewCleared;
+  for (const entry of sessionNodes.values()) entry.card.remove();
+  sessionNodes.clear();
+  renderLines(transcript.lines.slice(), liveBar.classList.contains('empty') ? '' : liveBarText.textContent);
+  scrollBtn.click();
+});
+
+function setSpeaker(entry, speaker, start) {
+  entry.spkEl.className = speakerClass(speaker);
+  entry.spkEl.textContent = '发言人 ' + speaker;
+  if (start != null && start !== '') {
+    const time = document.createElement('time');
+    time.textContent = String(start).split('.')[0];
+    entry.spkEl.appendChild(time);
+  }
+  entry.start = start;
+  entry.speaker = speaker;
+}
+
 function clearRenderedSubtitles() {
+  historyCards = [];
+  activeEpoch = null;
+  viewCleared = false;
+  hiddenThrough = 0;
   updateTranscript([]);
   sessionNodes.clear();
-  hasAnySessionContent = false;
   removePending();
   for (const el of stage.querySelectorAll('.seg, .session-sep')) el.remove();
+  updateEmptyView();
+  scrollBtn.click();
+  setStatus(statusEl.textContent, dot.classList.contains('on'), dot.classList.contains('warn'));
 }
 
 function applyJournalRevision(revision, clearOnFirst = false) {
@@ -548,7 +733,10 @@ function renderLines(lines, pendingText = '', from = 0, edits = []) {
   const statusChanged = transcript.degraded !== mtDegraded;
   transcript.degraded = mtDegraded;
   const totalGroups = groups.length;
-  const startVisibleIdx = Math.max(0, totalGroups - MAX_VISIBLE_CARDS);
+  hiddenThrough = Math.min(hiddenThrough, transcript.lines.length);
+  let startVisibleIdx = Math.max(0, totalGroups - MAX_VISIBLE_CARDS);
+  while (startVisibleIdx < totalGroups && groups[startVisibleIdx].end <= hiddenThrough) startVisibleIdx++;
+  while (historyCards.length + totalGroups - startVisibleIdx > MAX_VISIBLE_CARDS) historyCards.shift().remove();
 
   for (const [k, existing] of Array.from(sessionNodes.entries())) {
     if (k < startVisibleIdx || k >= totalGroups) {
@@ -557,15 +745,14 @@ function renderLines(lines, pendingText = '', from = 0, edits = []) {
     }
   }
   let pruneBanner = document.getElementById('pruneBanner');
-  if (startVisibleIdx > 0) {
+  if (startVisibleIdx > 0 && !viewCleared) {
     if (!pruneBanner) {
       pruneBanner = document.createElement('div');
       pruneBanner.id = 'pruneBanner';
       pruneBanner.className = 'session-sep';
-      if (hint && hint.nextSibling) stage.insertBefore(pruneBanner, hint.nextSibling);
-      else stage.prepend(pruneBanner);
+      stage.prepend(pruneBanner);
     }
-    pruneBanner.textContent = `已自动折叠前 ${startVisibleIdx} 段较早字幕以保持画面流畅（完整内容已实时存盘，点击右上角「导出记录」可导出整场）`;
+    pruneBanner.textContent = '已折叠较早的 ' + startVisibleIdx + ' 段字幕，导出时会包含完整记录。';
   } else if (pruneBanner) {
     pruneBanner.remove();
   }
@@ -574,11 +761,13 @@ function renderLines(lines, pendingText = '', from = 0, edits = []) {
     if (!statusChanged && idx < firstChanged && sessionNodes.has(idx)) continue;
     const grp = groups[idx];
     const spkId = grp.speaker;
-    const srcText = joinParagraph(grp.lines.map(l => l._src));
+    const visible = grp.start < hiddenThrough ? grp.lines.filter(l => l._index >= hiddenThrough) : grp.lines;
+    const srcText = joinParagraph(visible.map(l => l._src));
+    const start = visible[0]?.start;
     const transParts = [];
     let allSameLang = true;
     let hasWaiting = false;
-    for (const l of grp.lines) {
+    for (const l of visible) {
       const tr = (l.translation || '').trim();
       const lineSame = !!l.same_lang && !tr;
       if (!lineSame) allSameLang = false;
@@ -593,64 +782,28 @@ function renderLines(lines, pendingText = '', from = 0, edits = []) {
     let entry = sessionNodes.get(idx);
     if (!entry) {
       const card = document.createElement('div');
-      card.className = cardCls;
-
       const spkEl = document.createElement('span');
-      spkEl.className = speakerClass(spkId);
-      spkEl.textContent = `发言人 ${spkId}`;
-
       const s = document.createElement('div');
       s.className = 'src';
-      s.textContent = srcText;
-
       const d = document.createElement('div');
-      if (isSameLang) {
-        d.style.display = 'none';
-        d.className = 'dst waiting';
-        d.textContent = '';
-      } else if (hasTrans) {
-        d.className = 'dst';
-        d.textContent = dstText;
-      } else {
-        d.className = 'dst waiting';
-        d.textContent = mtDegraded ? '（翻译暂不可用，仅显示原文）' : '翻译中…';
-      }
-
       card.append(spkEl, s, d);
       stage.appendChild(card);
-
-      entry = { card, spkEl, s, d, speaker: spkId, hasTrans, sameLang: isSameLang };
+      entry = { card, spkEl, s, d };
       sessionNodes.set(idx, entry);
-      hasAnySessionContent = true;
-    } else {
-      if (entry.card.className !== cardCls) entry.card.className = cardCls;
-      if (entry.speaker !== spkId) {
-        entry.speaker = spkId;
-        entry.spkEl.className = speakerClass(spkId);
-        entry.spkEl.textContent = `发言人 ${spkId}`;
-      }
-      if (entry.s.textContent !== srcText) entry.s.textContent = srcText;
-      entry.sameLang = isSameLang;
-      if (isSameLang) {
-        entry.d.style.display = 'none';
-        entry.d.className = 'dst waiting';
-        entry.d.textContent = '';
-        entry.hasTrans = false;
-      } else {
-        entry.d.style.display = '';
-        if (hasTrans) {
-          entry.d.className = 'dst';
-          const displayDst = hasWaiting && !mtDegraded ? `${dstText} …` : dstText;
-          if (entry.d.textContent !== displayDst) entry.d.textContent = displayDst;
-          entry.hasTrans = true;
-        } else {
-          entry.hasTrans = false;
-          entry.d.className = 'dst waiting';
-          entry.d.textContent = mtDegraded ? '（翻译暂不可用，仅显示原文）' : '翻译中…';
-        }
-      }
     }
+    if (entry.card.className !== cardCls) entry.card.className = cardCls;
+    if (entry.speaker !== spkId || entry.start !== start) setSpeaker(entry, spkId, start);
+    if (entry.s.textContent !== srcText) entry.s.textContent = srcText;
+    entry.sameLang = isSameLang;
+    entry.hasTrans = hasTrans;
+    entry.d.hidden = isSameLang;
+    entry.d.className = hasTrans ? 'dst' : 'dst waiting';
+    entry.d.classList.toggle('date-warning', visible.some(line => line.date_warning));
+    const display = hasTrans ? dstText + (hasWaiting && !mtDegraded ? ' …' : '')
+      : isSameLang ? '' : mtDegraded ? '（翻译暂不可用，仅显示原文）' : '翻译中…';
+    if (entry.d.textContent !== display) entry.d.textContent = display;
   }
+  updateEmptyView();
 
   if (pendingText) {
     const cleanDraft = String(pendingText).replace(/\s+/g, ' ').trim();
@@ -666,7 +819,6 @@ function renderLines(lines, pendingText = '', from = 0, edits = []) {
 async function acquireStreams(mode, opts = {}) {
   const myToken = (globalThis.__captureToken = (globalThis.__captureToken || 0) + 1);
   const out = [];
-  let micFallback = false;
 
   if (mode === 'tab' || mode === 'mix') {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
@@ -690,11 +842,12 @@ async function acquireStreams(mode, opts = {}) {
     const vTrack = display.getVideoTracks()[0];
     if (vTrack) {
       preview.srcObject = new MediaStream([vTrack]);
-      await preview.play().catch(() => {});
+      preview.play().catch(() => {});
       vTrack.addEventListener('ended', () => {
-        if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN && !stopping) stop();
+        if (!_isCaptureStale(myToken) && typeof ws !== 'undefined' && ws && !stopping) stop();
       }, { once: true });
     }
+    if (mode === 'mix' && !navigator.mediaDevices.getUserMedia) opts.onMicDenied?.();
     if (mode === 'mix' && navigator.mediaDevices.getUserMedia) {
       const micTask = _acquireMicStream(myToken)
         .then((mic) => {
@@ -711,7 +864,6 @@ async function acquireStreams(mode, opts = {}) {
           return mic;
         })
         .catch(() => {
-          micFallback = true;
           if (!_isCaptureStale(myToken)) {
             if (typeof opts.onMicDenied === 'function') {
               opts.onMicDenied();
@@ -752,6 +904,9 @@ function _isCaptureStale(token) {
 }
 
 async function _acquireMicStream(token) {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error('浏览器无法使用麦克风，请用 Chrome 或 Edge 打开本机字幕页。');
+  }
   let mic;
   try {
     mic = await navigator.mediaDevices.getUserMedia({
@@ -764,6 +919,7 @@ async function _acquireMicStream(token) {
       }
     });
   } catch (e) {
+    if (e.name !== 'OverconstrainedError' || _isCaptureStale(token)) throw e;
     mic = await navigator.mediaDevices.getUserMedia({ audio: true });
   }
   if (_isCaptureStale(token)) {
@@ -798,8 +954,7 @@ function finalizeWsClose() {
       }
     } catch (e) {}
   }
-  btn.textContent = '开始字幕';
-  btn.disabled = false;
+  showIdleButton();
   if (pendingSourceSwitch) {
     pendingSourceSwitch = false;
     start();
@@ -815,19 +970,15 @@ function stopWatch() {
 
 function startWatch() {
   stopWatch();
-  if (hasAnySessionContent) {
-    const sep = document.createElement('div');
-    sep.className = 'session-sep';
-    sep.textContent = `会议声音接收 · ${new Date().toLocaleTimeString()}`;
-    stage.appendChild(sep);
-  }
-  sessionNodes = new Map();
   journalRevision = null;
   setStatus('正在连接桌面收音…', false);
   const viewer = watchWs = new WebSocket(buildWsUrl('/watch'));
   watchWs.onopen = () => {
-    setStatus('正在接收会议声音', true);
-    btn.textContent = '停止字幕';
+    if (viewer !== watchWs) return;
+    updateDesktopStatus();
+    pollHealth();
+    btn.classList.add('running');
+    btn.textContent = '停止观看';
     btn.disabled = false;
   };
   watchWs.onmessage = (ev) => {
@@ -836,15 +987,16 @@ function startWatch() {
     if (!applyJournalRevision(msg.journal_revision)) return;
     if ('mt_degraded' in msg) setMtDegraded(msg.mt_degraded);
     if (msg.type === 'config' || msg.type === 'ready_to_stop') return;
+    beginSession(msg.session_epoch);
     renderLines(msg.lines || [], msg.buffer_transcription || '', msg.lines_from, msg.line_edits);
   };
   watchWs.onclose = () => {
     if (viewer !== watchWs) return;
     watchWs = null;
     if (sourceSel.value === 'agent') {
-      btn.textContent = '开始字幕';
-      btn.disabled = false;
-      setStatus('已断开', false);
+      showIdleButton();
+      updateDesktopStatus();
+      setStatus('观看已断开', false, true);
     }
   };
 }
@@ -853,22 +1005,32 @@ async function start() {
   btn.disabled = true;
   stopping = false;
   const mode = sourceSel.value;
+  notice();
   if (mode === 'agent') {
-    hint.textContent = '正在接收电脑播放声音与麦克风音频；若暂未看到字幕，请确认会议或播放器正在发声。';
     startWatch();
     return;
   }
   stopWatch();
-  setStatus('连接中…', false);
+  setStatus('等待音频授权…', false);
+  const token = (globalThis.__captureToken || 0) + 1;
+  const audioEnded = () => {
+    if (!_isCaptureStale(token)) {
+      notice('音频输入已断开，请检查设备后重新开始。');
+      stop();
+    }
+  };
   try {
     let inputTail = null;
-    streams = await acquireStreams(mode, {
+    const acquired = await acquireStreams(mode, {
       deferMic: true,
       onMicStream: (mic, token) => {
         if (globalThis.__captureToken !== token || stopping || !audioCtx || !globalThis.__captureInputTail) {
           _stopMediaStream(mic);
           return;
         }
+        mic.getAudioTracks()[0].addEventListener('ended', () => {
+          if (!_isCaptureStale(token)) notice('麦克风已断开，仅采集标签页声音。');
+        }, {once: true});
         streams.push(mic);
         const micSrc = audioCtx.createMediaStreamSource(mic);
         micSrc.connect(globalThis.__captureInputTail);
@@ -876,21 +1038,26 @@ async function start() {
       },
       onMicDenied: () => {
         if (!stopping && sourceSel.value === 'mix') {
-          hint.textContent = '未检测到可用麦克风或未授权，已自动继续采集浏览器标签页声音。';
+          notice('麦克风不可用，当前仅采集标签页声音。');
         }
       },
     });
-    if (hasAnySessionContent) {
-      const sep = document.createElement('div');
-      sep.className = 'session-sep';
-      sep.textContent = `新会话 · ${new Date().toLocaleTimeString()}`;
-      stage.appendChild(sep);
+    if (_isCaptureStale(token)) {
+      acquired.forEach(_stopMediaStream);
+      return;
     }
-    sessionNodes = new Map();
+    streams = acquired;
+    streams[0].getAudioTracks()[0].addEventListener('ended', audioEnded, {once: true});
     journalRevision = null;
-
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-    processor = audioCtx.createScriptProcessor(4096, 1, 1);
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) throw new Error('浏览器不支持音频处理，请使用 Chrome 或 Edge。');
+    try { audioCtx = new Audio({ sampleRate: 16000 }); }
+    catch { audioCtx = new Audio(); }
+    if (audioCtx.state === 'suspended') {
+      await audioCtx.resume();
+      if (_isCaptureStale(token)) return;
+    }
+    processor = audioCtx.createScriptProcessor(2048, 1, 1);
     silentGain = audioCtx.createGain();
     silentGain.gain.value = 0;
 
@@ -926,7 +1093,11 @@ async function start() {
     sock.binaryType = 'arraybuffer';
     sock.onopen = () => {
       if (ws !== sock) return;
-      setStatus('采集中', true);
+      setStatus(mode === 'mic' ? '麦克风采集中' : '标签页采集中', true);
+      btn.classList.add('running');
+      const meter = byId('meter');
+      meter.hidden = false;
+      let lastSignal = performance.now();
       processor.onaudioprocess = (e) => {
         if (ws !== sock || sock.readyState !== WebSocket.OPEN || stopping) return;
         const raw = e.inputBuffer.getChannelData(0);
@@ -934,11 +1105,19 @@ async function start() {
           ? downsampleTo16k(raw, audioCtx.sampleRate)
           : raw;
         const pcm = new Int16Array(f.length);
+        let peak = 0;
         for (let i = 0; i < f.length; i++) {
           const v = Math.max(-1, Math.min(1, f[i]));
+          peak = Math.max(peak, Math.abs(v));
           pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
         }
         sock.send(pcm.buffer);
+        meter.firstElementChild.style.transform = 'scaleX(' + Math.min(1, Math.sqrt(peak) * 1.8) + ')';
+        if (peak > .003) lastSignal = performance.now();
+        const silent = performance.now() - lastSignal > 6000;
+        if (silent !== dot.classList.contains('warn')) {
+          setStatus(silent ? '暂未检测到声音' : mode === 'mic' ? '麦克风采集中' : '标签页采集中', true, silent);
+        }
       };
       btn.textContent = '停止字幕';
       btn.disabled = false;
@@ -950,15 +1129,17 @@ async function start() {
       if ('mt_degraded' in msg) setMtDegraded(msg.mt_degraded);
       if (msg.type === 'config') return;
       if (msg.type === 'ready_to_stop') {
+        if (msg.untranslated) notice('仍有 ' + msg.untranslated + ' 句没有译文，原文已保留。');
         removePending();
-        finalizeWsClose();
         if (!pendingSourceSwitch) setStatus('已停止', false);
+        finalizeWsClose();
         return;
       }
       if (msg.type === 'error') {
         setStatus('错误: ' + msg.error, false, true);
         return;
       }
+      beginSession(msg.session_epoch);
       renderLines(msg.lines || [], msg.buffer_transcription || '', msg.lines_from, msg.line_edits);
     };
     sock.onclose = (ev) => {
@@ -968,8 +1149,7 @@ async function start() {
       if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }
       stopping = false;
       ws = null;
-      btn.textContent = '开始字幕';
-      btn.disabled = false;
+      showIdleButton();
       if (pendingSourceSwitch) {
         pendingSourceSwitch = false;
         start();
@@ -981,16 +1161,16 @@ async function start() {
       else setStatus(wasStopping ? '已停止' : '已断开', false);
     };
   } catch (e) {
-    if (e && e.name === 'AbortError') {
-      cleanupAudioCapture();
-      if (!watchWs && (!ws || ws.readyState !== WebSocket.OPEN)) {
-        btn.textContent = '开始字幕';
-        btn.disabled = false;
-      }
-      return;
-    }
-    setStatus('失败: ' + e.message, false, true);
-    hint.textContent = '采集失败：' + e.message;
+    // Ignore prompts that finished after a source switch.
+    if (_isCaptureStale(token)) return;
+    const why = {
+      NotAllowedError: '未获得音频授权，请检查浏览器和系统的隐私设置。',
+      NotFoundError: '未检测到音频输入，请连接设备或切换来源。',
+      NotReadableError: '设备无法读取，请检查设备是否被占用。',
+      AbortError: '音频授权已取消，可重新开始。',
+    };
+    setStatus('采集未开始', false, true);
+    notice(why[e.name] || e.message);
     stop(false);
   }
 }
@@ -999,14 +1179,16 @@ function stop(closeWs = true) {
   cleanupAudioCapture();
   if (closeWs && ws && ws.readyState === WebSocket.OPEN) {
     stopping = true;
+    byId('meter').hidden = true;
     btn.textContent = '收尾中…';
     btn.disabled = true;
     setStatus('正在完成末句翻译…', true);
     try { ws.send(new Uint8Array(0)); } catch (e) {}
     stopTimer = setTimeout(() => {
+      setStatus('收尾超时', false, true);
+      notice('未收到末句确认，请检查最后几条记录。');
       finalizeWsClose();
-      setStatus('已停止', false);
-    }, 3000);
+    }, 30000);
     return;
   }
   finalizeWsClose();
@@ -1016,37 +1198,57 @@ btn.addEventListener('click', () => {
   pendingSourceSwitch = false;
   if (watchWs) {
     stopWatch();
-    btn.textContent = '开始字幕';
-    setStatus('已断开', false);
+    showIdleButton();
+    updateDesktopStatus();
+    removePending();
+    setStatus('已停止观看', false);
     return;
   }
   if (ws && ws.readyState === WebSocket.OPEN && !stopping) stop();
   else if (!stopping) start();
 });
 
-clearBtn.addEventListener('click', async () => {
-  clearBtn.disabled = true;
+clearBtn.addEventListener('click', () => {
+  byId('clearMsg').textContent = '';
+  clearPanel.showModal();
+});
+byId('confirmClear').addEventListener('click', async e => {
+  const confirm = e.currentTarget;
+  confirm.disabled = true;
   try {
     const response = await fetch('/journal/clear' + tokenQuery(), { method: 'POST' });
     const result = await response.json();
     if (!response.ok || !result.ok) throw new Error(result.error || '请求未完成');
     applyJournalRevision(result.journal_revision, true);
+    clearPanel.close();
+    settingsPanel.close();
   } catch (error) {
-    setStatus('清屏失败，' + error.message, false, true);
+    byId('clearMsg').textContent = '清空失败，' + error.message;
   } finally {
-    clearBtn.disabled = false;
+    confirm.disabled = false;
   }
 });
 
-async function pushConfig(patch) {
-  try {
-    const r = await fetch('/config' + tokenQuery(), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    });
-    if (r.ok) pollHealth();
-  } catch (e) {}
+// Serialize rapid changes so a slow glossary request cannot overwrite newer settings.
+function pushConfig(patch) {
+  const seq = ++configSequence;
+  configQueue = configQueue.then(async () => {
+    try {
+      const r = await fetch('/config' + tokenQuery(), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if (!r.ok) throw new Error();
+      byId('settingsMsg').textContent = '';
+    } catch {
+      const message = '设置保存失败，请检查字幕服务或重新打开页面。';
+      if (settingsPanel.open) byId('settingsMsg').textContent = message;
+      else notice(message);
+    } finally {
+      appliedConfig = seq;
+      if (seq === configSequence) pollHealth();
+    }
+  });
 }
 
 asrLangSel.addEventListener('change', () => {
@@ -1067,7 +1269,7 @@ targetLangSel.addEventListener('change', () => {
 
 denoiseBtn.addEventListener('click', () => {
   denoiseEnabled = !denoiseEnabled;
-  denoiseBtn.textContent = denoiseEnabled ? '智能降噪: 开' : '智能降噪: 关';
+  denoiseBtn.textContent = denoiseEnabled ? '智能降噪 · 开' : '智能降噪 · 关';
   denoiseBtn.className = denoiseEnabled ? 'toggle-on' : 'secondary';
   pushConfig({ denoise: denoiseEnabled, agc: denoiseEnabled });
 });
@@ -1075,43 +1277,35 @@ denoiseBtn.addEventListener('click', () => {
 refineBtn.addEventListener('click', () => {
   if (!refineAvailable) return;
   refineEnabled = !refineEnabled;
-  refineBtn.textContent = refineEnabled ? '润色: 开' : '润色: 关';
+  refineBtn.textContent = refineEnabled ? '润色 · 开' : '润色 · 关';
   refineBtn.className = refineEnabled ? 'toggle-on' : 'secondary';
   pushConfig({ asr_refine: refineEnabled });
 });
 
 sourceSel.addEventListener('change', () => {
   const nextMode = sourceSel.value;
-  const tips = {
-    agent: '当前收音：电脑声音+麦克风（已连接桌面端双轨捕获，点击「开始字幕」即可实时显示）。',
-    mic: '当前收音：麦克风（适合面对面交流或本地会议发言）。',
-    mix: '当前收音：浏览器标签页+麦克风（点击「开始字幕」后在弹窗中选择标签页并勾选「分享标签页音频」；无麦克风时自动仅采标签页）。'
-  };
-  hint.textContent = tips[nextMode] || '';
+  hint.textContent = tips[nextMode];
+  notice();
   const needsUserClick = nextMode === 'mix';
   // 若正在等待浏览器授权弹窗期间切换音源，立即使旧采集令牌失效以释放在途音轨
   globalThis.__captureToken = (globalThis.__captureToken || 0) + 1;
   if (watchWs) {
     stopWatch();
-    if (needsUserClick) {
-      btn.textContent = '开始字幕';
-      btn.disabled = false;
-      setStatus('已停止（待点击开始）', false);
-    } else {
-      start();
-    }
+    updateDesktopStatus();
+    showIdleButton();
+    setStatus('已停止观看', false);
   } else if (ws && ws.readyState === WebSocket.OPEN && !stopping) {
     pendingSourceSwitch = !needsUserClick;
     stop(true);
     if (needsUserClick) {
-      setStatus('已停止（需点击开始字幕）', false);
+      notice('收尾完成后，点击「开始字幕」选择标签页。');
     }
   } else if (ws && ws.readyState === WebSocket.OPEN && stopping) {
     pendingSourceSwitch = !needsUserClick;
   } else if (!ws || ws.readyState !== WebSocket.OPEN) {
     cleanupAudioCapture();
-    btn.textContent = '开始字幕';
-    btn.disabled = false;
+    finalizeWsClose();
+    setStatus('待开始', false);
   }
 });
 
@@ -1155,11 +1349,9 @@ async function refreshExportDefaults() {
 }
 
 exportBtn.addEventListener('click', () => {
-  const open = exportPanel.classList.toggle('open');
-  if (open) {
-    exportMsg.textContent = '';
-    refreshExportDefaults();
-  }
+  exportPanel.showModal();
+  exportMsg.textContent = '';
+  refreshExportDefaults();
 });
 
 exportPickBtn.addEventListener('click', async () => {
@@ -1238,7 +1430,7 @@ exportDoBtn.addEventListener('click', async () => {
         exportDir.value = data.directory;
         try { localStorage.setItem('shishizimu_export_dir', data.directory); } catch (e) {}
       }
-      const totalCnt = data.count ?? records.length;
+      const totalCnt = data.count ?? '未知';
       exportMsg.style.color = '#86efac';
       exportMsg.textContent = `已保存（共 ${totalCnt} 条）：${data.path}`;
     } else {
@@ -1277,10 +1469,18 @@ glossarySel.addEventListener('change', () => {
 });
 
 async function pollHealth() {
+  const seq = ++healthSequence;
   try {
     const r = await fetch('/health');
-    if (!r.ok) return;
+    if (!r.ok) throw new Error();
     const h = await r.json();
+    if (seq !== healthSequence) return;
+    byId('engineState').querySelector('span').textContent = h.engine ? '服务就绪' : '引擎启动中';
+    byId('deviceInfo').textContent = '语音识别  ·  Whisper ' + h.asr_model + '  /  ' +
+      (h.asr_device || 'auto').toUpperCase() + (h.refine_tier ? '  ·  润色 ' + h.refine_tier : '');
+    desktopAudio = h.desktop_audio;
+    updateDesktopStatus();
+    if (appliedConfig !== configSequence) return;
     setMtDegraded(h.mt_degraded);
     if (h.asr_lang && ['auto', 'zh', 'en'].includes(h.asr_lang)) {
       asrLangSel.value = h.asr_lang;
@@ -1291,7 +1491,7 @@ async function pollHealth() {
     syncGlossaryOptions(h.glossaries, h.glossary);
     if (typeof h.denoise === 'boolean') {
       denoiseEnabled = h.denoise;
-      denoiseBtn.textContent = denoiseEnabled ? '智能降噪: 开' : '智能降噪: 关';
+      denoiseBtn.textContent = denoiseEnabled ? '智能降噪 · 开' : '智能降噪 · 关';
       denoiseBtn.className = denoiseEnabled ? 'toggle-on' : 'secondary';
     }
     if (typeof h.refine_available === 'boolean') {
@@ -1300,14 +1500,23 @@ async function pollHealth() {
     }
     if (typeof h.asr_refine === 'boolean') {
       refineEnabled = h.asr_refine;
-      refineBtn.textContent = refineEnabled ? '润色: 开' : '润色: 关';
+      refineBtn.textContent = refineEnabled ? '润色 · 开' : '润色 · 关';
       refineBtn.className = refineEnabled ? 'toggle-on' : 'secondary';
     }
-    const langLabels = { auto: '中英自动识别', zh: '中文为主', en: '英文为主' };
-    const refTag = refineAvailable ? (refineEnabled ? ' · 内置润色:开' : ' · 内置润色:关') : '';
-    const gTag = (h.glossary && h.glossary !== 'none') ? ` · 术语表:${h.glossary_name || h.glossary}` : '';
-    metaInfo.textContent = `当前模式：${langLabels[h.asr_lang] || '中英自动'} → ${h.target || '双语互译'}${gTag}${refTag}`;
-  } catch (e) {}
+    denoiseBtn.setAttribute('aria-pressed', String(denoiseEnabled));
+    refineBtn.setAttribute('aria-pressed', String(refineEnabled));
+    const tags = [h.glossary && h.glossary !== 'none' ? h.glossary_name || h.glossary : '',
+                  denoiseEnabled ? '智能降噪' : '', refineEnabled && refineAvailable ? '内置润色' : ''];
+    metaInfo.textContent = tags.filter(Boolean).join('  ·  ');
+  } catch {
+    if (seq === healthSequence) {
+      byId('engineState').querySelector('span').textContent = '服务未连接';
+      if (desktopAudio || watchWs) {
+        byId('agentNote').hidden = false;
+        byId('agentNote').textContent = '无法确认桌面收音状态，请检查启动器。';
+      }
+    }
+  }
 }
 
 (function applyLaunchQuery() {
@@ -1321,7 +1530,7 @@ async function pollHealth() {
     sourceSel.dispatchEvent(new Event('change'));
     pollHealth().finally(() => {
       if (params.get('autostart') === '1' && ['agent', 'mic'].includes(sourceSel.value)) {
-        if (!btn.disabled && btn.textContent === '开始字幕') {
+        if (!btn.disabled && !ws && !watchWs && sourceSel.value === src) {
           btn.click();
         }
       }
@@ -1330,7 +1539,10 @@ async function pollHealth() {
     pollHealth();
   }
 })();
-setInterval(pollHealth, 10000);
+setInterval(() => {
+  if (!document.hidden) pollHealth();
+}, 3000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollHealth(); });
 </script>
 </body>
 </html>

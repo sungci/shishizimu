@@ -175,3 +175,22 @@ test('late display and mic approvals after cleanupAudioCapture stop their tracks
   assert.equal(audio2.stopped, true);
   assert.equal(video2.stopped, true);
 });
+
+test('microphone denial prompts once and constraint failure alone permits fallback', async () => {
+  let attempts = 0;
+  const denied = loadCapture({
+    getUserMedia: async () => { attempts++; throw Object.assign(Error('denied'), {name:'NotAllowedError'}); },
+  });
+  await assert.rejects(denied.acquireStreams('mic'), /denied/);
+  assert.equal(attempts, 1);
+  const retry = loadCapture({
+    getUserMedia: async ({audio}) => {
+      if (audio !== true) throw Object.assign(Error('unsupported'), {name:'OverconstrainedError'});
+      return new MediaStream([track()]);
+    },
+  });
+  const result = await retry.acquireStreams('mic');
+  assert.equal(result.length, 1);
+  const missing = loadCapture({});
+  await assert.rejects(missing.acquireStreams('mic'), /无法使用麦克风/);
+});

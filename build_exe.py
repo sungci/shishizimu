@@ -1,4 +1,4 @@
-"""将「实时字幕 1.0」打包为可移植 Windows 桌面端 exe（PyInstaller 单文件 + 便携目录）。
+"""将「实时字幕 1.2.0」打包为可移植 Windows 桌面端 exe（PyInstaller 单文件 + 便携目录）。
 
 用法：
     python build_exe.py                         # 生成单文件 exe 与轻量便携目录
@@ -17,13 +17,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+from core import EXE_NAME, __version__
+
 ROOT = Path(__file__).resolve().parent
 ASSETS_DIR = ROOT / "assets"
 ICON_PATH = ASSETS_DIR / "app_icon.ico"
 DIST_DIR = ROOT / "dist"
-PORTABLE_DIR = DIST_DIR / "实时字幕1.0-便携版"
+PORTABLE_DIR = DIST_DIR / f"实时字幕{__version__}-便携版"
 BIN_CACHE_ROOT = ROOT / "build" / "portable_bin"
-APP_EXE_NAME = "实时字幕1.0.exe"
+APP_EXE_NAME = EXE_NAME
 
 
 def _verify_binary(exe: Path, flag: str) -> bool:
@@ -195,7 +197,10 @@ def build_exe(
     create_zip: bool | None = None,
     refresh_bin: bool = False,
 ) -> Path:
-    icon = generate_icon()
+    icon = ICON_PATH if ICON_PATH.is_file() else generate_icon()
+    if PORTABLE_DIR.exists() and any((PORTABLE_DIR / item).exists() for item in
+                                     ("portable.json", ".env", "exports", "models", ".venv")):
+        raise FileExistsError(f"输出目录含本地配置、模型或会议数据，请保留该目录并选择新的输出位置：{PORTABLE_DIR}")
     add_data_sep = ";" if os.name == "nt" else ":"
 
     data_items = [
@@ -214,10 +219,9 @@ def build_exe(
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm",
-        "--clean",
         "--onefile",
         "--windowed",
-        "--name", "实时字幕1.0",
+        "--name", Path(EXE_NAME).stem,
         "--icon", str(icon),
         "--distpath", str(DIST_DIR),
         "--workpath", str(ROOT / "build" / "pyinstaller"),
@@ -227,12 +231,15 @@ def build_exe(
         src = ROOT / f
         if src.is_file():
             cmd.extend(["--add-data", f"{src}{add_data_sep}."])
-    for d in ("core", "assets", "glossaries"):
+    # Only ship the runtime source. Local bytecode caches may contain stale modules.
+    for module in sorted((ROOT / "core").glob("*.py")):
+        cmd.extend(["--add-data", f"{module}{add_data_sep}core"])
+    for d in ("assets", "glossaries"):
         src_d = ROOT / d
         if src_d.is_dir():
             cmd.extend(["--add-data", f"{src_d}{add_data_sep}{d}"])
 
-    # 排除重型 ML/Web 运行库，确保启动器 exe 轻量（~15MB）并由安装向导在目标 PC .venv 安装匹配版本
+    # 排除重型 ML/Web 运行库，保持启动器 exe 轻量并由安装向导在目标 PC .venv 安装匹配版本
     for mod in (
         "torch", "torchaudio", "torchvision", "faster_whisper", "whisperlivekit",
         "ctranslate2", "numpy", "scipy", "fastapi", "uvicorn", "starlette",
@@ -254,11 +261,9 @@ def build_exe(
         raise FileNotFoundError(f"打包未生成目标 exe：{built_exe}")
 
     # 组装开箱即用的便携发布文件夹
-    if PORTABLE_DIR.exists():
-        shutil.rmtree(PORTABLE_DIR)
     PORTABLE_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copy2(built_exe, PORTABLE_DIR / APP_EXE_NAME)
-    for extra in ("使用说明.md", ".env.example"):
+    for extra in ("使用说明.md", "REVIEW_1.2.0.md", ".env.example"):
         p = ROOT / extra
         if p.is_file():
             shutil.copy2(p, PORTABLE_DIR / extra)
@@ -273,9 +278,6 @@ def build_exe(
     should_zip = bool(include_models or include_bin) if create_zip is None else bool(create_zip)
     if should_zip:
         zip_base = DIST_DIR / PORTABLE_DIR.name
-        zip_file = Path(f"{zip_base}.zip")
-        if zip_file.exists():
-            zip_file.unlink()
         print("[build] 正在生成便携发布压缩包 (.zip) ...")
         out_zip = Path(shutil.make_archive(str(zip_base), "zip", root_dir=DIST_DIR, base_dir=PORTABLE_DIR.name))
         print(f"[done] 便携压缩包：{out_zip} ({out_zip.stat().st_size / (1024 * 1024):.1f} MB)")
@@ -286,14 +288,14 @@ def build_exe(
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Build portable desktop exe for 实时字幕 1.0")
+    ap = argparse.ArgumentParser(description="Build portable desktop exe for 实时字幕 1.2.0")
     ap.add_argument("--icon-only", action="store_true", help="only regenerate app_icon.ico")
     ap.add_argument("--prepare-bin", action="store_true", help="prepare and verify portable bin/ (ffmpeg + llama-server) without building exe")
     ap.add_argument("--include-models", action="store_true", help="bundle local models/ & verified bin/ into portable folder")
     ap.add_argument("--include-bin", action="store_true", help="auto-prepare verified bin/ (ffmpeg + llama-server) into portable folder")
     ap.add_argument("--bin-mode", choices=("vulkan", "cpu", "cuda"), default="vulkan", help="llama-server flavor for --include-bin/--prepare-bin (default: vulkan)")
     ap.add_argument("--refresh-bin", action="store_true", help="re-download/rebuild portable bin/ cache instead of reusing")
-    ap.add_argument("--zip", dest="zip_flag", action="store_true", default=None, help="also pack dist/实时字幕1.0-便携版.zip")
+    ap.add_argument("--zip", dest="zip_flag", action="store_true", default=None, help="also pack dist/实时字幕1.2.0-便携版.zip")
     ap.add_argument("--no-zip", dest="zip_flag", action="store_false", help="skip generating .zip archive")
     args = ap.parse_args()
 

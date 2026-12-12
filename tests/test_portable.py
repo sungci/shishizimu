@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tests._bootstrap import ROOT
+from tests._bootstrap import ROOT, complete_hf_snapshot
 
 sys.path.insert(0, str(ROOT))
 
@@ -55,7 +55,7 @@ class TestShortcutCreation(unittest.TestCase):
             def _fake_run(cmd, **kwargs):
                 self.assertEqual(cmd[0], "powershell")
                 self.assertIn("-EncodedCommand", cmd)
-                (desk / "实时字幕 1.0.lnk").write_bytes(b"lnk")
+                (desk / "实时字幕 1.2.0.lnk").write_bytes(b"lnk")
                 res = mock.Mock()
                 res.returncode = 0
                 res.stdout = ""
@@ -65,7 +65,7 @@ class TestShortcutCreation(unittest.TestCase):
             with mock.patch("core.shortcut.is_windows", return_value=True), \
                  mock.patch("core.shortcut.subprocess.run", side_effect=_fake_run):
                 lnk = shortcut.create_shortcut(target, directory=desk)
-                self.assertEqual(lnk, desk.resolve() / "实时字幕 1.0.lnk")
+                self.assertEqual(lnk, desk.resolve() / "实时字幕 1.2.0.lnk")
                 self.assertTrue(lnk.exists())
 
 
@@ -268,6 +268,7 @@ class TestDesktopAppHelpers(unittest.TestCase):
             host_hub = Path(tmp) / "host_hub"
             host_snap = host_hub / "models--Systran--faster-whisper-small" / "snapshots" / "rev1"
             host_snap.mkdir(parents=True)
+            complete_hf_snapshot(host_snap)
             (host_snap / "model.bin").write_bytes(b"smallbin")
             with mock.patch("core.portable.hf_hub_cache_dir", return_value=host_hub):
                 _, miss_asr = portable.quick_check_installation(inst, inst, asr_model="small", tier="1.8b", refine_tier="none")
