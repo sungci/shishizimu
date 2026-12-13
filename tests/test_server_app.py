@@ -1,7 +1,7 @@
 """03_server.py FastAPI 端点、WebSocket 契约、异步回填与熔断集成测试。
 
 用 TestClient + mock 的 TranscriptionEngine/AudioProcessor/httpx，
-不加载真实 Whisper/CUDA 模型即可完整验证服务端行为。
+不加载真实 X-ASR 或 HY-MT 即可验证服务端行为。
 """
 import asyncio
 import json
@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 def _deps_available() -> bool:
     return all(
         importlib.util.find_spec(name) is not None
-        for name in ("fastapi", "httpx", "whisperlivekit", "starlette")
+        for name in ("fastapi", "httpx", "numpy", "starlette")
     )
 
 
@@ -61,7 +61,7 @@ class _FakeAudioProcessor:
         self.cleaned = True
 
 
-@unittest.skipUnless(_deps_available(), "fastapi/httpx/whisperlivekit not installed")
+@unittest.skipUnless(_deps_available(), "fastapi/httpx/numpy not installed")
 class TestServerApp(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -84,7 +84,11 @@ class TestServerApp(unittest.TestCase):
         self.srv._terms_prompt = ""
         self.srv.ACCESS_TOKEN = ""
         self.srv.TARGET_LANG_FULL = "英语"
-        self.srv.ASR_LANG = "zh"
+        self.srv.ASR_LANG = "auto"
+        self.srv.ASR_MODEL = "x-asr-160"
+        # Replay archived WLK frames in their original conservative decoding mode.
+        self.srv.FAST_LIVE = False
+        self.srv.MT_STREAM = False
         self.srv.AUDIO_DENOISE = True
         self.srv.AUDIO_AGC = True
         self.srv.SIMPLIFY_ZH = True
@@ -143,7 +147,7 @@ class TestServerApp(unittest.TestCase):
 
             sub = client.get("/subtitle")
             self.assertEqual(sub.status_code, 200)
-            self.assertIn("实时字幕 1.2.0", sub.text)
+            self.assertIn("实时字幕 2.0.0", sub.text)
             self.assertIn("mt_degraded", sub.text)
 
     def test_local_subtitle_page_establishes_write_session(self):
@@ -586,7 +590,7 @@ class TestServerApp(unittest.TestCase):
                 self.assertTrue(snapshots)
                 final = snapshots[-1]
                 self.assertEqual(final["lines"][0]["translation"], "The weather is nice.")
-                self.assertEqual(final["buffer_translation"], "")
+                self.assertNotIn("buffer_translation", final)
                 self.assertEqual(mock_client.post.call_count, 1)
         self.assertEqual(self.srv.sessions, 0)
 
@@ -1159,7 +1163,8 @@ class TestServerApp(unittest.TestCase):
         with client:
             data = client.get("/health").json()
         self.assertIn(data["asr_device"], ("cuda", "cpu"))
-        self.assertEqual(data["policy"], self.srv._runtime.policy)
+        self.assertEqual(data["policy"], "streaming")
+        self.assertEqual(data["backend"], "x-asr")
 
     def test_postprocess_simplifies_zh_and_drops_hallucinations(self):
         _FakeAudioProcessor.scripted_frames = [
@@ -1510,14 +1515,13 @@ class TestServerApp(unittest.TestCase):
             log.end_recording()
         self.assertIsNone(log._writer)
 
-    def test_wlk_reader_detects_in_place_history_edits_and_filtered_rows(self):
-        from whisperlivekit.timed_objects import FrontData, Segment
-        reader = self.srv.FrameReader()
-        frame = FrontData(lines=[Segment(start=i, end=i+1, speaker=1, text=str(i)) for i in range(6)])
-        for field, val in (("text", "new"), ("speaker", 2), ("end", 22), ("text", ""), ("speaker", -2)):
-            setattr(frame.lines[1], field, val)
-            frame.buffer_transcription += "x"
-            self.assertEqual(reader.read(frame), frame.to_dict())
+    def test_native_reader_does_not_retain_a_mutable_list(self):
+        from core.online_asr import _Frame
+        rows = [{"speaker": 1, "text": "hello", "confirmed": False}]
+        data = _Frame(rows).to_dict()
+        rows.append({"speaker": 1, "text": "later"})
+        self.assertEqual(len(data["lines"]), 1)
+        self.assertFalse(data["lines"][0]["confirmed"])
 
     def test_loopback_mt_client_disables_system_proxy(self):
         self.assertTrue(self.srv._is_loopback_url("http://127.0.0.1:8080/v1/chat/completions"))
@@ -1756,7 +1760,7 @@ class TestServerApp(unittest.TestCase):
 
         eng.asr.model.transcribe(b"", language="zh")
         self.assertFalse(captured_kwargs["condition_on_previous_text"])
-        self.assertGreaterEqual(captured_kwargs["beam_size"], 4)
+        self.assertEqual(captured_kwargs["beam_size"], self.srv.ASR_BEAM_SIZE)
         self.assertIn("我们开始讨论发布时间表", captured_kwargs["initial_prompt"])
 
     def test_install_vac_preroll_preserves_soft_speech_onset_before_trigger(self):
@@ -2036,29 +2040,29 @@ class TestServerApp(unittest.TestCase):
             self.assertEqual(cuts, [2.8, 3.6])
             self.assertEqual(len(calls), 4)
 
-    def test_stream_engine_optional_and_cannot_switch_during_audio(self):
+    def test_profile_switch_restores_engine_after_error_and_rejects_active_audio(self):
         srv = self.srv
 
         async def scenario():
             request = mock.AsyncMock()
-            request.json.return_value = {"asr_lang": "stream"}
+            request.json.return_value = {"asr_model": "x-asr-480"}
             with mock.patch.object(srv, "write_request_ok", return_value=True), \
-                    mock.patch.object(srv, "native_asr", None), mock.patch.object(srv, "sessions", 1), \
-                    mock.patch.object(srv.online_asr, "load") as load:
+                    mock.patch.object(srv.online_asr, "available", return_value=True), mock.patch.object(srv, "sessions", 1), \
+                    mock.patch.object(srv, "TranscriptionEngine") as load:
                 self.assertEqual((await srv.update_config(request)).status_code, 409)
                 load.assert_not_called()
                 srv.sessions = 0
-                load.side_effect = RuntimeError("cannot load optional runtime")
+                original = object()
+                load.side_effect = [RuntimeError("bad model"), original]
                 self.assertEqual((await srv.update_config(request)).status_code, 503)
-                self.assertIsNone(srv.native_asr)
-                self.assertEqual(srv.ASR_LANG, "zh")
+                self.assertIs(srv.engine, original)
+                self.assertEqual(srv.ASR_MODEL, "x-asr-160")
                 load.side_effect = None
                 self.assertEqual((await srv.update_config(request)).status_code, 200)
-                self.assertIs(srv.native_asr, load.return_value)
-                self.assertEqual(json.loads((await srv.health()).body)["asr_lang"], "stream")
-                request.json.return_value = {"asr_lang": "auto"}
-                self.assertEqual((await srv.update_config(request)).status_code, 200)
-                self.assertIsNone(srv.native_asr)
+                self.assertIs(srv.engine, load.return_value)
+                self.assertEqual(json.loads((await srv.health()).body)["asr_model"], "x-asr-480")
+                request.json.return_value = {"asr_model": "../file"}
+                self.assertEqual((await srv.update_config(request)).status_code, 400)
         asyncio.run(scenario())
 
     def test_streaming_translation_reports_partial_text_but_commits_only_a_finished_reply(self):
@@ -2308,7 +2312,8 @@ class TestServerApp(unittest.TestCase):
         transcribe = mock.Mock(return_value=([], None))
         model = SimpleNamespace(transcribe=transcribe)
         eng = SimpleNamespace(asr=SimpleNamespace(model=model, transcribe_kargs={}))
-        with mock.patch.object(srv, "FAST_LIVE", True), mock.patch.object(srv, "ASR_BEAM_SIZE", 2):
+        with mock.patch.object(srv, "FAST_LIVE", True), mock.patch.object(srv, "ASR_BEAM_SIZE", 2), \
+                mock.patch.object(srv, "_asr_backend", "faster-whisper"):
             srv._tune_asr_engine(eng)
             eng.asr.model.transcribe(b"", language="zh", word_timestamps=True)
             options = transcribe.call_args.kwargs
@@ -2654,22 +2659,11 @@ class TestServerApp(unittest.TestCase):
         import asyncio
         asyncio.run(_check())
 
-        with mock.patch.object(self.srv, "REFINE_URL", "http://127.0.0.1:8081/v1/chat/completions"), \
-             mock.patch.object(self.srv, "ASR_REFINE", True), \
-             mock.patch.object(self.srv, "ACCESS_TOKEN", ""):
-            with self.TestClient(self.srv.app, base_url="http://localhost:8000") as client:
-                client.get("/subtitle")
-                h1 = client.get("/health").json()
-                self.assertTrue(h1["refine_available"])
-                self.assertTrue(h1["asr_refine"])
-
-                res = client.post("/config", json={"asr_refine": False}).json()
-                self.assertTrue(res["ok"])
-                self.assertFalse(res["asr_refine"])
-                self.assertTrue(res["refine_available"])
-
-                h2 = client.get("/health").json()
-                self.assertFalse(h2["asr_refine"])
+        client, _ = self._make_client()
+        with client:
+            client.get("/subtitle")
+            client.post("/config", json={"asr_refine": True})
+            self.assertFalse(client.get("/health").json().get("asr_refine"))
 
     def test_is_compute_congested_idle_allows_backfill_and_option1_smart_refine(self):
         st = self.srv.MTState()

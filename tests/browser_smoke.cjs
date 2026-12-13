@@ -8,8 +8,8 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'subtitle.html'), 'utf8'
 const output = process.argv[2];
 if (output) fs.mkdirSync(output, {recursive:true});
 const data = {
-  engine:true, asr_lang:'auto', asr_device:'cpu', asr_model:'small', target:'双语互译',
-  denoise:true, refine_available:true, asr_refine:true, refine_tier:'1.5b',
+  engine:true, asr_lang:'auto', asr_device:'cpu', asr_model:'x-asr-160', target:'双语互译',
+  denoise:true, refine_available:false, asr_refine:false, refine_tier:'none',
   glossary:'交通工程', glossaries:[{id:'交通工程',name:'交通工程'}],
 };
 const lines = [
@@ -257,7 +257,7 @@ async function run() {
       if (visible() !== 'First=第一|Second=第二|Third=第三' || stage.querySelectorAll('.seg')[1] !== pendingRow)
         throw Error('out-of-order pair or row replaced');
       renderLines([{...first,translation:'',text:'First part',preview:first}]);
-      if (visible()!=='First part=第一') throw Error('truncated source during preview');
+      if (visible()!=='First part=翻译中…') throw Error('truncated source during preview');
       renderLines([{...first,translation:'',text:'Changed part',preview:first}]);
       if (visible()!=='Changed part=翻译中…') throw Error('obsolete preview was shown or source vanished');
     });
@@ -372,12 +372,12 @@ async function run() {
     // Use the exact packaged page variant, without a live microphone or real configuration.
     const form = {
       install_dir:'D:\\实时字幕',data_dir:'D:\\实时字幕',portable_mode:true,quality_preset:'fast',
-      custom_asr:'auto',custom_tier:'auto',asr_lang:'auto',target_lang:'双语互译',
-      audio_source:'agent_mix',denoise:true,refine_tier:'1.5b',download_source:'auto',
+      custom_asr:'x-asr-160',custom_tier:'auto',asr_lang:'auto',target_lang:'双语互译',
+      audio_source:'agent_mix',denoise:true,refine_tier:'none',download_source:'auto',
     };
     const state = {
       phase:'setup',configured:false,port:0,progress:0,message:'',audio:'idle',audio_message:'',
-      revision:0,form,logs:[],models:{tier:'1.8b',asr_model:'small',refine_tier:'1.5b'},
+      revision:0,form,logs:[],models:{tier:'1.8b',asr_model:'x-asr-160',refine_tier:'none'},
     };
     let posted = 0, starts = 0, stops = 0, refused = false, pendingStop, quit = 0, ready = false;
     await page.route('**/subtitle',r=>r.fulfill({contentType:'text/html; charset=utf-8',
@@ -401,7 +401,7 @@ async function run() {
         case 'probe':
           assert.deepEqual(Object.keys(body()).sort(),Object.keys(form).sort());
           return r.fulfill({json:{hardware:'CPU 16 线程 · 内存 32 GB · NVIDIA RTX 4060',free_gb:88,
-            ready:true,asr_model:'small',tier:'1.8b',refine_tier:'1.5b',refine_choices:['none','1.5b']}});
+            ready:true,asr_model:'x-asr-160',tier:'1.8b',refine_tier:'none',refine_choices:['none','none']}});
         case 'audio/start':
           starts++;
           state.audio = 'recording';
@@ -424,7 +424,7 @@ async function run() {
     await page.goto('http://127.0.0.1:7999/subtitle');
     await page.locator('#checkResult').filter({hasText:'已就绪'}).waitFor();
     const details = await page.locator('#checkResult').textContent();
-    for (const text of ['Whisper small','Hy-MT3 1.8B Q4_K_M','Qwen 1.5B','RTX 4060']) assert.ok(details.includes(text));
+    for (const text of ['X-ASR 160 ms','Hy-MT3 1.8B Q4_K_M','RTX 4060']) assert.ok(details.includes(text));
     const noMt = await page.evaluate(() => describeModels(hostState.models, '不翻译'));
     assert.ok(noMt.includes('翻译关闭') && !noMt.includes('Hy-MT3'));
     await page.keyboard.press('Escape');
@@ -436,11 +436,11 @@ async function run() {
     await page.uncheck('[name=portable_mode]');
     await page.locator('#dataRow').waitFor();
     await page.check('[name=portable_mode]');
-    await page.selectOption('[name=custom_asr]','medium');
+    await page.selectOption('[name=custom_asr]','x-asr-480');
     await page.selectOption('[name=quality_preset]','accurate');
-    assert.equal(await page.inputValue('[name=custom_asr]'),'medium');
+    assert.equal(await page.inputValue('[name=custom_asr]'),'x-asr-480');
     await page.selectOption('[name=quality_preset]','fast');
-    await page.selectOption('[name=custom_asr]','auto');
+    await page.selectOption('[name=custom_asr]','x-asr-160');
     for(const [width,height] of [[340,510],[390,740],[768,432],[1366,768]]){
       await page.setViewportSize({width,height});
       await checkBounds();
@@ -469,9 +469,10 @@ async function run() {
     const last = {speaker:12, start:'00:03:00', text:'下一段报告涉及剩余工程，', translation:'The next section of the report covers the remaining work.'};
     const extra = {...last, text:last.text+'我们会把时间表发给大家', translation:'', preview:last};
     emit({lines:[...demo,extra]});
-    await page.locator('.seg.preview').waitFor();
+    await page.locator('.seg .waiting').last().waitFor();
     await page.evaluate(() => {
-      const tag = stage.querySelector('.preview .spk');
+      if (stage.querySelector('.preview')) throw Error('draft leaked');
+      const tag = [...stage.querySelectorAll('.seg .spk')].at(-1);
       if (tag.offsetHeight > stage.querySelector('.spk').offsetHeight + 1) throw Error('speaker badge wrapped');
     });
     await page.setViewportSize({width:1366,height:768});

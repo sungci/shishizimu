@@ -30,44 +30,44 @@ class TestHardwareRecommend(unittest.TestCase):
         self.assertEqual(rec["tier"], "7b")
         self.assertEqual(rec["model_file"], "Hy-MT3-7B-Q4_K_M.gguf")
         self.assertEqual(rec["ngl"], 99)
-        self.assertEqual(rec["asr_model"], "small")
+        self.assertEqual(rec["asr_model"], "x-asr-160")
 
     def test_quality_first_without_enough_vram_falls_back(self):
         rec = make_hw(16, "GTX 1650", 4.0).recommend(quality_first=True)
         self.assertEqual(rec["tier"], "1.8b")
         self.assertEqual(rec["ngl"], 99)
-        self.assertEqual(rec["asr_model"], "small")
+        self.assertEqual(rec["asr_model"], "x-asr-160")
 
     def test_gpu_default_is_latency_optimized_1_8b_full_offload(self):
         rec = make_hw(16, "RTX 4060", 8.0).recommend()
         self.assertEqual(rec["tier"], "1.8b")
         self.assertEqual(rec["model_file"], "Hy-MT3-1.8B-Q4_K_M.gguf")
         self.assertEqual(rec["ngl"], 99)
-        self.assertEqual(rec["asr_model"], "small")
+        self.assertEqual(rec["asr_model"], "x-asr-160")
         self.assertIn("full GPU offload", rec["note"])
 
     def test_small_vram_gpu_uses_cpu_offload(self):
         rec = make_hw(16, "Tiny GPU", 3.4).recommend()
         self.assertEqual(rec["tier"], "1.8b")
         self.assertEqual(rec["ngl"], 0)
-        self.assertEqual(rec["asr_model"], "small")
+        self.assertEqual(rec["asr_model"], "x-asr-160")
 
     def test_no_gpu_large_ram(self):
         rec = make_hw(16).recommend()
         self.assertEqual(rec["ngl"], 0)
-        self.assertEqual(rec["asr_model"], "small")
+        self.assertEqual(rec["asr_model"], "x-asr-160")
 
-    def test_no_gpu_medium_ram_uses_base_asr(self):
+    def test_no_gpu_medium_ram_uses_streaming_asr(self):
         rec = make_hw(8).recommend()
         self.assertEqual(rec["tier"], "1.8b")
         self.assertEqual(rec["ngl"], 0)
-        self.assertEqual(rec["asr_model"], "base")
+        self.assertEqual(rec["asr_model"], "x-asr-160")
 
-    def test_no_gpu_low_ram_uses_tiny_asr(self):
+    def test_no_gpu_low_ram_uses_streaming_asr(self):
         rec = make_hw(4).recommend()
         self.assertEqual(rec["tier"], "1.8b")
         self.assertEqual(rec["ngl"], 0)
-        self.assertEqual(rec["asr_model"], "tiny")
+        self.assertEqual(rec["asr_model"], "x-asr-160")
 
 
 if __name__ == "__main__":

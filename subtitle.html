@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>实时字幕 1.2.0 · 双语会议</title>
+<title>实时字幕 2.0.0 · 双语会议</title>
 <style>
 :root {
   --bg: #101419; --panel: #1b222b; --edge: #303944; --text: #f2f5f8;
@@ -100,9 +100,6 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 .seg,.session-sep { max-width: var(--measure); margin: auto; overflow-wrap: anywhere; }
 :is(.seg,#leadDraft) { --speaker: var(--accent); display: grid; grid-template-columns: 100px minmax(0,1fr);
   gap: 4px 18px; padding: 12px 0; border-bottom: 1px solid #2a343e; align-items: start; }
-.seg-spk-2 { --speaker: #a8bfff; }
-.seg-spk-3 { --speaker: #ffc48b; }
-.seg-spk-4 { --speaker: #d6afff; }
 .spk { font-size: 13px; line-height: 1.7; font-weight: 600; color: var(--speaker); grid-row: 1 / span 2; }
 .spk::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin: 0 7px 2px 0; background: currentColor; }
 .spk time { display: block; color: var(--muted); font: normal 12px/1.7 Consolas,monospace; padding-left: 13px; }
@@ -110,7 +107,6 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 .src { font-size: var(--src-size); color: var(--soft); line-height: 1.55; }
 .dst,.same-lang .src { font-size: var(--dst-size); line-height: var(--dst-leading,1.53); font-weight: 550; color: var(--text); }
 .dst[data-warning]::after { content: attr(data-warning); display: inline-block; margin-left: .6em; color: var(--warn); font-size: 14px; }
-.preview .spk > span::after { content: "草译"; margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 500; white-space: nowrap; }
 .waiting { color: var(--warn); font-weight: normal; font-size: 13px; padding-top: 2px; }
 .translation-first .translated .src { display: none; }
 :root[data-size="sm"] { --dst-leading: 1.43; }
@@ -307,7 +303,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
 <header>
   <div class="brand">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4.5-9v14M12 2v20m4.5-15v10M21 9v6"/></svg>
-    <h1>实时字幕</h1><span class="version">1.2.0</span>
+    <h1>实时字幕</h1><span class="version">2.0.0</span>
   </div>
   <div class="statusLine" role="status"><span id="dot"></span><span id="status">待开始</span><span id="meter" hidden aria-hidden="true"><i></i></span>
     <span id="signals" hidden><i id="systemInput">电脑</i><i id="micInput">麦克风</i></span>
@@ -318,12 +314,12 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
       <option value="mix">标签页 + 麦克风（网页会议）</option>
       <option value="agent">电脑声音 + 麦克风（客户端会议）</option>
     </select></label>
-    <label><span>识别</span><select id="asrLang" aria-label="识别语言" title="识别语言">
-      <option value="auto">中英自动识别</option><option value="zh">中文为主</option><option value="en">英文为主</option>
+    <label><span>识别</span><select id="asrLang" aria-label="中英识别档位" title="中英自动识别，停止收音后可切换">
+      <option value="x-asr-160">快速 160 ms</option><option value="x-asr-480">节能 480 ms</option>
     </select></label>
     <label><span>翻译</span><select id="targetLang" aria-label="翻译模式" title="翻译模式">
-      <option value="双语互译">中英双语互译</option><option value="英语">译为英语</option>
-      <option value="简体中文">译为简体中文</option><option value="不翻译">仅原文</option>
+      <option value="简体中文">英译中</option><option value="英语">中译英</option>
+      <option value="双语互译">中英双语互译</option><option value="不翻译">仅原文</option>
     </select></label>
     <button id="btn" aria-keyshortcuts="Control+Enter">开始字幕</button>
   </section>
@@ -343,7 +339,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
 <main>
   <div class="readingBar">
     <div id="liveBar" class="empty" role="status">
-      <span class="tag-pending">草稿区</span>
+      <span class="tag-pending">原文</span>
       <span id="draftWindow"><span id="liveBarText">等待语音输入…</span></span>
     </div>
     <div class="tools">
@@ -399,8 +395,6 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
   </div>
   <div class="toggleRow">
     <button id="denoiseBtn" class="toggle-on" aria-pressed="true">智能降噪 · 开</button>
-    <button id="streamBtn" class="toggle-on" aria-pressed="true" title="翻译生成时逐步显示，关闭后等这次翻译完成再显示">流式翻译 · 开</button>
-    <button id="refineBtn" aria-pressed="false" style="display:none">润色 · 关</button>
   </div>
   <p id="deviceInfo"></p>
   <footer>
@@ -415,14 +409,15 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
       <div class="formGrid">
         <label class="wide">默认音频来源<select name="audio_source"></select></label>
         <p id="sourceInfo" class="help wide"></p>
-        <label>识别语言<select name="asr_lang"></select></label>
+        <input type="hidden" name="asr_lang" value="auto">
+        <label>中英流式识别<select name="custom_asr">
+          <option value="x-asr-160">X-ASR · 160 ms 低延迟</option><option value="x-asr-480">X-ASR · 480 ms 低功耗</option>
+        </select></label>
         <label>翻译模式<select name="target_lang"></select></label>
         <label>性能偏好<select name="quality_preset">
           <option value="fast">快速 · 低延迟</option><option value="balanced">均衡 · 推荐</option><option value="accurate">高精度 · 适合独显</option>
         </select></label>
-        <label>原文润色<select name="refine_tier">
-          <option value="none">关闭 · 直接翻译</option><option value="1.5b">Qwen 1.5B · 轻量</option><option value="3b">Qwen 3B · 精细</option>
-        </select></label>
+        <input type="hidden" name="refine_tier" value="none">
         <label class="tick wide"><input type="checkbox" name="denoise">智能降噪</label>
       </div>
       <div class="checkSummary">
@@ -432,9 +427,6 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
       <details id="advancedSetup">
         <summary>模型、下载与存储位置</summary>
         <div class="formGrid">
-          <label>语音识别 · Whisper<select name="custom_asr">
-            <option value="auto">根据设备自动选择</option><option>tiny</option><option>base</option><option>small</option><option>medium</option><option>large-v3-turbo</option>
-          </select></label>
           <label>离线翻译 · Hy-MT<select name="custom_tier">
             <option value="auto">根据设备自动选择</option><option value="1.8b">1.8B · 低延迟</option><option value="7b">7B · 高精度</option>
           </select></label>
@@ -507,7 +499,6 @@ const asrLangSel = document.getElementById('asrLang');
 const targetLangSel = document.getElementById('targetLang');
 const fontSel = document.getElementById('fontSize');
 const denoiseBtn = document.getElementById('denoiseBtn');
-const refineBtn = document.getElementById('refineBtn');
 const scrollLockBtn = document.getElementById('scrollLockBtn');
 const liveBar = document.getElementById('liveBar');
 const liveBarText = document.getElementById('liveBarText');
@@ -547,7 +538,7 @@ let stopping = false;
 const managed = !!document.querySelector('meta[name="caption-host"]');
 let hostState = null, autoPending = false, requesting = false, finishDrain = null;
 let appliedSource = sourceSel.value;
-let selectedRecognition = asrLangSel.value, restoreNative = true, engineChanging = false;
+let selectedRecognition = asrLangSel.value, engineChanging = false;
 const desktopRunning = () => managed && ['starting','recording','stopping'].includes(hostState?.audio);
 let stopTimer = null;
 let mtDegraded = false;
@@ -642,8 +633,6 @@ document.addEventListener('keydown', e => {
 });
 
 let denoiseEnabled = true;
-let refineAvailable = false;
-let refineEnabled = false;
 const MAX_VISIBLE_CARDS = 120;
 
 const FONT_PRESETS = {
@@ -760,7 +749,7 @@ function buildWsUrl(path = '/asr') {
   if (path === '/watch') params.set('desktop', '1');
   if (path === '/asr') {
     params.set('mode', 'full');
-    params.set('language', asrLangSel.value || 'zh');
+    params.set('language', 'auto');
   }
   if (PAGE_TOKEN) params.set('token', PAGE_TOKEN);
   const q = params.toString();
@@ -836,9 +825,9 @@ translationBtn.addEventListener('click', () => {
 });
 new ResizeObserver(followLatest).observe(stage);
 
+const SPEAKER_COLORS = ['#65dfcf','#9abfff','#ffbd7d','#d7a7ff','#ff9ebc','#a4da78','#ffe17a','#88dcff'];
 function speakerSlot(spkId) {
-  const n = Math.max(1, Number(spkId) || 1);
-  return ((n - 1) % 4) + 1;
+  return ((Math.max(1, Number(spkId) || 1) - 1) % SPEAKER_COLORS.length) + 1;
 }
 
 function speakerClass(spkId) {
@@ -888,7 +877,7 @@ function updateTranscript(lines, from = 0, edits = []) {
 function removePending() {
   if (!liveBar.classList.contains('empty')) {
     liveBar.classList.add('empty');
-    liveBar.querySelector('.tag-pending').textContent = '草稿区';
+    liveBar.querySelector('.tag-pending').textContent = '原文';
   }
   if (liveBarText.textContent !== '等待语音输入…') liveBarText.textContent = '等待语音输入…';
 }
@@ -929,6 +918,7 @@ hideBtn.addEventListener('click', () => {
 });
 
 function setSpeaker(entry, speaker, start) {
+  entry.card.style.setProperty('--speaker', SPEAKER_COLORS[speakerSlot(speaker)-1]);
   entry.spkEl.className = speakerClass(speaker);
   const name = document.createElement('span');
   name.textContent = '发言人 ' + speaker;
@@ -943,9 +933,7 @@ function setSpeaker(entry, speaker, start) {
 }
 
 function clearRenderedSubtitles() {
-  clearTimeout(pairTimer);
-  liveDraft = liveTranslation = '';
-  relay = null;
+  liveDraft = '';
   leadDst.textContent = '';
   leadDraft.hidden = true;
   inlineEntry = null;
@@ -976,16 +964,10 @@ function applyJournalRevision(revision, clearOnFirst = false) {
 let inlineEntry = null;
 function showSource(entry, growing) {
   const src = growing ? entry.raw : entry.src;
-  const early = growing && !mtDegraded && !entry.d.hidden && liveTranslation;
-  const revised = growing && entry.pair && !entry.line.translation &&
-    !matchesPrefix(entry.pair, entry.raw + (/\w$/.test(entry.raw) && /^\w/.test(liveDraft) ? ' ' : '') + liveDraft);
-  let cls = growing ? entry.cls.replace(' translated', ' preview') : entry.cls;
-  if (early && !cls.includes(' preview')) cls += ' preview';
-  const text = early || (revised ? '翻译中…' : entry.display);
-  const dstClass = early ? 'dst' : revised ? 'dst waiting' : entry.dstClass;
-  if (entry.d.className !== dstClass) entry.d.className = dstClass;
-  if (entry.d.textContent !== text) entry.d.textContent = text;
-  if (entry.warning && !early && !revised) entry.d.dataset.warning = entry.warning;
+  const cls = entry.cls;
+  if (entry.d.className !== entry.dstClass) entry.d.className = entry.dstClass;
+  if (entry.d.textContent !== entry.display) entry.d.textContent = entry.display;
+  if (entry.warning) entry.d.dataset.warning = entry.warning;
   else if (entry.d.hasAttribute('data-warning')) delete entry.d.dataset.warning;
   if (entry.card.className !== cls) entry.card.className = cls;
   if (entry.s.firstChild?.nodeValue !== src) entry.s.textContent = src;
@@ -1005,11 +987,9 @@ function showInterim(draft) {
   inlineEntry = active;
   if (active) showSource(active, true);
   const parent = detached ? leadText : active?.s;
-  const early = detached && !mtDegraded && targetLangSel.value !== '不翻译' ? liveTranslation : '';
-  if (leadDst.textContent !== early) leadDst.textContent = early;
-  leadDst.hidden = !early;
-  const label = early ? '草译' : '识别中';
-  if (leadLabel.textContent !== label) leadLabel.textContent = label;
+  leadDst.hidden = true;
+  leadDst.textContent = '';
+  leadLabel.textContent = '识别中';
   if (parent) {
     const space = active && /[a-z0-9]$/i.test(raw) && /^[a-z0-9]/i.test(draft) ? ' ' : '';
     if (interim.textContent !== space + draft) interim.textContent = space + draft;
@@ -1030,7 +1010,18 @@ function showDraft(pendingText) {
   // Bound only the inline preview. Never shorten a confirmed source row.
   const limit = /[\u4e00-\u9fff]/.test(draft) ? 40 : 100;
   showInterim(draft.length > limit ? '…' + Array.from(draft).slice(-limit).join('') : draft);
-  if (!draft) return removePending();
+  if (!draft) {
+    const latest = transcript.groups.at(-1)?.line;
+    if (ended || !latest || latest.confirmed === undefined || viewCleared) return removePending();
+    liveBar.classList.remove('empty');
+    const tag = latest.confirmed ? '已断句' : '识别中';
+    const status = latest.confirmed ? (latest.same_lang ? '原文已记录' :
+      latest.translation ? '译文已补齐' : mtDegraded ? '翻译暂不可用' : '正在翻译…') : '原文实时更新';
+    const label = liveBar.querySelector('.tag-pending');
+    if (label.textContent !== tag) label.textContent = tag;
+    if (liveBarText.textContent !== status) liveBarText.textContent = status;
+    return;
+  }
   // CSS aligns the tail to the right when it no longer fits on one line.
   const tail = draft.length > 320 ? '…' + draft.slice(-320) : draft;
   if (liveBarText.textContent !== tail) liveBarText.textContent = tail;
@@ -1040,105 +1031,7 @@ function showDraft(pendingText) {
   }
 }
 
-// This grace period applies only to the speaker label. Source text never waits.
-const SPEAKER_GRACE_MS = 2400;
-const REVERSAL = /[不没否]|未(?!来)|非(?!常|洲)|撤回|取消|纠正|更正|改为|应为|应该是|改成|说错|有误|错了|而是|实际[上是]|(?:\b(?:no|not|never|neither|nor|without|wrong|instead|incorrect|correction|actually|rather than|should be)\b|n['’]t\b)/i;
-const NUMBER_END = /[\d〇零一二两三四五六七八九十百千万亿年月日号点时分¥￥$€£]$/u;
-const NUMBER_CONTINUATION = /^(?:[\d〇零一二两三四五六七八九十百千万亿%％元块美金角圆年月日号点时分秒]|[.,:：/-]\s*[\d零〇一二两三四五六七八九十百千万亿]|(?:hundred|thousand|million|billion|percent)\b)/iu;
-
-// Only collapse boundaries that ASR inserts between Chinese words. Decimal dots,
-// English word boundaries, modifiers, currency and dates retain their meaning.
-function spokenKey(text) {
-  return text.trim().replace(/(?<=[\u4e00-\u9fff])[，,。！？、；;\s]+(?=[\u4e00-\u9fff])/gu, '')
-    .replace(/(?<=[\u4e00-\u9fff])[，,。！？、；;]+$/u, '');
-}
-
-function liveContext() {
-  return [targetLangSel.value, asrLangSel.value, glossarySel.value, refineEnabled, termsVersion].join('|');
-}
-
-// A completed draft is readable during the gap between ASR confirmation and MT.
-// Only the identical speech row may inherit it. Partial SSE text never enters this store.
-let relay = null, termsVersion = '';
-function relayTranslation(translation, source, streaming) {
-  liveTranslation = '';
-  const groups = transcript.groups, last = groups.at(-1);
-  const raw = last?.line.text.trim() || '';
-  const detached = !last || transcript.lines.at(-1)?.speaker === -2 || /[。！？.!?…]$/.test(raw);
-  const idx = detached ? groups.length : groups.length - 1;
-  const gap = /\w$/.test(raw) && /^\w/.test(liveDraft) ? ' ' : '';
-  const full = detached ? liveDraft : raw + gap + liveDraft;
-  const context = liveContext();
-  if (mtDegraded || targetLangSel.value === '不翻译' || relay?.context !== context) relay = null;
-  if (relay) {
-    const group = groups[relay.idx];
-    const same = relay.idx === idx && !!liveDraft;
-    const current = same ? full : group?.line.text;
-    if (!current || (relay.speaker != null && relay.speaker !== group?.speaker)
-        || !matchesPrefix(relay.pair, current)) {
-      relay = null;
-    } else if (group) {
-      relay.speaker = group.speaker;
-      if (matchesPrefix(relay.pair, group.line.text)) {
-        // Pass the confirmed prefix to paintPairs even when a new draft follows it.
-        if (!group.line.translation && !group.line.same_lang) group.handoff = relay.pair;
-        relay = null;
-      }
-    }
-  }
-  if (!liveDraft || mtDegraded || targetLangSel.value === '不翻译') return;
-  const incoming = translation && {text:source || full, translation, streaming};
-  const prior = relay?.idx === idx ? relay.pair : null;
-  const pair = choosePreview(incoming, prior, full);
-  if (!pair) return;
-  if (!pair.streaming) relay = {idx, speaker:detached ? null : last.speaker, pair, context};
-  liveTranslation = pair.translation;
-}
-
-function matchesPrefix(pair, raw) {
-  const part = pair?.text && spokenKey(pair.text);
-  raw = spokenKey(raw);
-  if (!part || !pair.translation?.trim() || !raw.startsWith(part)) return false;
-  const extra = raw.slice(part.length).normalize('NFKC');
-  if (!extra) return true;
-  if (/[今明昨前后]$/.test(part) && extra.startsWith('天')) return false;
-  if (/[A-Za-z0-9]$/.test(part) && /^[A-Za-z0-9'’-]/.test(extra)) return false;
-  const ending = part.slice(-2).normalize('NFKC');
-  if (NUMBER_END.test(ending) && NUMBER_CONTINUATION.test(extra.trimStart())) return false;
-  if (/\d[.,:/-]$/.test(ending) && /^\s*\d/.test(extra)) return false;
-  return !REVERSAL.test(extra);
-}
-
-function timestampSeconds(value) {
-  if (value == null || value === '') return NaN;
-  return String(value).split(':').reduce((n, field) => n * 60 + Number(field), 0);
-}
-
-function sameUtterance(entry, group, context) {
-  if (entry.index !== group.index || entry.context !== context || entry.speaker !== group.speaker) return false;
-  if (entry.start === group.line.start) return true;
-  // Estimated split boundaries are rounded to seconds and can drift as a line grows.
-  return Math.abs(timestampSeconds(entry.start) - timestampSeconds(group.line.start)) <= 1;
-}
-
-function growingVoiceRevision(entry, group, context, raw) {
-  // Only a demonstrably longer span of the very same audio can keep its old
-  // speaker + prefix together until the newly labelled pair is ready.
-  return entry.pair && entry.speaker !== group.speaker && entry.index === group.index
-    && entry.context === context && Number.isFinite(timestampSeconds(entry.start))
-    && entry.start === group.line.start && timestampSeconds(group.line.end) > timestampSeconds(entry.end)
-    && raw.length > entry.pair.text.trim().length && matchesPrefix(entry.pair, raw);
-}
-
-function choosePreview(current, previous, raw) {
-  const incoming = matchesPrefix(current, raw) ? current : null;
-  if (!matchesPrefix(previous, raw) || previous.streaming) return incoming;
-  if (incoming?.streaming) return previous;
-  // A shorter, delayed response cannot displace a longer valid pair.
-  return incoming && incoming.text.length > previous.text.length ? incoming : previous;
-}
-
-let pairTimer, liveDraft = '', liveTranslation = '', ended = false;
+let liveDraft = '', ended = false, termsVersion = '';
 
 function renderLines(lines, pendingText = '', from = 0, edits = [], pendingTranslation = '',
                      source = '', streaming = false, version = '') {
@@ -1148,27 +1041,23 @@ function renderLines(lines, pendingText = '', from = 0, edits = [], pendingTrans
   ended = false;
   if (from === transcript.lines.length && !lines.length && !edits.length &&
       transcript.degraded === mtDegraded && transcript.lines.length && !versionChanged) {
-    relayTranslation(pendingTranslation, source, streaming);
     showDraft(liveDraft);
     if (!scrollLocked && autoScroll) scrollToBottom();
     return;
   }
   const changed = updateTranscript(lines, from, edits);
   if (changed !== null) {
-    relayTranslation(pendingTranslation, source, streaming);
     paintPairs(versionChanged ? 0 : changed);
   }
 }
 
 function finishPairs() {
-  relay = null;
   ended = true;
-  liveDraft = liveTranslation = '';
+  liveDraft = '';
   paintPairs(0);
 }
 
 function paintPairs(firstChanged) {
-  clearTimeout(pairTimer);
   const anchor = readingAnchor();
   const groups = transcript.groups;
   const statusChanged = transcript.degraded !== mtDegraded;
@@ -1199,19 +1088,15 @@ function paintPairs(firstChanged) {
     pruneBanner.remove();
   }
 
-  const now = performance.now();
-  const context = liveContext();
-  let deadline = Infinity;
   for (let idx = startVisibleIdx; idx < totalGroups; idx++) {
     let entry = sessionNodes.get(idx);
     const {line, speaker} = groups[idx];
     // Sparse patches replace one line object. Other waiting rows keep their
     // existing source, translation and layout until their own result arrives.
-    if (entry && idx < firstChanged && entry.line === line && !statusChanged && entry.voiceDeadline == null) continue;
+    if (entry && idx < firstChanged && entry.line === line && !statusChanged) continue;
     const raw = line.text.trim();
-    const translated = line.translation?.trim() || '';
-    const originalOnly = !translated && (!!line.same_lang || targetLangSel.value === '不翻译');
-    const waiting = !originalOnly && !translated;
+    const translated = line.confirmed === false ? '' : line.translation?.trim() || '';
+    const originalOnly = !translated && (line.confirmed === false || !!line.same_lang || targetLangSel.value === '不翻译');
     if (!entry) {
       const card = document.createElement('article');
       const spkEl = document.createElement('span');
@@ -1226,61 +1111,13 @@ function paintPairs(firstChanged) {
       entry = { card, spkEl, s, d };
       sessionNodes.set(idx, entry);
     }
-    const same = sameUtterance(entry, groups[idx], context);
-    const canPreview = waiting && !mtDegraded && !ended;
-    const handoff = groups[idx].handoff;
-    delete groups[idx].handoff;
-    let preview = canPreview && choosePreview(line.preview, choosePreview(handoff, same ? entry.pair : null, raw), raw);
-    // When a delayed boundary moves the last few words to the next row,
-    // the newest draft may cover both rows. A slightly earlier one can still
-    // belong entirely to this row. Never use it after a correction or change of speaker.
-    if (same && canPreview && idx + 1 < totalGroups && entry.raw?.startsWith(raw)
-        && entry.raw.length > raw.length && groups[idx + 1].speaker === speaker) {
-      const joined = raw + groups[idx + 1].line.text.trim();
-      if (matchesPrefix({text:entry.raw, translation:entry.display}, joined)) {
-        for (const saved of entry.prefixes || []) preview = choosePreview(saved, preview, raw);
-      }
-    }
-    if (!same || !canPreview || idx + 1 < totalGroups || !matchesPrefix(entry.pair, raw)) {
-      entry.prefixes = null;
-    } else if (entry.pair && !entry.pair.streaming && entry.pair.text !== preview?.text) {
-      entry.prefixes = [entry.pair, ...(entry.prefixes || []).slice(0, 5)];
-    }
-    // A first token for a revised voice is not yet a replacement for a readable pair.
-    if (canPreview && (!preview || preview.streaming) && !entry.pair?.streaming
-        && growingVoiceRevision(entry, groups[idx], context, raw)) {
-      entry.voiceDeadline ??= now + SPEAKER_GRACE_MS;
-    } else {
-      entry.voiceDeadline = null;
-    }
-    const holdVoice = entry.voiceDeadline !== null && now < entry.voiceDeadline;
-    if (holdVoice) {
-      preview = entry.pair;
-      deadline = Math.min(deadline, entry.voiceDeadline);
-    }
-    const pair = preview || line;
-    if (canPreview && !preview && entry.pair) {
-      // Reserve the previous height only during a correction, without keeping
-      // stale words on screen. Ordinary extensions need no layout measurement.
-      entry.card.style.minHeight = entry.card.offsetHeight + 'px';
-    } else if ((!canPreview || preview) && entry.card.style.minHeight) {
-      entry.card.style.removeProperty('min-height');
-    }
-    if (!holdVoice) {
-      if (entry.speaker !== speaker || entry.start !== line.start) setSpeaker(entry, speaker, line.start);
-      entry.end = line.end;
-    }
+    if (entry.speaker !== speaker || entry.start !== line.start) setSpeaker(entry, speaker, line.start);
     entry.line = line;
     entry.index = groups[idx].index;
-    entry.context = context;
-    entry.pair = translated ? line : preview || null;
-    // A valid prefix translation may trail the speaker. It must never trim
-    // the source back to the earlier version it was translated from.
-    const src = preview ? raw : line.refined_text?.trim() || raw;
-    const dst = pair.translation?.trim();
+    const src = raw, dst = translated, pair = line;
     const warning = pair.date_warning ? '日期' : pair.fact_warning;
-    const cls = 'seg seg-spk-' + speakerSlot(entry.speaker) + (originalOnly ? ' same-lang' : '')
-      + (dst && !warning && !preview ? ' translated' : '') + (preview ? ' preview' : '');
+    const cls = 'seg seg-spk-' + speakerSlot(speaker) + (originalOnly ? ' same-lang' : '')
+      + (dst && !warning ? ' translated' : '');
     entry.raw = raw;
     entry.src = src;
     entry.cls = cls;
@@ -1291,7 +1128,6 @@ function paintPairs(firstChanged) {
       : mtDegraded ? '翻译暂不可用，已保留原文' : '翻译中…');
     showSource(entry, entry === inlineEntry);
   }
-  if (Number.isFinite(deadline)) pairTimer = setTimeout(() => paintPairs(totalGroups), Math.max(1, deadline - now));
   updateEmptyView();
   showDraft(liveDraft);
   restoreReading(anchor);
@@ -1964,14 +1800,11 @@ function pushConfig(patch) {
         body: JSON.stringify(patch),
       });
       if (!r.ok) throw new Error((await r.json().catch(()=>({}))).error || '');
-      if (patch.asr_lang) {
-        selectedRecognition = patch.asr_lang;
-        try { localStorage.setItem('subtitleNativeASR', String(patch.asr_lang === 'stream')); } catch {}
-      }
+      if (patch.asr_model) selectedRecognition = patch.asr_model;
       byId('settingsMsg').textContent = '';
     } catch (err) {
-      if (patch.asr_lang) asrLangSel.value = selectedRecognition;
-      const message = patch.asr_lang && err.message ? err.message : '设置保存失败，请检查字幕服务或重新打开页面。';
+      if (patch.asr_model) asrLangSel.value = selectedRecognition;
+      const message = patch.asr_model && err.message ? err.message : '设置保存失败，请检查字幕服务或重新打开页面。';
       if (settingsPanel.open) byId('settingsMsg').textContent = message;
       else notice(message);
     } finally {
@@ -1982,27 +1815,16 @@ function pushConfig(patch) {
 }
 
 asrLangSel.addEventListener('change', () => {
-  const switching = (selectedRecognition === 'stream') !== (asrLangSel.value === 'stream');
-  if (switching && (capturing() || watchWs)) {
+  if (capturing() || watchWs || stopping) {
     asrLangSel.value = selectedRecognition;
     notice('请先停止收音，再切换识别引擎。');
     return;
   }
-  const patch = { asr_lang: asrLangSel.value };
-  if (asrLangSel.value === 'en' && targetLangSel.value === '英语') {
-    targetLangSel.value = '简体中文';
-    patch.target_lang = '简体中文';
-  } else if (['auto', 'stream'].includes(asrLangSel.value) && targetLangSel.value === '英语') {
-    targetLangSel.value = '双语互译';
-    patch.target_lang = '双语互译';
-  }
-  if (switching) {
-    engineChanging = true;
-    updateControls();
-    setStatus('正在切换识别引擎…', false);
-  }
-  pushConfig(patch);
-  if (switching) configQueue.then(() => {
+  engineChanging = true;
+  updateControls();
+  setStatus('正在切换识别档位…', false);
+  pushConfig({asr_model: asrLangSel.value});
+  configQueue.then(() => {
     engineChanging = false;
     updateControls();
     if (!capturing()) setStatus('已就绪', false);
@@ -2020,28 +1842,6 @@ denoiseBtn.addEventListener('click', () => {
   pushConfig({ denoise: denoiseEnabled, agc: denoiseEnabled });
 });
 
-const streamBtn = byId('streamBtn');
-let streamPreference = null;
-try { streamPreference = localStorage.getItem('subtitleMtStream'); } catch {}
-function showStreamOption(active) {
-  streamBtn.setAttribute('aria-pressed', String(active));
-  streamBtn.textContent = active ? '流式翻译 · 开' : '流式翻译 · 关';
-  streamBtn.className = active ? 'toggle-on' : 'secondary';
-}
-streamBtn.addEventListener('click', () => {
-  const active = streamBtn.getAttribute('aria-pressed') !== 'true';
-  showStreamOption(active);
-  try { localStorage.setItem('subtitleMtStream', String(active)); } catch {}
-  pushConfig({ mt_stream: active });
-});
-
-refineBtn.addEventListener('click', () => {
-  if (!refineAvailable) return;
-  refineEnabled = !refineEnabled;
-  refineBtn.textContent = refineEnabled ? '润色 · 开' : '润色 · 关';
-  refineBtn.className = refineEnabled ? 'toggle-on' : 'secondary';
-  pushConfig({ asr_refine: refineEnabled });
-});
 
 let exportFilenameDirty = false;
 function formatDefaultFilename() {
@@ -2239,28 +2039,14 @@ async function pollHealth() {
     const h = await r.json();
     if (seq !== healthSequence) return;
     byId('engineState').querySelector('span').textContent = h.engine ? '服务就绪' : '引擎启动中';
-    const recognizer = h.asr_lang === 'stream' ? 'Paraformer 流式中英  /  CPU'
-      : 'Whisper ' + h.asr_model + '  /  ' + (h.asr_device || 'auto').toUpperCase();
-    byId('deviceInfo').textContent = '语音识别  ·  ' + recognizer + (h.refine_tier ? '  ·  润色 ' + h.refine_tier : '');
+    byId('deviceInfo').textContent = '中英识别  ·  X-ASR ' + (h.asr_model === 'x-asr-480' ? '480' : '160') + ' ms  /  CPU';
     applyJournalRevision(h.journal_revision);
     desktopAudio = h.desktop_audio;
     updateDesktopStatus();
     if (appliedConfig !== configSequence) return;
     setMtDegraded(h.mt_degraded);
-    const option = asrLangSel.querySelector('option[value="stream"]');
-    if (h.native_available && !option) asrLangSel.add(new Option('流式中英（试用）', 'stream'));
-    if (!h.native_available && h.asr_lang !== 'stream') option?.remove();
-    if (['auto', 'zh', 'en', 'stream'].includes(h.asr_lang)) {
-      selectedRecognition = asrLangSel.value = h.asr_lang;
-    }
-    if (restoreNative) {
-      restoreNative = false;
-      let saved = false;
-      try { saved = localStorage.getItem('subtitleNativeASR') === 'true'; } catch {}
-      if (saved && h.native_available && !h.sessions && !capturing() && h.asr_lang !== 'stream') {
-        asrLangSel.value = 'stream';
-        pushConfig({asr_lang:'stream'});
-      }
+    if (!engineChanging && [...asrLangSel.options].some(o => o.value === h.asr_model)) {
+      asrLangSel.value = selectedRecognition = h.asr_model;
     }
     if (h.target !== targetLangSel.value && ['英语', '简体中文', '双语互译', '不翻译'].includes(h.target)) {
       targetLangSel.value = h.target;
@@ -2271,25 +2057,9 @@ async function pollHealth() {
       denoiseBtn.textContent = denoiseEnabled ? '智能降噪 · 开' : '智能降噪 · 关';
       denoiseBtn.className = denoiseEnabled ? 'toggle-on' : 'secondary';
     }
-    if (typeof h.mt_stream === 'boolean') {
-      const wanted = streamPreference === null ? h.mt_stream : streamPreference === 'true';
-      streamPreference = null;
-      showStreamOption(wanted);
-      if (wanted !== h.mt_stream) pushConfig({mt_stream:wanted});
-    }
-    if (typeof h.refine_available === 'boolean') {
-      refineAvailable = h.refine_available;
-      refineBtn.style.display = refineAvailable ? '' : 'none';
-    }
-    if (typeof h.asr_refine === 'boolean') {
-      refineEnabled = h.asr_refine;
-      refineBtn.textContent = refineEnabled ? '润色 · 开' : '润色 · 关';
-      refineBtn.className = refineEnabled ? 'toggle-on' : 'secondary';
-    }
     denoiseBtn.setAttribute('aria-pressed', String(denoiseEnabled));
-    refineBtn.setAttribute('aria-pressed', String(refineEnabled));
     const tags = [h.glossary && h.glossary !== 'none' ? h.glossary_name || h.glossary : '',
-                  denoiseEnabled ? '智能降噪' : '', refineEnabled && refineAvailable ? '内置润色' : ''];
+                  denoiseEnabled ? '智能降噪' : ''];
     metaInfo.textContent = tags.filter(Boolean).join('  ·  ');
   } catch {
     if (seq === healthSequence) {
@@ -2365,8 +2135,7 @@ function fillForm() {
 
 function describeModels(models, target) {
   const mt = target === '不翻译' ? '翻译关闭' : 'Hy-MT3 ' + models.tier.toUpperCase() + ' Q4_K_M';
-  const refine = models.refine_tier && models.refine_tier !== 'none' ? 'Qwen ' + models.refine_tier.toUpperCase() : '润色关闭';
-  return ['Whisper ' + models.asr_model, mt, refine].join(' · ');
+  return ['X-ASR ' + (models.asr_model === 'x-asr-480' ? '480' : '160') + ' ms', mt].join(' · ');
 }
 
 async function probeSetup() {
@@ -2378,10 +2147,9 @@ async function probeSetup() {
     const p = await appRequest('probe',getForm());
     if (probeSequence !== seq) return;
     const storage = p.free_gb == null ? '' : ' · 可用空间 ' + Math.floor(p.free_gb) + ' GB';
-    const warning = p.refine_tier === 'none' || p.refine_choices?.includes(p.refine_tier) ? '' : '\n此设备可能无法流畅运行所选润色模型。';
     output.textContent = describeModels(p, setup.target_lang.value)
       + (p.ready ? ' · 已就绪' : '\n将补齐' + p.missing.join('、'))
-      + '\n' + p.hardware + storage + warning;
+      + '\n' + p.hardware + storage;
   } catch (e) {
     if (probeSequence === seq) output.textContent = e.message;
   } finally {
@@ -2410,7 +2178,7 @@ function refreshSettings() {
   if (!managed || !hostState) return;
   byId('setupIntro').textContent = initial
     ? '选择会议音源和语言，保存后会检查本地模型并启动字幕。下次打开直接进入会议。'
-    : '这里设置启动默认值。本场临时切换音源或语言，请用顶部菜单。';
+    : '这里设置启动默认值。本场临时切换音源、识别档位或翻译方向，请用顶部菜单。';
   byId('exitBtn').disabled = hostState.phase === 'installing';
   byId('setupFields').disabled = byId('applyBtn').disabled = byId('repairBtn').disabled = waiting;
   byId('progress').hidden = !waiting && !['failed','setup'].includes(hostState.phase) || !hostState.message;
@@ -2459,7 +2227,7 @@ function saveSetup(repair) {
 }
 
 function bindSettings() {
-  for (const [field,select] of [[setup.audio_source,sourceSel],[setup.asr_lang,asrLangSel],[setup.target_lang,targetLangSel]]) {
+  for (const [field,select] of [[setup.audio_source,sourceSel],[setup.target_lang,targetLangSel]]) {
     for (const option of select.options) {
       field.add(new Option(option.text, option.value === 'agent' ? 'agent_mix' : option.value));
     }
@@ -2528,7 +2296,7 @@ function acceptHost(state) {
       journalRevision = null;
     }
     setSource(state.form.audio_source === 'agent_mix' ? 'agent' : state.form.audio_source);
-    asrLangSel.value = state.form.asr_lang;
+    asrLangSel.value = selectedRecognition = state.models?.asr_model || state.form.custom_asr || 'x-asr-160';
     targetLangSel.value = state.form.target_lang;
     if (settingsPanel.open) fillForm();
   }

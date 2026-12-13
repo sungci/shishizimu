@@ -39,12 +39,12 @@ class RuntimeTest(unittest.TestCase):
             self.assertTrue(runtime.models_ready("small", "simulstreaming"))
 
     def test_laptop_reserved_memory_and_explicit_choices(self):
-        for ram, expected in [(4, "tiny"), (7.6, "base"), (12, "small"), (15.6, "small")]:
+        for ram in (4, 7.6, 12, 15.6):
             hw = Hardware(ram, "", 0, 4, "win32")
-            self.assertEqual(hw.recommend()["asr_model"], expected)
-            self.assertEqual(resolve_quality_preset("balanced", hw), (expected, "1.8b"))
-            self.assertEqual(resolve_quality_preset("fast", hw, explicit_asr="medium", explicit_tier="7b"),
-                             ("medium", "7b"))
+            self.assertEqual(hw.recommend()["asr_model"], "x-asr-160")
+            self.assertEqual(resolve_quality_preset("balanced", hw), ("x-asr-160", "1.8b"))
+            self.assertEqual(resolve_quality_preset("fast", hw, explicit_asr="x-asr-480", explicit_tier="7b"),
+                             ("x-asr-480", "7b"))
 
     def test_non_nvidia_is_not_cuda(self):
         for gpu in ["Intel Iris Xe", "AMD Radeon", "M3 (Metal)", ""]:

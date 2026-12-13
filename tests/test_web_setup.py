@@ -16,8 +16,8 @@ class TestWebSetup(unittest.TestCase):
         self.data = ROOT / "测试目录" / "模型与记录"
         self.form = {
             "install_dir": str(self.base), "data_dir": str(self.base), "portable_mode": True,
-            "quality_preset": "balanced", "custom_asr": "auto", "custom_tier": "auto",
-            "asr_lang": "auto", "target_lang": "双语互译", "denoise": True,
+            "quality_preset": "fast", "custom_asr": "x-asr-160", "custom_tier": "auto",
+            "asr_lang": "auto", "target_lang": "简体中文", "denoise": True,
             "audio_source": "agent_mix", "refine_tier": "none", "download_source": "auto",
         }
         self.hw = Hardware(32, "RTX 4060", 8, 16, "win32")
@@ -52,8 +52,8 @@ class TestWebSetup(unittest.TestCase):
         self.assertEqual(cfg["data_dir"], str(self.data))
 
     def test_saved_preferences_override_only_their_own_environment_defaults(self):
-        cfg = dict(custom_asr="tiny", custom_tier="7b", asr_lang="zh", denoise=False,
-                   portable_mode=False, data_dir=str(self.data), refine_tier="3b")
+        cfg = dict(custom_asr="x-asr-480", custom_tier="7b", asr_lang="auto", denoise=False,
+                   portable_mode=False, data_dir=str(self.data), refine_tier="none")
         env = "ASR_LANG=en\nTARGET_LANG=不翻译\nAUDIO_DENOISE=1\nPRIVATE=ignored\n"
         with mock.patch.object(Path, "read_text", return_value=env):
             self.assertEqual(web_setup.defaults(cfg, self.base), dict(self.form, **cfg, target_lang="不翻译"))
@@ -97,9 +97,9 @@ class TestWebSetup(unittest.TestCase):
                 web_setup.validate(self.form)
 
     def test_ready_uses_the_saved_model_pair_and_never_runs_full_detection(self):
-        cfg = dict(self.form, tier="7b", asr_model="medium", refine_tier="1.5b", setup_ready=False)
+        cfg = dict(self.form, tier="7b", asr_model="x-asr-160", refine_tier="none", setup_ready=False)
         self.assertEqual(web_setup.ready(cfg), (True, []))
-        self.quick.assert_called_once_with(str(self.base), str(self.base), asr_model="medium", tier="7b", refine_tier="1.5b")
+        self.quick.assert_called_once_with(str(self.base), str(self.base), asr_model="x-asr-160", tier="7b", refine_tier="none")
         self.detect.assert_not_called()
         self.scan.assert_not_called()
 
@@ -118,15 +118,15 @@ class TestWebSetup(unittest.TestCase):
     def test_damaged_saved_model_cannot_reach_cache_lookup(self):
         for asr in (["medium"], "../folder", "model\ninjection"):
             with self.subTest(asr=asr):
-                ok, missing = web_setup.ready(dict(self.form, asr_model=asr))
+                ok, missing = web_setup.ready(dict(self.form, custom_asr="auto", asr_model=asr))
                 self.assertFalse(ok)
                 self.assertTrue(missing)
         self.quick.assert_not_called()
 
     def test_saved_hand_picked_models_win_over_stale_resolved_pair(self):
-        cfg = dict(self.form, custom_asr="base", custom_tier="7b", asr_model="small", tier="1.8b")
+        cfg = dict(self.form, custom_asr="x-asr-480", custom_tier="7b", asr_model="x-asr-160", tier="1.8b")
         web_setup.ready(cfg)
-        self.assertEqual(self.quick.call_args.kwargs, dict(asr_model="base", tier="7b", refine_tier="none"))
+        self.assertEqual(self.quick.call_args.kwargs, dict(asr_model="x-asr-480", tier="7b", refine_tier="none"))
 
     def test_detailed_probe_only_exposes_status_and_checks_real_deployment(self):
         self.quick.return_value = (False, ["应用程序文件"])
@@ -137,33 +137,32 @@ class TestWebSetup(unittest.TestCase):
         self.assertIn("应用程序文件", report["missing"])
         self.assertIn("语音模型", report["missing"])
         self.assertIn("numpy", str(report["missing"]))
-        self.assertEqual((report["asr_model"], report["tier"]), ("large-v3-turbo", "1.8b"))
+        self.assertEqual((report["asr_model"], report["tier"]), ("x-asr-160", "1.8b"))
         self.assertEqual(report["free_gb"], self.report.data_free_gb)
         self.assertIn("RTX 4060", report["hardware"])
         self.assertNotIn("private-directory", json.dumps(report))
         self.save.assert_not_called()
         self.install.assert_not_called()
 
-    def test_probe_preserves_explicit_models_and_reports_missing_refiner(self):
-        form = dict(self.form, quality_preset="fast", custom_asr="medium", custom_tier="7b", refine_tier="3b")
+    def test_probe_preserves_eco_without_refiner(self):
+        form = dict(self.form, custom_asr="x-asr-480", custom_tier="7b")
         report = web_setup.probe(form)
-        self.assertEqual((report["asr_model"], report["tier"], report["refine_tier"]), ("medium", "7b", "3b"))
-        self.assertFalse(report["ready"])
-        self.assertIn("润色模型", report["missing"])
-        self.report.refine_gguf_path = "private-directory/refine.gguf"
-        self.assertTrue(web_setup.probe(form)["ready"])
+        self.assertEqual((report["asr_model"], report["tier"], report["refine_tier"]), ("x-asr-480", "7b", "none"))
+        self.assertTrue(report["ready"])
+        with self.assertRaises(ValueError):
+            web_setup.probe(dict(form, refine_tier="3b"))
 
     def test_preferences_only_resolve_models_without_turning_them_into_overrides(self):
-        form = dict(self.form, portable_mode=False, data_dir=str(self.data), custom_asr="tiny",
+        form = dict(self.form, portable_mode=False, data_dir=str(self.data), custom_asr="x-asr-160",
                     audio_source="mic", download_source="official", denoise=False)
-        self.save.return_value = dict(form, asr_model="tiny", tier="1.8b", python_exe="existing",
+        self.save.return_value = dict(form, asr_model="x-asr-160", tier="1.8b", python_exe="existing",
                                       glossary="keep", setup_ready=False, missing_items=["语音模型"])
         result = web_setup.apply(form, repair=False, log=self.log, progress=self.progress)
         self.assertEqual(result["glossary"], "keep")
         self.assertEqual(result["python_exe"], "existing")
         self.assertTrue(result["setup_ready"])
         self.assertEqual(result["missing_items"], [])
-        self.assertEqual(self.save.call_args.kwargs, dict(form, asr_model="tiny", tier="1.8b",
+        self.assertEqual(self.save.call_args.kwargs, dict(form, asr_model="x-asr-160", tier="1.8b",
                                                         auto_launch_subtitle=True))
         self.install.assert_not_called()
         self.assertEqual(self.progress.call_args.args[0], 1.0)
@@ -175,7 +174,7 @@ class TestWebSetup(unittest.TestCase):
                 self.install.return_value = dict(self.form, setup_ready=False, missing_items=["语音模型"])
                 result = web_setup.apply(self.form, repair=repair, log=self.log, progress=self.progress)
                 kwargs = self.install.call_args.kwargs
-                self.assertIsNone(kwargs["asr_model"])
+                self.assertEqual(kwargs["asr_model"], "x-asr-160")
                 self.assertEqual(kwargs["tier"], "auto")
                 self.assertTrue(kwargs["auto_launch_subtitle"])
                 self.assertFalse(kwargs["create_desktop_shortcut"])
@@ -184,11 +183,11 @@ class TestWebSetup(unittest.TestCase):
         self.save.assert_not_called()
 
     def test_forced_setup_preserves_explicit_model_pair_and_redacts_download_credentials(self):
-        form = dict(self.form, custom_asr="medium", custom_tier="7b")
+        form = dict(self.form, custom_asr="x-asr-160", custom_tier="7b")
         self.install.return_value = dict(form, setup_ready=True, missing_items=[])
         web_setup.apply(form, repair=True, log=self.log, progress=self.progress)
         kwargs = self.install.call_args.kwargs
-        self.assertEqual((kwargs["asr_model"], kwargs["tier"]), ("medium", "7b"))
+        self.assertEqual((kwargs["asr_model"], kwargs["tier"]), ("x-asr-160", "7b"))
         kwargs["log"]("下载 https://user:private@example.invalid/x?token=private")
         kwargs["progress"](0.25, "API_KEY=private")
         self.assertNotIn("private", str(self.log.call_args))

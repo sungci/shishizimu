@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.error
 import urllib.request
 import zipfile
@@ -22,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from . import APP_DISPLAY_NAME, EXE_NAME, __version__
+from . import APP_DISPLAY_NAME, EXE_NAME, __version__, xasr
 from .env import load_env
 from .hardware import Hardware, detect
 from .net_speed import normalize_download_source, race_endpoints, select_fastest_urls
@@ -41,8 +42,8 @@ from .paths import (
 CONFIG_FILENAME = "portable.json"
 
 REQUIRED_MODULES: tuple[tuple[str, str], ...] = (
-    ("whisperlivekit", "whisperlivekit"),
-    ("faster_whisper", "faster-whisper"),
+    ("sherpa_onnx", "sherpa-onnx"),
+    ("onnxruntime", "onnxruntime"),
     ("fastapi", "fastapi"),
     ("uvicorn", "uvicorn"),
     ("httpx", "httpx"),
@@ -58,7 +59,7 @@ LIGHT_PKGS: tuple[str, ...] = (
     "soundcard", "numpy", "scipy", "websockets",
 )
 HEAVY_PKGS: tuple[str, ...] = (
-    "whisperlivekit", "faster-whisper", "torchaudio",
+    "sherpa-onnx", "onnxruntime",
 )
 
 PYPI_MIRROR = "https://pypi.tuna.tsinghua.edu.cn/simple"
@@ -116,12 +117,11 @@ RUNTIME_FILES: tuple[str, ...] = (
     ".env.example",
     "使用说明.md",
 )
-RUNTIME_DIRS: tuple[str, ...] = ("core", "assets", "glossaries")
+RUNTIME_DIRS: tuple[str, ...] = ("core", "assets", "glossaries", "native-runtime")
 
 LogFn = Callable[[str], None]
 ProgressFn = Callable[[float, str], None]
 
-import threading
 _PROBE_LOCK = threading.Lock()
 _SETUP_PROCS_LOCK = threading.Lock()
 _ACTIVE_SETUP_PROCS: set[subprocess.Popen] = set()
@@ -168,52 +168,13 @@ def resolve_quality_preset(
     explicit_tier: str | None = None,
     explicit_asr: str | None = None,
 ) -> tuple[str, str]:
-    """将 3 档质量预设按本机硬件规格自动适配为最佳 (asr_model, translation_tier)。"""
-    # The launcher already has a resolved pair after setup. No blocking probe
-    # is needed on the Tk thread for this common path.
-    explicit_asr = explicit_asr if explicit_asr in ("tiny", "base", "small", "medium", "large-v3-turbo") else None
-    explicit_tier = explicit_tier if explicit_tier in ("1.8b", "7b") else None
-    if explicit_asr and explicit_tier:
-        return explicit_asr, explicit_tier
+    """Choose a single CPU recognizer. Accelerator budget belongs to HY-MT."""
+    asr = explicit_asr if explicit_asr in xasr.MODELS else xasr.DEFAULT
+    if explicit_tier in ("1.8b", "7b"):
+        return asr, explicit_tier
     hw_obj = hw or detect()
-    norm = (preset or "balanced").strip().lower()
-    if norm == "auto":
-        norm = "balanced"
-    if norm not in ("fast", "balanced", "accurate"):
-        norm = "balanced"
-
-    vram = float(getattr(hw_obj, "vram_gb", 0.0) or 0.0)
-    ram = float(getattr(hw_obj, "ram_gb", 0.0) or 0.0)
-
-    if hw_obj.has_nvidia and vram >= 10.0:
-        table = {
-            "fast": ("small", "1.8b"),
-            "balanced": ("large-v3-turbo", "1.8b"),
-            "accurate": ("large-v3-turbo", "7b"),
-        }
-    elif hw_obj.has_nvidia and vram >= 6.0:
-        # 6~8GB 主流独显：均衡档用 turbo+1.8B 兼顾准确率与速度；更准档用 small+7B 避免双大模型爆显存
-        table = {
-            "fast": ("small", "1.8b"),
-            "balanced": ("large-v3-turbo", "1.8b"),
-            "accurate": ("small", "7b"),
-        }
-    elif hw_obj.has_gpu and vram >= 3.5:
-        acc_asr = "medium" if (hw_obj.has_nvidia and ram >= 16.0) else "small"
-        table = {
-            "fast": ("base", "1.8b"),
-            "balanced": ("small", "1.8b"),
-            "accurate": (acc_asr, "1.8b"),
-        }
-    else:
-        table = {
-            "fast": ("tiny", "1.8b"),
-            "balanced": (hw_obj.balanced_cpu_asr, "1.8b"),
-            "accurate": ("medium" if ram >= 16 else "small" if ram >= 8 else "base", "1.8b"),
-        }
-
-    asr, tier = table[norm]
-    return explicit_asr or asr, explicit_tier or tier
+    large = preset == "accurate" and hw_obj.has_nvidia and hw_obj.vram_gb >= 8
+    return asr, "7b" if large else "1.8b"
 
 
 def _win_flags() -> int:
@@ -555,6 +516,8 @@ def _matching_gguf_in_dir(
 
 
 def _asr_ready(inst: Path, models_dir: Path, cfg: dict, size: str) -> bool:
+    if size in xasr.MODELS:
+        return xasr.ready(models_dir, size)
     hub = models_dir / ".cache" / "huggingface" / "hub"
     isolated = bool(cfg.get("portable_mode", True)) or bool(_read_env_value(inst / ".env", "HF_HOME"))
     return hf_model_cached(size, cache_dir=hub) or (
@@ -632,7 +595,7 @@ def quick_check_installation(
         if not ref_path:
             missing.append("润色模型")
 
-    target_asr = asr_model or _read_env_value(inst / ".env", "ASR_MODEL") or str(cfg.get("asr_model") or "small")
+    target_asr = asr_model or cfg.get("asr_model") or xasr.DEFAULT
     asr_ok = _asr_ready(inst, models_dir, cfg, target_asr)
     if not asr_ok:
         missing.append("语音模型")
@@ -688,6 +651,8 @@ def probe_environment(
             py_exe, py_ver, py_kind = find_best_python(inst)
             pkgs = probe_python_packages(py_exe) if py_exe else {m: False for m, _ in REQUIRED_MODULES}
 
+            if py_exe and _bundled_sherpa(inst, py_exe):
+                pkgs["sherpa_onnx"] = True
             seed_bin = _exe_seed_bin_dir()
             ff_name = "ffmpeg.exe" if is_windows() else "ffmpeg"
             local_ffmpeg = inst / "bin" / ff_name
@@ -729,7 +694,7 @@ def probe_environment(
                     found_ref = find_refine_gguf(eff_refine)
                     refine_gguf = str(found_ref) if found_ref else None
 
-            target_asr = asr_model or _read_env_value(inst / ".env", "ASR_MODEL") or str(cfg.get("asr_model") or rec.get("asr_model") or "small")
+            target_asr = asr_model or cfg.get("asr_model") or xasr.DEFAULT
             asr_ok = _asr_ready(inst, models_dir, cfg, target_asr)
 
             return EnvironmentReport(
@@ -941,9 +906,9 @@ def deploy_app_files(
     *,
     portable_mode: bool = True,
     tier: str = "auto",
-    asr_model: str = "small",
+    asr_model: str = xasr.DEFAULT,
     asr_lang: str = "auto",
-    target_lang: str = "双语互译",
+    target_lang: str = "简体中文",
     denoise: bool = True,
     refine_tier: str = "none",
     log: LogFn = lambda _m: None,
@@ -1225,19 +1190,18 @@ def ensure_vcredist_installed(*, log: LogFn = lambda _m: None) -> bool:
     return vcredist_available()
 
 
-def _torch_cuda_available(python_exe: str) -> bool:
+def _bundled_sherpa(inst: Path, python_exe) -> bool:
+    lib = inst / "native-runtime" / "sherpa_onnx" / "lib"
+    if not lib.is_dir():
+        return False
+    # The desktop host and service Python can use different ABIs.
     try:
-        out = subprocess.check_output(
-            [python_exe, "-c", "import torch; print('1' if torch.cuda.is_available() else '0')"],
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            stderr=subprocess.DEVNULL,
-            creationflags=_win_flags(),
-            timeout=15,
-        ).strip()
-        return out == "1"
-    except Exception:
+        code = ("import importlib.machinery as m, pathlib, sys; "
+                "p = pathlib.Path(sys.argv[1]); "
+                "print(int(any((p / ('_sherpa_onnx' + s)).is_file() for s in m.EXTENSION_SUFFIXES)))")
+        return subprocess.check_output([str(python_exe), "-c", code, str(lib)],
+                                       timeout=8, creationflags=_win_flags()).strip() == b"1"
+    except (OSError, subprocess.SubprocessError):
         return False
 
 
@@ -1250,12 +1214,13 @@ def install_python_dependencies(
     hw: Hardware | None = None,
     log: LogFn = lambda _m: None,
 ) -> None:
-    """在目标 Python 中分批幂等安装核心与语音识别依赖；N 卡环境优先装配 CUDA PyTorch。"""
+    """Install CPU streaming dependencies only in the selected application environment."""
     inst = Path(install_dir).expanduser().resolve()
     pkgs = probe_python_packages(python_exe)
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
-    hw_obj = hw or detect()
+    if _bundled_sherpa(inst, python_exe):
+        pkgs["sherpa_onnx"] = True
     eff_mode = normalize_download_source(mirror_mode if mirror_mode is not None else mirror)
 
     if eff_mode == "auto":
@@ -1284,30 +1249,7 @@ def install_python_dependencies(
 
     _run_pip(LIGHT_PKGS, "[依赖 1/2] 轻量核心库")
 
-    if hw_obj.has_nvidia and not _torch_cuda_available(python_exe):
-        log("[GPU 加速] 检测到 NVIDIA 显卡，尝试安装 CUDA 版 PyTorch 以启用 SimulStreaming 注意力对齐...")
-        if eff_mode == "auto":
-            indexes: Sequence[str] = select_fastest_urls(PYTORCH_CUDA_CANDIDATES, mode="auto", log=log) or PYTORCH_CUDA_INDEXES
-        elif eff_mode == "mirror":
-            indexes = PYTORCH_CUDA_INDEXES
-        else:
-            indexes = (PYTORCH_CUDA_INDEX, *PYTORCH_CUDA_INDEXES[:2])
-        cuda_ok = False
-        for idx_url in indexes:
-            log(f"[GPU 加速] 尝试轮源：{idx_url}")
-            cuda_cmd = [
-                python_exe, "-m", "pip", "install", "--no-input", "--upgrade",
-                "torch", "torchaudio", "--index-url", idx_url,
-            ]
-            if _stream_cmd(cuda_cmd, log, env=env, cwd=inst) == 0:
-                cuda_ok = True
-                break
-        if cuda_ok:
-            log("[GPU 加速] CUDA 版 PyTorch 安装完成。")
-        else:
-            log("[提示] CUDA 版 PyTorch 获取未成功，将继续安装标准版本（仍支持 GPU 识别）。")
-
-    _run_pip(HEAVY_PKGS, "[依赖 2/2] 语音识别与 PyTorch")
+    _run_pip(HEAVY_PKGS, "[依赖 2/2] 流式识别与声纹")
 
 
 def _install_ffmpeg_from_pypi_wheel(
@@ -1580,6 +1522,8 @@ def migrate_host_asr_cache(
 ) -> bool:
     """若目标数据目录缺少该 ASR 模型但本机默认 HF 缓存已有，立即本地迁移复用（免重下）。"""
     data = Path(data_dir).expanduser().resolve()
+    if asr_model in xasr.MODELS:
+        return xasr.ready(data / "models", asr_model)
     hub_dir = data / "models" / ".cache" / "huggingface" / "hub"
     if hf_model_cached(asr_model, cache_dir=hub_dir):
         return True
@@ -1621,6 +1565,9 @@ def ensure_asr_model_cached(
     """确保语音识别模型已在本地缓存（优先复用本机已有缓存，否则按国内外最快源 6 线程并发下载）。"""
     inst = Path(install_dir).expanduser().resolve()
     data = Path(data_dir).expanduser().resolve()
+    if asr_model in xasr.MODELS:
+        xasr.ensure(data / "models", asr_model, log=log)
+        return True
     hf_home = data / "models" / ".cache" / "huggingface"
     hub_dir = hf_home / "hub"
     if hf_model_cached(asr_model, cache_dir=hub_dir):
@@ -1745,9 +1692,9 @@ def save_user_preferences(
     portable_mode: bool = True,
     quality_preset: str = "balanced",
     tier: str = "auto",
-    asr_model: str = "large-v3-turbo",
+    asr_model: str = xasr.DEFAULT,
     asr_lang: str = "auto",
-    target_lang: str = "双语互译",
+    target_lang: str = "简体中文",
     denoise: bool = True,
     audio_source: str = "agent_mix",
     refine_tier: str = "none",
@@ -1817,7 +1764,7 @@ def run_auto_setup(
     asr_model: str | None = None,
     quality_preset: str = "balanced",
     asr_lang: str = "auto",
-    target_lang: str = "双语互译",
+    target_lang: str = "简体中文",
     denoise: bool = True,
     audio_source: str = "agent_mix",
     refine_tier: str = "none",

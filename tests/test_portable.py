@@ -55,7 +55,7 @@ class TestShortcutCreation(unittest.TestCase):
             def _fake_run(cmd, **kwargs):
                 self.assertEqual(cmd[0], "powershell")
                 self.assertIn("-EncodedCommand", cmd)
-                (desk / "实时字幕 1.2.0.lnk").write_bytes(b"lnk")
+                (desk / "实时字幕 2.0.0.lnk").write_bytes(b"lnk")
                 res = mock.Mock()
                 res.returncode = 0
                 res.stdout = ""
@@ -65,7 +65,7 @@ class TestShortcutCreation(unittest.TestCase):
             with mock.patch("core.shortcut.is_windows", return_value=True), \
                  mock.patch("core.shortcut.subprocess.run", side_effect=_fake_run):
                 lnk = shortcut.create_shortcut(target, directory=desk)
-                self.assertEqual(lnk, desk.resolve() / "实时字幕 1.2.0.lnk")
+                self.assertEqual(lnk, desk.resolve() / "实时字幕 2.0.0.lnk")
                 self.assertTrue(lnk.exists())
 
 
@@ -156,7 +156,7 @@ class TestDesktopAppHelpers(unittest.TestCase):
             self.assertEqual(cfg["ASR_MODEL"], "medium")
             form = desktop_app.web_setup.defaults({}, inst)
             self.assertEqual(form["target_lang"], "简体中文")
-            self.assertEqual(form["asr_lang"], "en")
+            self.assertEqual(form["asr_lang"], "auto")
             self.assertFalse(form["denoise"])
             self.assertEqual(form["refine_tier"], "none")
             self.assertNotIn("PORT", form)
@@ -191,18 +191,18 @@ class TestDesktopAppHelpers(unittest.TestCase):
         self.assertEqual([k for k, _ in portable.QUALITY_PRESETS], ["fast", "balanced", "accurate"])
 
         hw_gpu_8g = Hardware(ram_gb=32.0, gpu_name="RTX 4060", vram_gb=8.0, cpu_cores=16, platform="win32")
-        self.assertEqual(portable.resolve_quality_preset("fast", hw_gpu_8g), ("small", "1.8b"))
-        self.assertEqual(portable.resolve_quality_preset("balanced", hw_gpu_8g), ("large-v3-turbo", "1.8b"))
-        self.assertEqual(portable.resolve_quality_preset("auto", hw_gpu_8g), ("large-v3-turbo", "1.8b"))
-        self.assertEqual(portable.resolve_quality_preset("accurate", hw_gpu_8g), ("small", "7b"))
+        self.assertEqual(portable.resolve_quality_preset("fast", hw_gpu_8g), ("x-asr-160", "1.8b"))
+        self.assertEqual(portable.resolve_quality_preset("balanced", hw_gpu_8g), ("x-asr-160", "1.8b"))
+        self.assertEqual(portable.resolve_quality_preset("auto", hw_gpu_8g), ("x-asr-160", "1.8b"))
+        self.assertEqual(portable.resolve_quality_preset("accurate", hw_gpu_8g), ("x-asr-160", "7b"))
 
         hw_gpu_12g = Hardware(ram_gb=32.0, gpu_name="RTX 4070", vram_gb=12.0, cpu_cores=16, platform="win32")
-        self.assertEqual(portable.resolve_quality_preset("accurate", hw_gpu_12g), ("large-v3-turbo", "7b"))
+        self.assertEqual(portable.resolve_quality_preset("accurate", hw_gpu_12g), ("x-asr-160", "7b"))
 
         hw_cpu = Hardware(ram_gb=16.0, gpu_name="", vram_gb=0.0, cpu_cores=8, platform="win32")
-        self.assertEqual(portable.resolve_quality_preset("fast", hw_cpu), ("tiny", "1.8b"))
-        self.assertEqual(portable.resolve_quality_preset("balanced", hw_cpu), ("small", "1.8b"))
-        self.assertEqual(portable.resolve_quality_preset("accurate", hw_cpu), ("medium", "1.8b"))
+        self.assertEqual(portable.resolve_quality_preset("fast", hw_cpu), ("x-asr-160", "1.8b"))
+        self.assertEqual(portable.resolve_quality_preset("balanced", hw_cpu), ("x-asr-160", "1.8b"))
+        self.assertEqual(portable.resolve_quality_preset("accurate", hw_cpu), ("x-asr-160", "1.8b"))
 
         with tempfile.TemporaryDirectory() as tmp:
             inst = Path(tmp)
@@ -307,17 +307,18 @@ class TestDesktopAppHelpers(unittest.TestCase):
         from core.hardware import Hardware
         hw = Hardware(ram_gb=32.0, gpu_name="NVIDIA GeForce RTX 4060", vram_gb=8.0,
                       cpu_cores=16, platform="win32")
-        form = desktop_app.web_setup.defaults({"custom_asr": "large-v3-turbo",
+        form = desktop_app.web_setup.defaults({"custom_asr": "x-asr-160",
                                                "custom_tier": "1.8b", "refine_tier": "1.5b"}, ROOT)
         report = mock.Mock(missing_packages=[], gguf_path=None)
         with mock.patch.object(portable, "detect", return_value=hw), \
                 mock.patch.object(portable, "quick_check_installation", return_value=(True, [])), \
                 mock.patch.object(portable, "probe_environment", return_value=report):
             result = desktop_app.web_setup.probe(form)
-        self.assertEqual(result["asr_model"], "large-v3-turbo")
+        self.assertEqual(result["asr_model"], "x-asr-160")
         self.assertEqual(result["tier"], "1.8b")
-        self.assertEqual(result["refine_tier"], "1.5b")
-        self.assertTrue(result["asr_ready"] and result["refine_ready"])
+        self.assertEqual(result["refine_tier"], "none")
+        self.assertTrue(result["asr_ready"])
+        self.assertIsNone(result["refine_ready"])
         self.assertFalse(result["mt_ready"])
         self.assertIn("翻译模型", result["missing"])
         self.assertIn("RTX 4060", result["hardware"])
@@ -397,28 +398,17 @@ class TestFreshPcResilience(unittest.TestCase):
         self.assertEqual(captured["cmd"][1:7], ["-m", "pip", "install", "--no-input", "pip", "setuptools"])
         self.assertEqual(captured["env"]["PYTHONPATH"], str(tmp_dir / "pip-py3-none-any.whl"))
 
-    def test_cuda_torch_mirror_order_tries_china_mirrors_first(self):
+    def test_cpu_recognizer_does_not_install_gpu_dependencies(self):
         from core.hardware import Hardware
 
         hw = Hardware(ram_gb=16.0, gpu_name="RTX 4060", vram_gb=8.0, cpu_cores=8, platform="win32")
-        tried_indexes: list[str] = []
-
-        def fake_stream(cmd, _log, env=None, cwd=None):
-            if "--index-url" in cmd:
-                tried_indexes.append(cmd[cmd.index("--index-url") + 1])
-                return 0 if "sjtu" in tried_indexes[-1] else 1
-            return 0
-
-        with tempfile.TemporaryDirectory() as tmp, \
-             mock.patch.object(portable, "probe_python_packages", return_value={m: True for m, _ in portable.REQUIRED_MODULES}), \
-             mock.patch.object(portable, "_torch_cuda_available", return_value=False), \
-             mock.patch.object(portable, "_stream_cmd", side_effect=fake_stream):
-            portable.install_python_dependencies("python.exe", tmp, mirror=True, hw=hw)
-
-        self.assertEqual(
-            tried_indexes,
-            [portable.PYTORCH_CUDA_INDEXES[0], portable.PYTORCH_CUDA_INDEXES[1]],
-        )
+        pkgs = {m: True for m, _ in portable.REQUIRED_MODULES}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(portable, "probe_python_packages", return_value=pkgs), \
+                mock.patch.object(portable, "_stream_cmd") as run:
+            portable.install_python_dependencies("python.exe", tmp, mirror_mode="official", hw=hw)
+            run.assert_not_called()
+        self.assertIn("sherpa_onnx", pkgs)
+        self.assertNotIn("torch", pkgs)
 
     def test_ensure_portable_ffmpeg_falls_back_to_pypi_wheel(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -564,8 +554,8 @@ class TestBundledBinPortableMode(unittest.TestCase):
                    "tier": "7b", "asr_model": "small"}
             prefs = web_setup.defaults(cfg, Path(tmp))
             self.assertEqual(prefs["custom_tier"], "auto")
-            self.assertEqual(prefs["custom_asr"], "auto")
-            for preset, expected in (("balanced", ("large-v3-turbo", "1.8b")), ("fast", ("small", "1.8b"))):
+            self.assertEqual(prefs["custom_asr"], "x-asr-160")
+            for preset, expected in (("balanced", ("x-asr-160", "1.8b")), ("fast", ("x-asr-160", "1.8b"))):
                 self.assertEqual(portable.resolve_quality_preset(
                     preset, hw, explicit_tier=prefs["custom_tier"], explicit_asr=prefs["custom_asr"]), expected)
 

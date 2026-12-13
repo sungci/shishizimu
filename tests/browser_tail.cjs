@@ -21,7 +21,7 @@ async function run() {
   try {
     const context = await browser.newContext({serviceWorkers:'block', viewport:{width:864, height:1488}});
     const failures = [];
-    const config = {asr_lang:'auto', native_available:true, mt_stream:true};
+    const config = {asr_lang:'auto',asr_model:'x-asr-160',mt_stream:true};
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
       if (url.origin === 'http://127.0.0.1:7999' && url.pathname === '/config' && route.request().method() === 'POST') {
@@ -68,270 +68,48 @@ async function run() {
       };
     });
     const matches = (row, line) => row && !row.waiting && row.src === line.text && row.dst === line.translation;
-    let fullSource;
-    async function expectPair(label, line, preview, first = opening, source = line.text) {
-      const {rows, draft} = await read();
-      const b = rows[1];
-      if (rows.length !== 2 || !matches(rows[0], first) || !matches(b, {...line,text:source}) || b.preview !== preview) {
-        const actual = rows.map(r => r.src.length + '/' + (r.waiting ? 'waiting' : r.dst.length)
-          + (r.preview ? ' preview' : '')).join(', ');
-        failures.push(label + ': expected B ' + line.text.length + '/' + line.translation.length
-          + (preview ? ' preview' : ' final') + ', visible src/dst [' + actual + ']');
+    for (const width of [390, 864, 1366, 1920]) {
+      await page.setViewportSize({width,height:800});
+      await reset(width);
+      for (const line of [original, partial, final]) {
+        await render([opening, {...line, confirmed:false, translation:'',preview:original}], '', 0, [], '隐藏草译', prefix, true);
+        const {rows}=await read();
+        assert.ok(matches(rows[0],opening));
+        assert.equal(rows[1].src,line.text);
+        assert.equal(rows[1].dst,'');
+        assert.equal(rows[1].preview,false);
+        assert.ok(!await page.locator('#stage').innerText().then(t=>t.includes('隐藏草译')));
       }
-      return draft;
-    }
-
-    // Reproduce the relative timing with a paused browser clock, including the old 350 + 2400 deadline.
-    await reset(1);
-    let now = 0;
-    async function at(ms, frame, expected, preview) {
-      if (ms > now) await page.clock.runFor(ms - now);
-      now = ms;
-      if (frame) {
-        await render([frame], '', 1);
-        fullSource = frame.text;
-      }
-      await expectPair(ms + ' ms', expected, preview, opening, fullSource);
-    }
-    await render([opening, original]);
-    await at(0, null, original, false);
-    await at(350, tail(partial.text), original, true);
-    await at(1671, tail(final.text), original, true);
-    await at(2529, tail(final.text, '', partial), partial, true);
-    for (const ms of [2749, 2750, 2751, 4070]) await at(ms, null, partial, true);
-    await at(4071, final, final, false);
-    await finish();
-    await expectPair('finalized', final, false);
-
-    // As the same utterance grows, the newest compatible preview wins even if old edits arrive later.
-    await reset(2);
-    const red = tail('红色书架放绘本', 'Picture books go on the red shelf.');
-    const blue = tail(red.text + '，蓝色书架放地图', red.translation + ' Maps go on the blue shelf.');
-    const green = tail(blue.text + '，绿色书架放童话', blue.translation + ' Fairy tales go on the green shelf.');
-    await render([opening, tail(blue.text, '', red)]);
-    await expectPair('early translation', red, true, opening, blue.text);
-    await edit(tail(green.text, '', blue));
-    await expectPair('longer preview', blue, true, opening, green.text);
-    await edit(tail(green.text, '', red));
-    await expectPair('late shorter preview', blue, true, opening, green.text);
-    for (const suffix of ['，另', '，另外准备', '，另外准备纸盒']) {
-      await page.clock.runFor(950);
-      await edit(tail(green.text + suffix));
-      await expectPair('append ' + suffix, blue, true, opening, green.text + suffix);
-    }
-    const done = tail(green.text + '，另外准备纸盒', green.translation + ' Also prepare boxes.');
-    await edit(done);
-    const revised = {...opening, translation:'Today we organize picture books.'};
-    await render([], '下一句', 2, [[0, revised]]);
-    await page.clock.runFor(2500);
-    await expectPair('late correction preserves the live suffix', done, true, revised, done.text + '下一句');
-    await finish();
-    await expectPair('after stop', done, false, revised);
-
-    const approved = tail('读书会批准五百元预算', 'The book club approved a budget of 500 yuan.');
-    for (const [epoch, old, text, translation] of [
-      [3, approved, '读书会没有批准五百元预算', 'The book club did not approve a budget of 500 yuan.'],
-      [4, approved, '读书会批准五千元预算', 'The book club approved a budget of 5,000 yuan.'],
-      // A longer number starts with the old digits but invalidates their translation.
-      [5, tail('读书会批准预算500', approved.translation), '读书会批准预算5000元',
-        'The book club approved a budget of 5,000 yuan.'],
-      [6, approved, approved.text + '，不，刚才说错了，预算还没有通过',
-        'Correction: the book club has not approved the budget yet.'],
-      [9, tail('读书会预算五百', approved.translation), '读书会预算五百万元',
-        'The book club has a budget of five million yuan.'],
-      [10, tail('活动定在周五', 'We meet on Friday.'), '活动定在周五，刚说的有误，改为周六',
-        'Correction: we meet on Saturday.'],
-      [11, tail('预算为5', 'The budget is 5.'), '预算为5 million', 'The budget is 5 million.'],
-      [12, tail('活动从2026年', 'Starting in 2026'), '活动从2026年12月开始', 'Starting in December 2026.'],
-      [13, tail('金额为1,', 'The cost is 1.'), '金额为1,000元', 'The cost is 1,000 yuan.'],
-    ]) {
-      await reset(epoch);
-      await render([opening, old]);
-      await edit(tail(text, '', old));
-      const corrected = await read();
-      if (corrected.rows.some(r => r.dst === old.translation || r.src === old.text)
-          || !(corrected.draft.includes(text) || corrected.rows.some(r => r.src === text))) {
-        failures.push('incompatible rewrite: ' + text);
-      }
-      await page.clock.runFor(2401);
-      const waiting = await read();
-      if (waiting.rows[1]?.src !== text || !waiting.rows[1]?.waiting) failures.push('lost rewrite: ' + text);
-      const translated = tail(text, translation);
-      await edit(translated);
+      await edit({...final,confirmed:true,translation:''});
+      assert.ok((await read()).rows[1].waiting);
+      await edit(final);
+      assert.ok(matches((await read()).rows[1],final));
       await finish();
-      await expectPair('corrected translation', translated, false);
+      assert.ok(matches((await read()).rows[1],final));
+      await reset(width+1);
+      const labels = Array.from({length:8}, (_,i)=>({...opening,speaker:i+1,text:'Text '+i}));
+      await render(labels);
+      const colors=()=>page.locator('.seg .spk').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).color));
+      const palette=await colors();
+      assert.equal(new Set(palette).size,8);
+      await render(labels.reverse());
+      assert.deepEqual(await colors(),palette.reverse());
+      await render([{...opening,text:'使用 API',same_lang:true,translation:''}]);
+      assert.equal((await read()).rows[0].dst,'');
     }
-
-    // A sentence boundary is not necessarily accompanied by a silence event.
-    await reset(25);
-    await render([opening], '新的发言');
-    assert.equal(await page.locator('#leadDraft .live-source:visible').count(), 1);
-    assert.equal((await read()).rows[0].src, opening.text);
-    await render([], '', 1);
-    assert.equal(await page.locator('#leadDraft:visible').count(), 0);
-
-    await reset(26);
-    await render([], '明天下午', 0, [], 'Tomorrow afternoon');
-    assert.equal(await page.locator('#leadDraft .dst:visible').textContent({timeout:800}), 'Tomorrow afternoon');
-    const growing = tail('明天');
-    await render([growing], '下午开会', 0, [], 'Tomorrow afternoon');
-    assert.equal((await read()).rows[0].dst, 'Tomorrow afternoon');
-    assert.equal((await read()).rows[0].src, '明天下午开会');
-    assert.equal(await page.locator('#stage .dst:visible').count(), 1);
-    await render([], '不开会', 1);
-    assert.ok((await read()).rows[0].waiting, 'remove stale translation on a negation');
-    await render([opening], '下一句', 0, [], 'Next sentence');
-    assert.ok(matches((await read()).rows[0], opening));
-    assert.equal(await page.locator('#leadDraft .dst:visible').textContent({timeout:800}), 'Next sentence');
-    await finish();
-    assert.equal(await page.locator('#leadDraft:visible').count(), 0);
-    assert.equal(await page.locator('#stage .dst:visible').count(), 1);
-
-    // A preview belongs to the spoken prefix, even when Whisper confirms it with punctuation.
-    await reset(28);
-    const term = '第一天由技术部门介绍产品的主要功能';
-    const en = 'Technical staff introduce the main features.';
-    await render([], term, 0, [], en, term);
-    await render([tail('第一天，由技术部门')], '介绍产品的主要功能第二天');
-    assert.equal((await read()).rows[0].dst, en, 'keep detached translation when it moves inline');
-    await render([tail('第一天，由技术部门介绍产品的主要功能。'), {...tail('第二天练习'),start:'00:00:09'}]);
-    assert.equal((await read()).rows[0].dst, en, 'settling a clause must not blank its preview');
-    await render([tail('第一天，由技术部门介绍产品的主要功能。','Confirmed.')]);
-    assert.equal((await read()).rows[0].dst, 'Confirmed.');
-    await reset(29);
-    await render([], '预算为500', 0, [], 'Budget 500', '预算为500');
-    await render([], '预算为5000元');
-    assert.equal(await page.locator('#leadDraft .dst:visible').count(), 0, 'withdraw a modified amount');
-    await reset(30);
-    await render([tail('今天讨论')], '项目预算', 0, [], 'Discuss the budget', '今天讨论项目预算');
-    await render([], '项目预算和进度', 1, [], 'Discuss', '今天讨论');
-    assert.equal((await read()).rows[0].dst, 'Discuss the budget', 'short stream must not replace a complete phrase');
-    await render([], '项目预算没有通过', 1);
-    assert.ok((await read()).rows[0].waiting);
-    await reset(31);
-    assert.equal(await page.locator('#stage .dst:visible').count(), 0);
-
-    await reset(7);
-    const fresh = tail('一条从未翻译过的新句子');
-    await render([], '第一批识别草稿');
-    assert.equal(await page.locator('#stage .live-source:visible').textContent({timeout:800}), '第一批识别草稿');
-    assert.equal(await page.evaluate(()=>transcript.lines.length), 0);
-    await render([opening, fresh]);
-    assert.equal(await page.locator('#stage .live-source:visible').count(), 0);
-    const initial = await read();
-    assert.ok(matches(initial.rows[0], opening));
-    assert.equal(initial.rows[1]?.src, fresh.text, 'never wait for translation to show source');
-    assert.equal(initial.rows[1].waiting, true);
-    await render([], '还在继续', 2);
-    assert.ok((await read()).rows[1].src.includes('还在继续'));
-    // A single runaway hypothesis must not expand the current row to a page of text.
-    await render([], '语音'.repeat(130), 2);
-    assert.ok((await read()).rows[1].src.length < fresh.text.length + 50);
-    await render([], '很快就改回来了', 2);
-    assert.equal((await read()).rows[1].src, fresh.text + '很快就改回来了');
-    await render([], '', 2);
-    await page.clock.runFor(2401);
-    const timeout = await read();
-    if (timeout.rows[1]?.src !== fresh.text || !timeout.rows[1]?.waiting) failures.push('missing fallback');
-
-    // A whole translation can arrive before the ASR buffer has been committed.
-    // Retain those extra source words even when the polisher adds punctuation.
-    const early = {...fresh, refined_text:fresh.text + '。', translation:'An early result.'};
-    await render([opening, fresh], '还有十四个字没有说完');
-    await render([early], '还有十四个字没有说完', 1);
-    assert.equal((await read()).rows[1].src, fresh.text + '还有十四个字没有说完');
-    assert.equal((await read()).rows[1].dst, early.translation);
-    await render([{speaker:-2}], '还有十四个字没有说完', 2);
-    assert.equal(await page.locator('#stage .live-source:visible').textContent({timeout:800}), '还有十四个字没有说完');
-    assert.equal((await read()).rows[1].src, early.refined_text);
-    await render([], '', 2);
-    assert.equal(await page.locator('#stage .live-source:visible').count(), 0);
-    assert.equal((await read()).rows[1].src, early.refined_text);
-    await render([opening, {...fresh, same_lang:true}], '继续原文');
-    assert.equal((await read()).rows[1].src, fresh.text + '继续原文');
-    await finish();
-    assert.equal((await read()).rows[1].src, fresh.text);
-
-    // A full-length draft is still provisional and must survive until the full-context pass.
-    await reset(8);
-    await render([opening, tail(original.text, '', original)]);
-    await expectPair('draft covers the entire interim text', original, true);
-    await page.clock.runFor(2500);
-    await edit(tail(original.text));
-    await expectPair('same interim text after timeout', original, true);
-    await edit(tail(original.text + '，未来还会举办非常有趣的活动'));
-    await expectPair('ordinary extension', original, true, opening, original.text + '，未来还会举办非常有趣的活动');
-    const polished = tail(original.text, 'The full sentence was translated again.');
-    await edit(polished);
-    await expectPair('full-context pass', polished, false);
-    await edit({...tail(original.text + '，然后登记'), speaker:3});
-    if ((await read()).rows.some(r => r.dst === polished.translation)) failures.push('pair crossed speakers');
-
-    // Voice identification may revise the label of an expanding segment. Never attach
-    // the provisional translation to the new speaker or keep it indefinitely.
-    const started = {...red, end:'00:00:07'};
-    const reassigned = {...tail(blue.text), speaker:3, end:'00:00:11'};
-    const label = () => page.locator('#stage .seg').nth(1).locator('.spk span').textContent();
-    await reset(14);
-    await render([opening, started]);
-    await edit(reassigned);
-    await page.clock.runFor(586);
-    await expectPair('voice reclassification keeps the old pair together', red, true, opening, blue.text);
-    assert.equal(await label(), '发言人 2');
-    await edit({...reassigned, preview:{text:blue.text, translation:'The', streaming:true}});
-    await expectPair('first token of a voice revision cannot replace a readable pair', red, true, opening, blue.text);
-    assert.equal(await label(), '发言人 2');
-    await edit({...reassigned, translation:blue.translation});
-    await expectPair('new voice and matching pair swap together', blue, false);
-    assert.equal(await label(), '发言人 3');
-    await reset(15);
-    await render([opening, started]);
-    await edit(reassigned);
-    await page.clock.runFor(1400);
-    await edit({...reassigned, text:green.text, end:'00:00:12'});
-    await page.clock.runFor(1001);
-    assert.equal(await label(), '发言人 3');
-    assert.equal((await read()).rows[1].waiting, true);
-    await reset(16);
-    await render([opening, started]);
-    await edit({...reassigned, text:red.text + '，不，刚才说错了'});
-    assert.equal(await label(), '发言人 3');
-    assert.equal((await read()).rows[1].waiting, true);
-    // A deferred boundary can shorten the previous line by several words. Recover
-    // its longest safe earlier translation until the full translation arrives.
-    await reset(32);
-    const a = tail('请大家看一下屏幕上的表格左边是北京地区的数据', 'Look at the table. Beijing is on the left.');
-    const b = tail(a.text + '右边是上海地区的数据', a.translation + ' Shanghai is on the right.');
-    await render([tail(a.text, '', a)]);
-    await render([tail(b.text, '', b)]);
-    await render([tail(b.text + '从图上可以看出', '', {text:b.text + '从图上可以看出', translation:b.translation + ' The chart shows…'})]);
-    await render([tail(b.text + '从图上'), {...tail('可以看出最近三个月的订单'), start:'00:00:12'}]);
-    assert.equal((await read()).rows[0].dst, b.translation);
-    await render([tail('请大家不要看屏幕上的表格'), {...tail('可以看出最近三个月的订单'),start:'00:00:12'}]);
-    assert.ok((await read()).rows[0].waiting);
-    await reset(33);
-    const settings = await page.evaluate(async () => {
-      await pollHealth();
-      const select = document.getElementById('asrLang');
-      if (![...select.options].some(option => option.value === 'stream')) return 'missing';
-      select.value = 'stream';
-      select.dispatchEvent(new Event('change'));
-      await configQueue;
-      await pollHealth();
-      const chosen = select.value;
-      requesting = true;
-      select.value = 'auto';
-      select.dispatchEvent(new Event('change'));
-      const guarded = select.value;
-      requesting = false;
-      document.getElementById('streamBtn').click();
-      await configQueue;
-      await pollHealth();
-      return [chosen, guarded, document.getElementById('streamBtn').getAttribute('aria-pressed')];
-    });
-    assert.deepEqual(settings, ['stream','stream','false']);
+    await page.selectOption('#asrLang','x-asr-480');
+    await page.evaluate(()=>configQueue);
+    assert.equal(config.asr_model,'x-asr-480');
+    await page.evaluate(()=>{watchWs={readyState:1};});
+    await page.selectOption('#asrLang','x-asr-160');
+    assert.equal(await page.inputValue('#asrLang'),'x-asr-480');
+    assert.equal(config.asr_model,'x-asr-480');
+    await page.evaluate(()=>{watchWs=null;});
+    await page.selectOption('#targetLang','英语');
+    await page.evaluate(()=>configQueue);
+    assert.equal(config.target_lang,'英语');
     assert.deepEqual(failures, []);
-    console.log('Caption tail replay passed: timing, extensions, previews, rewrites, drafts and final pairs.');
+    console.log('Caption 2.0 replay passed for all widths, hidden drafts, sparse updates, eight speakers and profile controls.');
   } finally {
     await browser.close();
   }

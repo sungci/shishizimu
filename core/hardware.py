@@ -30,8 +30,8 @@ class Hardware:
 
     @property
     def balanced_cpu_asr(self) -> str:
-        # Usable memory often excludes the iGPU reservation on 8/16 GB laptops.
-        return "small" if self.ram_gb >= 12 else "base" if self.ram_gb >= 6 else "tiny"
+        from .xasr import DEFAULT
+        return DEFAULT
 
     @property
     def gpu_vram_enough_7b(self) -> bool:
@@ -44,10 +44,10 @@ class Hardware:
         strong GPUs. Pass quality_first=True to opt into 7B when VRAM allows.
         """
         if quality_first and self.gpu_vram_enough_7b:
-            tier, ngl, asr_model = "7b", 99, "small"
+            tier, ngl, asr_model = "7b", 99, self.balanced_cpu_asr
             note = "Quality-first + VRAM>=6GB: 7B Q4_K_M, higher BLEU but ~2x latency."
         elif self.has_gpu and self.vram_gb >= 3.5:
-            tier, ngl, asr_model = "1.8b", 99, "small"
+            tier, ngl, asr_model = "1.8b", 99, self.balanced_cpu_asr
             note = "GPU >=3.5GB: 1.8B Q4_K_M full GPU offload - best latency for subtitles."
         else:
             tier, ngl, asr_model = "1.8b", 0, self.balanced_cpu_asr

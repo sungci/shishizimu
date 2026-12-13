@@ -30,7 +30,7 @@ class TestMenuPureFunctions(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertIn(f"[{key}]", text)
                 self.assertIn(label, text)
-        self.assertIn("实时字幕 1.2.0", text)
+        self.assertIn("实时字幕 2.0.0", text)
 
     def test_docs_text_contains_subtitle_urls(self):
         self.assertIn("http://localhost:8000/subtitle", menu.DOCS_TEXT)

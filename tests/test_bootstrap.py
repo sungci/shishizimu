@@ -22,7 +22,7 @@ class TestPackageList(unittest.TestCase):
                                  "WLK 0.2.19 不提供 extra，勿写 whisperlivekit[...]")
 
     def test_required_packages_present_and_unique(self):
-        for required in ("whisperlivekit", "faster-whisper", "fastapi",
+        for required in ("sherpa-onnx", "onnxruntime", "fastapi",
                          "httpx", "uvicorn", "huggingface_hub"):
             self.assertIn(required, bootstrap.PKGS)
         self.assertEqual(len(bootstrap.PKGS), len(set(bootstrap.PKGS)))
@@ -101,13 +101,13 @@ class TestBatchedInstall(unittest.TestCase):
         self.assertEqual(len(bootstrap.PKGS), len(set(bootstrap.PKGS)))
 
     def test_heavy_packages_are_in_heavy_batch(self):
-        for required in ("whisperlivekit", "faster-whisper", "torchaudio"):
+        for required in ("sherpa-onnx", "onnxruntime"):
             self.assertIn(required, bootstrap.HEAVY_PKGS)
         self.assertIn("fastapi", bootstrap.LIGHT_PKGS)
 
     def test_heavy_hint_explains_wait_and_resume(self):
         hint = bootstrap.HEAVY_INSTALL_HINT
-        for keyword in ("PyTorch", "3-10", "进度条", "Ctrl+C", "缓存", "重跑"):
+        for keyword in ("sherpa-onnx", "3-10", "进度条", "Ctrl+C", "缓存", "重跑"):
             with self.subTest(keyword=keyword):
                 self.assertIn(keyword, hint)
 
@@ -154,7 +154,7 @@ class TestBatchedInstall(unittest.TestCase):
                 mock.patch.object(bootstrap, "detect", return_value=hardware), \
                 mock.patch.object(bootstrap, "describe", return_value=""), \
                 mock.patch.object(bootstrap, "split_installed",
-                                  return_value=(["whisperlivekit"], [])), \
+                                  return_value=(["sherpa-onnx"], [])), \
                 mock.patch.object(bootstrap, "pip_install",
                                   return_value=True) as pip_install, \
                 mock.patch.object(bootstrap, "check_ffmpeg", return_value=True), \

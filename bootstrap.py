@@ -28,7 +28,7 @@ from typing import Sequence
 
 from core.env import load_env
 from core.hardware import detect, describe
-from core.paths import find_ffmpeg, find_gguf, find_llama_server, install_hint, model_dir
+from core.paths import find_ffmpeg, find_llama_server, install_hint
 
 # 轻量核心包：wheel 很小，数秒内完成。
 LIGHT_PKGS = [
@@ -37,12 +37,7 @@ LIGHT_PKGS = [
     "soundcard", "numpy", "scipy", "websockets",
 ]
 
-# 重型包：会触发 PyTorch / CTranslate2 / torchaudio 等大体积依赖解压。
-HEAVY_PKGS = [
-    # WLK 0.2.19 不提供 'faster-whisper' extra（pip 会告警 does not provide
-    # the extra），且 faster-whisper 已是 0.2.19 的基础依赖；显式列出以明确意图。
-    "whisperlivekit", "faster-whisper", "torchaudio",
-]
+HEAVY_PKGS = ["sherpa-onnx", "onnxruntime"]
 
 # 保留 PKGS 全量清单：既是历史调用入口，也便于测试统一校验依赖完整性。
 PKGS = LIGHT_PKGS + HEAVY_PKGS
@@ -54,7 +49,7 @@ PIP_COMMON_FLAGS = ["--no-input", "--progress-bar", "on"]
 
 # 重型批次前的醒目前置提示：说明耗时、解释进度条假死、告知可续装。
 HEAVY_INSTALL_HINT = (
-    "[提示] 接下来安装语音识别依赖，含 PyTorch（约 500MB 解压），"
+    "[提示] 接下来安装中英流式识别依赖 sherpa-onnx 和 onnxruntime，"
     "可能需要 3-10 分钟。进度条长时间不动属正常现象，"
     "请勿关闭窗口或按 Ctrl+C。已下载的包会保留在 pip 缓存中，"
     "中断后重跑菜单 [1] 即可从缓存续装。"
@@ -162,7 +157,7 @@ def pip_install(
 def check_ffmpeg() -> bool:
     ok = (shutil.which("ffmpeg") or find_ffmpeg()) is not None
     if not ok:
-        print("[!] ffmpeg not found. WhisperLiveKit needs it for decoding.")
+        print("[!] ffmpeg not found. Check the bundled audio tools.")
         if sys.platform.startswith("win"):
             print("    winget install Gyan.FFmpeg")
         elif sys.platform == "darwin":
@@ -216,6 +211,11 @@ def main():
         rc = subprocess.call(cmd, env=env)
         if rc != 0:
             print("[!] model download failed; you can retry later.")
+        from core import xasr
+        selected = env.get("ASR_MODEL")
+        selected = selected if selected in xasr.MODELS else xasr.DEFAULT
+        if subprocess.call([sys.executable, "download_model.py", "--asr", selected], env=env):
+            print(f"[!] 语音模型未就绪，可重试 python download_model.py --asr {selected}")
     else:
         print("\n[2/4] skipped model (--skip-model)")
 

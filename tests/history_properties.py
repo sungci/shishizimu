@@ -142,29 +142,27 @@ def launch_and_capture(tmp):
             "S04_moved_config",
             form["install_dir"] == form["data_dir"] == str((tmp / "new").resolve())
             and form["audio_source"] == audio
-            and form["custom_asr"] == form["custom_tier"] == "auto"
+            and form["custom_asr"] == "x-asr-160" and form["custom_tier"] == "auto"
             and saved == cfg,
             [preset, audio],
         )
 
 
 def frames(srv, tmp):
-    from whisperlivekit.timed_objects import FrontData, Segment
-
     for n in (1, 2, 5, 9, 31):
-        reader = srv.FrameReader()
-        frame = FrontData(lines=[Segment(start=i, end=i + 1, speaker=1, text=f"第{i}项") for i in range(n)])
         for i in range(n):
-            for field, val in (
-                ("text", "新版本"),
-                ("speaker", 2),
-                ("end", i + 1.5),
-                ("text", ""),
-                ("speaker", -2),
-            ):
-                setattr(frame.lines[i], field, val)
-                frame.buffer_transcription += str(i)
-                check("W06_wlk_mutations", reader.read(frame) == frame.to_dict(), [n, i, field, val])
+            for field, value in (("text", "新版本"), ("speaker", 2), ("end", "21"),
+                                 ("text", ""), ("speaker", -2), ("confirmed", False)):
+                state = srv.SessionState()
+                rows = [dict(row(j), confirmed=True) for j in range(n)]
+                srv._update_frame(state, srv._prepare_frame(state, {"lines": rows}))
+                rows[i][field] = value
+                update = srv._prepare_frame(state, {"lines": rows})
+                full = srv._prepare_frame(srv.SessionState(), {"lines": rows})
+                def visible(lines):
+                    return [(r["speaker"], r.get("text"), r.get("end"), r.get("confirmed")) for r in lines]
+                check("W06_native_mutations", visible(state.fixed_lines + update["lines"]) == visible(full["lines"]),
+                      [n, i, field, value])
     prompt = srv._SIMPLIFIED_ZH_PROMPT
     for n in range(10, len(prompt) + 1):
         echo = prompt[-n:]

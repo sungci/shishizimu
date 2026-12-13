@@ -270,12 +270,15 @@ class DesktopApp:
         for field in ("asr_model", "asr_lang", "target_lang", "refine_tier"):
             if field in cfg and field.upper() not in local:
                 env[field.upper()] = str(cfg[field])
-        for field, key in (("asr_refine", "ASR_REFINE"), ("denoise", "AUDIO_DENOISE")):
-            if field in cfg and key not in local:
-                env[key] = "1" if cfg[field] else "0"
-        tier = env.get("REFINE_TIER")
-        if tier in ("1.5b", "3b") and not env.get("REFINE_MODEL"):
-            env["REFINE_MODEL"] = f"qwen2.5-{tier}-instruct"
+        env.update(ASR_LANG="auto", ASR_REFINE="0", REFINE_TIER="none", REFINE_URL="")
+        profile = cfg.get("custom_asr")
+        if profile not in web_setup.xasr.MODELS:
+            profile = cfg.get("asr_model")
+        env["ASR_MODEL"] = profile if profile in web_setup.xasr.MODELS else web_setup.xasr.DEFAULT
+        if "target_lang" in cfg:
+            env["TARGET_LANG"] = cfg["target_lang"]
+        if "denoise" in cfg:
+            env["AUDIO_DENOISE"] = "1" if cfg["denoise"] else "0"
         bin_dir = self.install_dir / "bin"
         if bin_dir.is_dir():
             env["PATH"] = os.pathsep.join([str(bin_dir), env.get("PATH", "")])
@@ -296,7 +299,7 @@ class DesktopApp:
                 elif line.startswith("[wait] MT engine"):
                     self._report("正在加载离线翻译模型…")
                 elif line.startswith("[ok]   MT engine"):
-                    self._report("正在准备语音和润色服务…")
+                    self._report("正在准备中英流式识别…")
                 elif line == "=== READY ===" and port:
                     self._sub_port = port
                     self._bearer = env.get("ACCESS_TOKEN", "")
@@ -351,7 +354,7 @@ class DesktopApp:
                 if port == self._sub_port:
                     self._cookie = cookie
         status, content, _ = local_request(port, method, path, body, cookie=cookie, bearer=bearer,
-                                           timeout=180 if path.startswith("/export") else 8)
+                                           timeout=180 if path.startswith("/export") else 60 if path == "/config" else 8)
         return status, content
 
     def _check_idle(self):

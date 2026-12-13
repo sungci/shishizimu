@@ -3,8 +3,7 @@
 逐项检查 Python 版本、依赖包、ffmpeg、llama-server、GGUF 模型、资源文件、
 端口占用与 .env 配置，并给出可执行的修复建议。
 
-Python 支持范围：3.11 ~ 3.14。其中 3.11 ~ 3.13 为 WhisperLiveKit 官方支持
-版本；3.14 以 [警告] 形式提示潜在依赖兼容风险，但不作为阻断项。
+项目运行环境支持 Python 3.11 ~ 3.14。3.14 的兼容性提示不阻断启动。
 
 用法：
     python doctor.py              # 人类可读报告
@@ -25,19 +24,17 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
-from core import APP_DISPLAY_NAME
-from core.paths import APP_DIR, find_ffmpeg, find_gguf, find_llama_server, install_hint
+from core import APP_DISPLAY_NAME, xasr
+from core.paths import APP_DIR, find_ffmpeg, find_gguf, find_llama_server, install_hint, model_dir
 
 OK = "OK"
 MISSING = "缺失"
 WARN = "警告"
 
 # (import 名, pip 安装名)。fastapi 显式列出：03_server.py 直接 import 它，
-# 不能只依赖 whisperlivekit 的传递依赖。
-# WLK 0.2.19 无 'faster-whisper' extra；faster-whisper 已是基础依赖，
-# 安装 whisperlivekit 时自动安装，无需再写无效 extra 标记。
 DEPENDENCIES: tuple[tuple[str, str], ...] = (
-    ("whisperlivekit", "whisperlivekit"),
+    ("sherpa_onnx", "sherpa-onnx"),
+    ("onnxruntime", "onnxruntime"),
     ("fastapi", "fastapi"),
     ("uvicorn", "uvicorn"),
     ("httpx", "httpx"),
@@ -213,6 +210,11 @@ def recommended_tier() -> str:
 def _package_installed(module_name: str) -> bool:
     """用 find_spec 检测包是否存在，绝不真正 import 第三方模块。"""
     try:
+        if module_name == "sherpa_onnx":
+            from importlib.machinery import EXTENSION_SUFFIXES
+            lib = Path(__file__).resolve().parent / "native-runtime" / "sherpa_onnx" / "lib"
+            if any((lib / ("_sherpa_onnx" + s)).is_file() for s in EXTENSION_SUFFIXES):
+                return True
         return importlib.util.find_spec(module_name) is not None
     except (ImportError, ValueError, AttributeError):
         return False
@@ -255,7 +257,7 @@ def run_checks() -> list[dict[str, str]]:
     ffmpeg_path = shutil.which("ffmpeg") or find_ffmpeg()
     checks.append(make_check(
         "ffmpeg", "ffmpeg", OK if ffmpeg_path else MISSING,
-        ffmpeg_path or "未在 PATH 中找到（WhisperLiveKit 解码需要）",
+        ffmpeg_path or "未找到随包音频工具或 PATH 中的 ffmpeg",
         "" if ffmpeg_path else _ffmpeg_fix()))
 
     # 4. llama-server
@@ -273,6 +275,25 @@ def run_checks() -> list[dict[str, str]]:
         str(gguf) if gguf else f"models/ 下未找到 GGUF（推荐档位 {tier}）",
         "" if gguf else f"python download_model.py --model {tier}；"
                         "国内网络可先 set HF_ENDPOINT=https://hf-mirror.com（Linux/macOS 用 export）"))
+
+    # Only the selected decoder is required. A second profile is optional.
+    cfg_path = APP_DIR / "portable.json"
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cfg = {}
+    if not isinstance(cfg, dict):
+        cfg = {}
+    selected = next((v for v in (cfg.get("custom_asr"), cfg.get("asr_model"), os.getenv("ASR_MODEL"))
+                     if v in xasr.MODELS), xasr.DEFAULT)
+    root = APP_DIR / "models" if cfg.get("portable_mode") else model_dir()
+    if cfg.get("portable_mode") is False and isinstance(cfg.get("data_dir"), str) and cfg["data_dir"]:
+        root = Path(cfg["data_dir"]) / "models"
+    asr_ready = xasr.ready(root, selected, verify=True)
+    checks.append(make_check(
+        "xasr", "X-ASR 中英流式模型", OK if asr_ready else MISSING,
+        f"{selected} 校验通过" if asr_ready else f"{selected} 缺失或校验失败",
+        "" if asr_ready else "请在启动配置中修复语音模型"))
 
     # 6. 关键资源文件
     for name in REQUIRED_FILES:

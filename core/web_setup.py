@@ -5,20 +5,20 @@ import os
 import re
 from pathlib import Path
 
-from . import portable
+from . import portable, xasr
 
 
 # 表单只接受用户可以选择的取值。解析后的模型、解释器和其他内部配置不经过浏览器。
-_ASR_MODELS = ("tiny", "base", "small", "medium", "large-v3-turbo")
+_ASR_MODELS = xasr.MODELS
 _TIERS = ("1.8b", "7b")
 _OPTIONS = {
-    "quality_preset": ("质量档位", "balanced", tuple(dict(portable.QUALITY_PRESETS))),
-    "custom_asr": ("识别模型", "auto", ("auto", *_ASR_MODELS)),
+    "quality_preset": ("质量档位", "fast", tuple(dict(portable.QUALITY_PRESETS))),
+    "custom_asr": ("识别档位", xasr.DEFAULT, ("auto", *_ASR_MODELS)),
     "custom_tier": ("翻译模型", "auto", ("auto", *_TIERS)),
-    "asr_lang": ("识别语言", "auto", ("auto", "zh", "en")),
-    "target_lang": ("翻译语言", "双语互译", ("双语互译", "简体中文", "英语", "不翻译")),
+    "asr_lang": ("识别语言", "auto", ("auto",)),
+    "target_lang": ("翻译语言", "简体中文", ("双语互译", "简体中文", "英语", "不翻译")),
     "audio_source": ("音源", "agent_mix", tuple(dict(portable.AUDIO_SOURCE_CHOICES))),
-    "refine_tier": ("润色模型", "none", tuple(dict(portable.REFINE_CHOICES))),
+    "refine_tier": ("润色模型", "none", ("none",)),
     "download_source": ("下载通道", "auto", tuple(dict(portable.DOWNLOAD_SOURCE_CHOICES))),
 }
 _FIELDS = _OPTIONS.keys() | {"install_dir", "data_dir", "portable_mode", "denoise"}
@@ -143,7 +143,8 @@ def defaults(cfg: dict | None, default_dir: Path) -> dict:
     }
     preferences = {
         **cfg,
-        "asr_lang": cfg.get("asr_lang") or env.get("ASR_LANG"),
+        "custom_asr": cfg.get("custom_asr") if cfg.get("custom_asr") in _ASR_MODELS else cfg.get("asr_model"),
+        "asr_lang": "auto",
         "target_lang": cfg.get("target_lang") or env.get("TARGET_LANG"),
         "audio_source": portable.normalize_audio_source(cfg.get("audio_source")),
         "refine_tier": _refine_tier(cfg, env),
@@ -181,19 +182,17 @@ def ready(cfg: dict | None) -> tuple[bool, list[str]]:
     try:
         inst = _directory(cfg["install_dir"], "安装目录")
         data = inst if cfg.get("portable_mode", True) else _directory(cfg.get("data_dir"), "数据目录")
-        env = _env_settings(inst)
         asr = cfg.get("custom_asr")
         if asr not in _ASR_MODELS:
-            asr = cfg.get("asr_model") or env.get("ASR_MODEL")
-        # 旧版支持的模型别名也可以复用，但不能把路径传入模型缓存查找。
-        if asr is not None and (not isinstance(asr, str) or not re.fullmatch(r"[\w][\w.-]{0,100}", asr)):
-            return False, ["识别模型配置无效"]
+            asr = cfg.get("asr_model") or xasr.DEFAULT
+        if asr not in _ASR_MODELS:
+            return False, ["请为 2.0 选择 X-ASR 识别档位"]
         tier = cfg.get("custom_tier")
         if tier not in _TIERS:
             tier = cfg.get("tier")
         return portable.quick_check_installation(
             inst, data, asr_model=asr, tier=tier if tier in _TIERS else None,
-            refine_tier=_refine_tier(cfg, env),
+            refine_tier="none",
         )
     except (ValueError, OSError, RuntimeError):
         return False, ["安装目录或配置无法读取"]
@@ -233,7 +232,7 @@ def _inspect(form: dict) -> dict:
         "hardware": hardware, "free_gb": report.data_free_gb, "install_free_gb": report.install_free_gb,
         "asr_ready": "语音模型" not in missing, "mt_ready": "翻译模型" not in missing,
         "refine_ready": "润色模型" not in missing if "润色模型" in components else None,
-        "refine_choices": list(portable.detect_refine_capabilities(hw).choices),
+        "refine_choices": ["none"],
     }
 
 

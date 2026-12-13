@@ -19,7 +19,7 @@ class DesktopFixture(unittest.TestCase):
     def setUp(self):
         self.base = ROOT / "测试目录" / "移动后的字幕"
         self.cfg = dict(install_dir=str(self.base), data_dir=str(self.base), portable_mode=True,
-                        tier="1.8b", asr_model="small", audio_source="mic")
+                        tier="1.8b", asr_model="x-asr-160", audio_source="mic")
         self.load = self.enterContext(mock.patch.object(desktop_app, "load_portable_config", return_value=self.cfg))
         self.quick = self.enterContext(mock.patch.object(portable, "quick_check_installation", return_value=(True, [])))
         self.enterContext(mock.patch.object(web_setup, "_env_settings", return_value={}))
@@ -93,7 +93,7 @@ class DesktopLifecycle(DesktopFixture):
     def test_saved_model_pair_skips_second_probe_and_sources_have_scene_labels(self):
         with mock.patch.object(portable, "detect", side_effect=AssertionError):
             self.assertEqual(portable.resolve_quality_preset(
-                "balanced", explicit_asr="small", explicit_tier="1.8b"), ("small", "1.8b"))
+                "balanced", explicit_asr="x-asr-160", explicit_tier="1.8b"), ("x-asr-160", "1.8b"))
         labels = dict(portable.AUDIO_SOURCE_CHOICES)
         for key, scene in (("agent_mix", "客户端会议"), ("mic", "现场会议"), ("mix", "网页会议")):
             self.assertIn(scene, labels[key])
@@ -104,7 +104,7 @@ class DesktopLifecycle(DesktopFixture):
             with self.subTest(quality=quality), mock.patch.dict(os.environ, {}, clear=True):
                 env = self.app()._service_env()
                 self.assertEqual(env["FAST_LIVE"], "1" if quality == "fast" else "0")
-                self.assertEqual(env["ASR_MODEL"], "small")
+                self.assertEqual(env["ASR_MODEL"], "x-asr-160")
 
     def test_moved_portable_bundle_uses_its_own_cache_and_models(self):
         self.cfg.update(install_dir="old", data_dir="old", asr_refine=True, refine_tier="1.5b")
@@ -115,9 +115,9 @@ class DesktopLifecycle(DesktopFixture):
         for key, folder in (("SHISHIZIMU_HOME", "."), ("MODELS_DIR", "models"), ("EXPORT_DIR", "exports"),
                             ("HF_HOME", "models/.cache/huggingface"), ("HF_HUB_CACHE", "models/.cache/huggingface/hub")):
             self.assertEqual(Path(env[key]), self.base / folder)
-        self.assertEqual(env["ASR_MODEL"], "small")
-        self.assertEqual(env["REFINE_MODEL"], "qwen2.5-1.5b-instruct")
-        self.assertEqual(env["ASR_REFINE"], "1")
+        self.assertEqual(env["ASR_MODEL"], "x-asr-160")
+        self.assertFalse(env.get("REFINE_URL"))
+        self.assertEqual(env["ASR_REFINE"], "0")
 
     def test_unchanged_settings_keep_the_running_meeting_and_do_not_write(self):
         app = self.running_app()
@@ -151,7 +151,7 @@ class DesktopLifecycle(DesktopFixture):
             with self.subTest(ready=ready):
                 app = self.app()
                 form = app.command("connect", {})["form"]
-                self.apply.return_value = {**form, "tier": "1.8b", "asr_model": "small"}
+                self.apply.return_value = {**form, "tier": "1.8b", "asr_model": "x-asr-160"}
                 self.quick.return_value = (ready, [] if ready else ["语音模型"])
                 with mock.patch.object(app, "_start_service") as start:
                     app.command("apply", form)

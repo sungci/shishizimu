@@ -1,43 +1,89 @@
-"""Optional, CPU-only Paraformer input for the same journal and translation pipeline."""
+"""One X-ASR network per service. Each recording has an independent decoder."""
 
 import asyncio
+import re
 import sys
 from dataclasses import dataclass
-from importlib.machinery import EXTENSION_SUFFIXES
 from threading import Lock
 
 import numpy as np
 
+from core import xasr
 from core.paths import APP_DIR, model_dir
 
 _RATE = 16000
 _RUNTIME = APP_DIR / "native-runtime"
-_FILES = ("tokens.txt", "encoder.int8.onnx", "decoder.int8.onnx")
 _lock = Lock()
 
 
-def available() -> bool:
-    folder = model_dir() / "paraformer-zh-en"
-    lib = _RUNTIME / "sherpa_onnx" / "lib"
-    return (all((folder / name).is_file() for name in _FILES)
-            and any((lib / ("_sherpa_onnx" + suffix)).is_file() for suffix in EXTENSION_SUFFIXES))
+def available(model=xasr.DEFAULT) -> bool:
+    return xasr.ready(model_dir(), model)
 
 
-def load():
-    """Import only when requested. Never install or fetch anything at startup."""
-    if not available():
-        raise RuntimeError("当前目录缺少与本机 Python 匹配的流式识别组件。")
+def load(model=xasr.DEFAULT):
+    root = model_dir()
+    if not xasr.ready(root, model, verify=True):
+        raise RuntimeError(f"语音模型 {model} 缺少文件或校验失败，请在启动配置中修复。")
     with _lock:
         sys.path.insert(0, str(_RUNTIME))
         try:
             import sherpa_onnx
         finally:
             sys.path.remove(str(_RUNTIME))
-        tokens, encoder, decoder = (str(model_dir() / "paraformer-zh-en" / key) for key in _FILES)
-        return sherpa_onnx.OnlineRecognizer.from_paraformer(
-            tokens=tokens, encoder=encoder, decoder=decoder, num_threads=2,
-            enable_endpoint_detection=False, provider="cpu",
+        folder = root / model
+        recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
+            tokens=str(folder / "tokens.txt"),
+            encoder=str(folder / "encoder.int8.onnx"),
+            decoder=str(folder / "decoder.onnx"),
+            joiner=str(folder / "joiner.int8.onnx"),
+            num_threads=2, enable_endpoint_detection=False,
+            decoding_method="greedy_search", provider="cpu",
         )
+        # Prime the streaming kernels on a disposable decoder, never on a meeting.
+        warmup = recognizer.create_stream()
+        warmup.accept_waveform(_RATE, np.zeros(_RATE, np.float32))
+        if recognizer.is_ready(warmup):
+            recognizer.decode_stream(warmup)
+        return recognizer
+
+
+_END = re.compile(r'[。！？!?；;]|\.(?=\s|$)')
+_WORD = re.compile(r"[A-Za-z]+(?:['’-][A-Za-z]+)*|\d+(?:[.,]\d+)*")
+
+
+def clause_end(text):
+    """Never commit a partial subword, decimal point or unfinished abbreviation."""
+    # Wrap long Chinese runs at a natural break before scheduling MT.
+    cjk = list(re.finditer(r"[\u4e00-\u9fff]", text))
+    for hit in _END.finditer(text[:cjk[38].start()] if len(cjk) > 38 else text):
+        left = text[:hit.end()]
+        if hit[0] == "." and re.search(r"(?:\b(?:Mr|Mrs|Ms|Dr|Prof|e\.g|i\.e|etc)|\b[A-Z])\.$", left, re.I):
+            continue
+        if hit[0] == "." and left[-2:-1].isdigit() and not text[hit.end():]:
+            continue
+        return hit.end()
+    # A punctuation-free monologue should not wait minutes for its first translation.
+    if len(cjk) > 16:
+        for pos in range(cjk[15].start(), len(text)):
+            if text[pos] in "，、," and not text[pos-1].isdigit():
+                return pos + 1
+    if len(cjk) > 40:
+        # Leave term-aware hard cuts to the subtitle postprocessor.
+        for match in re.finditer("然后|因此|但是|同时|接下来|我们|大家", text):
+            if match.start() >= 20:
+                return match.start()
+    words = list(_WORD.finditer(text))
+    if len(words) > 8:
+        for word in words[8:]:
+            if text[word.start()-1:word.start()].isspace() and (
+                    text[:word.start()].rstrip().endswith((",", "，", ":"))
+                    or word[0].lower() in {"and", "but", "because", "then", "while", "so"}):
+                return word.start()
+    if len(words) >= 18:
+        for word in words[15:]:
+            if text[word.start()-1:word.start()].isspace():
+                return word.start()
+    return 0
 
 
 def _clock(seconds: float) -> str:
@@ -96,22 +142,39 @@ class OnlineProcessor:
                 now = samples / _RATE
                 full = await asyncio.to_thread(self._decode, pcm)
                 text = full[offset:].strip()
-                if text != last:
-                    changed, last = now, text
-                    if text:
-                        row = dict(text=text, speaker=1, start=_clock(start), end=_clock(max(start + .2, now - .25)))
+                while text:
+                    end = clause_end(text)
+                    # Silence may already have sealed this sentence. A delayed
+                    # period must not create a phantom row or invalidate its MT.
+                    if end and not re.search(r"\w", text[:end]):
+                        text = text[end:].strip()
+                        offset = len(full.rstrip()) - len(text)
+                        continue
+                    if not end and pcm and text == last and now - changed < 1.15:
+                        break
+                    done = bool(end or not pcm or text == last)
+                    phrase = text[:end].strip() if end else text
+                    # A boundary inside one decoder chunk can be followed immediately by new words.
+                    tail = text[end:].strip() if end else ""
+                    finish = max(start + .1, (changed if text == last else now) - .18 - min(.45, len(tail) * .04))
+                    row = dict(text=phrase, speaker=1, start=_clock(start), end=_clock(finish), confirmed=done)
+                    if not done:
+                        changed, last = now, text
                         yield _Frame([*history, row])
+                        break
+                    history.append(row)
+                    if text == last and pcm:
+                        history.append(dict(speaker=-2, text="", start=_clock(changed), end=_clock(now)))
+                    start, offset, last = finish, len(full.rstrip()) - len(tail), ""
+                    if not tail:
+                        offset = len(full)
+                        yield _Frame(history.copy())
+                    text = tail
                 if not pcm:
                     return
-                if last and (now - changed >= 1.35 or (len(last) > 130 and now - changed >= .70)):
-                    # Keep the network's acoustic state across a pause. Restarting it here
-                    # loses uncommitted audio at the beginning of the next sentence.
-                    history.append(row)
-                    history.append(dict(speaker=-2, text="", start=_clock(changed), end=_clock(now)))
-                    start, offset, last = now - .4, len(full), ""
-                    yield _Frame(history.copy())
-                elif not last:
+                if not last:
                     start = max(start, now - 1.5)
+
         finally:
             self.failed = True
             # A transport blocked on a full queue must observe decoder failure.

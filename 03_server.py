@@ -1,16 +1,4 @@
-"""
-Hy MT3 subtitle server v3 = embedded WhisperLiveKit (ASR) + async translation backfill.
-
-v3 review fixes (2026-11-28):
-  F1  translation no longer blocks the ASR result loop (async task + backfill)
-  F2  bounded per-session cache keyed by language, glossary version and exact text
-  F3  MT circuit breaker + retry + latency metrics (observability)
-  F4  loopback-only CORS + optional access token (CSWSH mitigation)
-  F5  hot-reloadable glossary via /terms (feedback loop)
-  F6  full-mode contract enforced explicitly; no silent mode rewrite
-
-Official UI renders `lines[].translation`; it needs no modification.
-"""
+"""X-ASR streaming input, stable-clause translation and incremental caption delivery."""
 import asyncio
 import hashlib
 import inspect
@@ -48,7 +36,7 @@ from starlette.websockets import WebSocketDisconnect as StarletteWebSocketDiscon
 
 from core import __version__
 from core.asr_post import clean_asr_text
-from core.asr_runtime import detect_runtime
+from core import xasr, translation_route
 from core.audio_prep import AudioPreprocessor
 from core.env import load_env
 from core.exporter import (
@@ -71,28 +59,17 @@ from core.glossary import (
     remove_glossary_entry,
     resolve_glossary_path,
 )
-from core.paths import (
-    cublas12_available, default_glossaries_dir, default_terms_path,
-    hf_model_cached, prepend_bin_to_path,
-)
+from core.paths import default_glossaries_dir, default_terms_path, prepend_bin_to_path
 from core.speaker import SpeakerDiarizer
 from core.translation_check import conflicting_day, fact_warning
 from core import online_asr
-from core.wlk_compat import FrameReader, build_wlk_config, common_prefix_size
+from core.wlk_compat import common_prefix_size
 from core.zh_conv import to_simplified
 
 load_env()
 prepend_bin_to_path()
-# WLK delegates to device="auto". Set visibility before importing the CUDA
-# consumers, in this process only. The two llama servers keep their own devices.
-ASR_DEVICE = os.getenv("ASR_DEVICE", "auto").strip().lower()
-ASR_POLICY = os.getenv("ASR_POLICY", "auto").strip().lower()
-_gpu_runtime = ASR_DEVICE != "cpu" and cublas12_available()
-if not _gpu_runtime:
-    os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
-
-from whisperlivekit import AudioProcessor, TranscriptionEngine, get_inline_ui_html  # noqa: E402
-from whisperlivekit.config import WhisperLiveKitConfig  # noqa: E402
+TranscriptionEngine = online_asr.load
+AudioProcessor = online_asr.OnlineProcessor
 
 # ---------------------------------------------------------------------------
 # Config (environment overrides)
@@ -100,17 +77,19 @@ from whisperlivekit.config import WhisperLiveKitConfig  # noqa: E402
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "8000"))
 SOURCE_LANG_FULL = os.getenv("SOURCE_LANG", "中文")
-TARGET_LANG_FULL = os.getenv("TARGET_LANG", "英语")   # full name required by Hy MT3
-ASR_LANG = os.getenv("ASR_LANG", "zh")
-ASR_MODEL = os.getenv("ASR_MODEL", "small")
-FAST_LIVE = os.getenv("FAST_LIVE", "0") == "1"
+TARGET_LANG_FULL = os.getenv("TARGET_LANG", "简体中文")
+ASR_LANG = "auto"
+ASR_MODEL = os.getenv("ASR_MODEL", xasr.DEFAULT)
+if ASR_MODEL not in xasr.MODELS:
+    ASR_MODEL = xasr.DEFAULT
+FAST_LIVE = os.getenv("FAST_LIVE", "1") == "1"
 AUDIO_DENOISE = os.getenv("AUDIO_DENOISE", "1") not in ("0", "false", "False")
 AUDIO_AGC = os.getenv("AUDIO_AGC", "1") not in ("0", "false", "False")
 SIMPLIFY_ZH = os.getenv("SIMPLIFY_ZH", "1") not in ("0", "false", "False")
 SKIP_SAME_LANG = os.getenv("SKIP_SAME_LANG", "1") not in ("0", "false", "False")
-ASR_REFINE = os.getenv("ASR_REFINE", "0") in ("1", "true", "True")
-REFINE_URL = os.getenv("REFINE_URL", "").strip()
-REFINE_TIER = os.getenv("REFINE_TIER", "").strip().lower()
+ASR_REFINE = False
+REFINE_URL = ""
+REFINE_TIER = ""
 REFINE_MODEL = os.getenv("REFINE_MODEL", "qwen2.5-1.5b")
 REFINE_NGL = int(os.getenv("REFINE_NGL", "-1"))
 REFINE_TIMEOUT = float(os.getenv("REFINE_TIMEOUT", "4.0"))
@@ -119,7 +98,7 @@ MT_MODEL = os.getenv("MT_MODEL", "hy-mt3")
 MT_MAX_TOKENS = int(os.getenv("MT_MAX_TOKENS", "320"))
 MT_TIMEOUT = float(os.getenv("MT_TIMEOUT", "15.0"))
 MT_RETRIES = int(os.getenv("MT_RETRIES", "1"))
-MT_STREAM = FAST_LIVE
+MT_STREAM = True
 MT_MAX_CONCURRENCY = int(os.getenv("MT_MAX_CONCURRENCY", "2"))
 MT_DEBOUNCE = float(os.getenv("MT_DEBOUNCE", "0.18"))
 _TAIL_MAX_WAIT = 0.6
@@ -165,45 +144,11 @@ for _noisy_logger in ("httpx", "httpcore", "httpx2", "huggingface_hub", "hugging
 log = logging.getLogger("hy-mt3-subtitle")
 
 _mt_client: httpx.AsyncClient | None = None
-engine: TranscriptionEngine | None = None
-native_asr = None
-
-# 原方案文档按 WLK 0.2.28 设计，但 PyPI 当前最高版本为 0.2.19。
-# 以下三个参数在 0.2.19 的 WhisperLiveKitConfig 中不存在，直接传参会 TypeError：
-#   pause_segmentation_seconds / max_buffered_audio / retention_seconds
-# build_wlk_config 以当前安装版本实际支持的字段为准动态过滤并打中文 [警告]；
-# 切句等行为的降级说明见 core/wlk_compat.py 的 DEGRADATION_NOTES。
-# 保留这些字段是为了未来版本重新支持时无需改动本文件（版本自适应）。
-_runtime = detect_runtime(ASR_MODEL, ASR_DEVICE, ASR_POLICY, cublas=_gpu_runtime)
-_asr_policy = _runtime.policy
-_asr_backend = _runtime.backend
-_disable_fast_encoder = _runtime.disable_fast_encoder
-log.info("ASR %s · %s · %s · %s", ASR_MODEL, _asr_policy, _asr_backend, _runtime.device)
-if ASR_DEVICE in ("gpu", "cuda") and _runtime.device != "cuda":
-    log.warning("CUDA 不可用，使用 CPU 和原选定的语音模型。")
-
-WLK_DESIRED_CONFIG = {
-    "backend": _asr_backend,
-    "disable_fast_encoder": _disable_fast_encoder,
-    "model_size": ASR_MODEL,
-    "lan": ASR_LANG,
-    "backend_policy": _asr_policy,
-    "buffer_trimming": "segment",
-    "buffer_trimming_sec": BUFFER_TRIMMING_SEC,
-    "confidence_validation": False,
-    "min_chunk_size": ASR_MIN_CHUNK_SEC,
-    "frame_threshold": FRAME_THRESHOLD,
-    "pause_segmentation_seconds": PAUSE_SEG,
-    "pcm_input": True,
-    "vad": True,
-    "vac": True,
-    "warmup_file": os.getenv("WLK_WARMUP_FILE", ""),
-    "max_buffered_audio": 30.0,
-    "retention_seconds": 3600.0,
-    "host": HOST,
-    "port": PORT,
-}
-wlk_config = build_wlk_config(WhisperLiveKitConfig, WLK_DESIRED_CONFIG, warn=log.warning)
+engine = None
+_engine_lock = asyncio.Lock()
+_asr_policy = "streaming"
+_asr_backend = "x-asr"
+log.info("X-ASR %s · 中英流式 · CPU", ASR_MODEL)
 
 
 # ---------------------------------------------------------------------------
@@ -722,7 +667,7 @@ async def _mt_completion(payload: dict, on_partial) -> str:
                     if fragment:
                         pieces.append(fragment)
                         now = time.monotonic()
-                        if not reason and MT_STREAM and now - last >= 0.10:
+                        if on_partial and not reason and MT_STREAM and now - last >= 0.10:
                             partial = "".join(pieces).strip()
                             if len(partial) >= 2:
                                 on_partial(partial)
@@ -753,6 +698,7 @@ async def translate_one(
     *,
     snapshot: GlossarySnapshot | None = None,
     on_partial=None,
+    stream=False,
 ) -> str:
     """Translate one committed sentence. Never raises; reports via mt_state."""
     global _mt_client
@@ -776,7 +722,7 @@ async def translate_one(
                 "temperature": 0.7,
                 "top_p": 0.6,
                 "max_tokens": MT_MAX_TOKENS,
-                "stream": MT_STREAM and on_partial is not None and not attempt,
+                "stream": MT_STREAM and (stream or on_partial is not None) and not attempt,
             }
             async with mt_sem:
                 result = await _mt_completion(payload, on_partial)
@@ -1275,7 +1221,7 @@ def _payload_signature(payload: dict) -> tuple:
             ln.get("translation") or "",
             bool(ln.get("same_lang")),
             bool(ln.get("date_warning")), ln.get("fact_warning"),
-            tuple(ln["preview"].items()) if ln.get("preview") else None,
+            ln.get("confirmed"), str(ln.get("preview") or ""),
         ))
     return (tuple(items), payload.get("buffer_transcription") or "", payload.get("buffer_translation") or "",
             payload.get("buffer_translation_source"), bool(payload.get("buffer_streaming")), payload.get("terms_version"),
@@ -1296,10 +1242,15 @@ def postprocess_payload(payload: dict, *, diarizer: Any = None) -> None:
             continue
         line["text"] = cleaned
         cleaned_lines.append(line)
-    if diarizer is not None:
-        diarizer.assign_speakers(cleaned_lines)
-    cleaned_lines = merge_incomplete_lines(cleaned_lines)
+    if not any("confirmed" in line for line in cleaned_lines):
+        if diarizer is not None:
+            diarizer.assign_speakers(cleaned_lines)
+        cleaned_lines = merge_incomplete_lines(cleaned_lines)
     cleaned_lines = split_long_lines(cleaned_lines)
+    # A term-aware fallback split also seals every piece before the live tail.
+    for line in cleaned_lines[:-1]:
+        if "confirmed" in line:
+            line["confirmed"] = True
     if diarizer is not None and cleaned_lines:
         # 若长连续段被 split_long_lines 切出多个时段，对各切分片段重新做独立声纹归属
         diarizer.assign_speakers(cleaned_lines, recheck_splits=True)
@@ -1445,11 +1396,22 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
         is_committed = committed_only or speech_idx < last_idx
         stable_key = (tgt, _stable_line_id(line, speech_offset + speech_idx))
 
+        if line.get("confirmed") is False:
+            # Stop signals can arrive while the decoder queue still holds audio.
+            # Only the decoder can seal a clause, even during the final drain.
+            line.pop("translation", None)
+            line.pop("same_lang", None)
+            continue
+
         fin = _lookup_finalized(state, stable_key, src)
         if fin is not None:
             _apply_result_to_line(line, fin)
             continue
 
+        if "confirmed" in line and not translation_route.plan(src, resolve_target_lang(src, tgt)):
+            line["same_lang"] = True
+            line["translation"] = ""
+            continue
         tkey = _text_cache_key(src, target_lang=tgt, version=ver)
         cached, refined = state.text_translations.get(tkey, (None, ""))
         if refined:
@@ -1475,7 +1437,10 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
     for line in speech_lines:
         if line.get("translation"):
             src = line.get("refined_text") or line["text"]
-            _mark_conflicts(line, src, resolve_target_lang(src, tgt))
+            target = resolve_target_lang(src, tgt)
+            if line.get("confirmed") and _is_zh_target(target):
+                src = " ".join(translation_route.plan(src, target))
+            _mark_conflicts(line, src, target)
         else:
             line.pop("date_warning", None)
             line.pop("fact_warning", None)
@@ -1483,7 +1448,8 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
     payload["buffer_translation_source"] = ""
     payload["buffer_streaming"] = False
     payload["terms_version"] = ver
-    if not committed_only and not state.input_ended and not mt_state.degraded:
+    if (not committed_only and not state.input_ended and not mt_state.degraded
+            and not any("confirmed" in ln for ln in speech_lines)):
         idx = speech_offset + last_idx
         current = _interim_context(payload, speech_lines, speech_offset, snap)
         if speech_lines:
@@ -1515,7 +1481,7 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
                     line["preview"] = {"text": pair.text, "translation": pair.translation}
     payload["mt_degraded"] = mt_state.degraded
     payload["target_lang"] = tgt
-    payload["asr_lang"] = "stream" if native_asr is not None else ASR_LANG
+    payload["asr_lang"] = ASR_LANG
 
 
 def _launch_translation(
@@ -1820,6 +1786,8 @@ def _has_unscheduled_work(payload: dict, state: SessionState, *, include_tail: b
     speech_lines = _speech_lines(payload)
     last_idx = speech_offset + len(speech_lines) - 1
     for speech_idx, ln in _translation_candidates(state, speech_lines, speech_offset, include_tail=include_tail):
+        if ln.get("same_lang") or ln.get("confirmed") is False:
+            continue
         src = (ln.get("text") or "").strip()
         if speech_idx < last_idx and _lookup_finalized(state, (tgt, _stable_line_id(ln, speech_idx)), src) is not None:
             continue
@@ -1985,11 +1953,64 @@ def _schedule_latest(lines: list[dict], state: SessionState, speech_offset: int,
     return tail_ctx.text_key in state.scheduled
 
 
+async def _translate_clause(state, ctx):
+    """Keep unfinished tokens local to this task. Publish a single exact result."""
+    key = ctx.text_key
+    try:
+        target = resolve_target_lang(ctx.source, ctx.target_lang)
+        spans = translation_route.plan(ctx.source, target)
+        parts = []
+        for span in spans:
+            # translate_one collects SSE fragments in memory and retries incomplete responses.
+            answer = await translate_one(span, target, snapshot=ctx.snapshot, stream=True)
+            if not answer:
+                return
+            parts.append(answer.strip())
+        if (ctx.revision != _journal_revision or ctx.target_lang != TARGET_LANG_FULL
+                or ctx.snapshot.cache_version != _get_glossary_snapshot().cache_version):
+            return
+        result = " ".join(parts)
+        state.remember(key, result, "")
+        state.completed += 1
+        state.dirty.set()
+    finally:
+        state.scheduled.discard(key)
+        if mt_state.degraded:
+            state.dirty.set()
+
+
+def _schedule_clauses(state, lines, offset, snap, target):
+    """Give the latest sealed clause and oldest gap fair access to the model."""
+    def queue(idx, line):
+        if line.get("same_lang") or line.get("translation") or not line.get("confirmed"):
+            return
+        ctx = _build_task_context(line, idx, line["text"].strip(), snap, target, is_committed=True)
+        if ctx.text_key in state.scheduled or ctx.text_key in state.text_translations:
+            return
+        state.scheduled.add(ctx.text_key)
+        task = asyncio.create_task(_translate_clause(state, ctx))
+        state.inflight.add(task)
+        task.add_done_callback(state.inflight.discard)
+
+    if mt_state.degraded:
+        return
+    capacity = max(2, MT_MAX_CONCURRENCY)
+    if lines and len(state.inflight) < capacity:
+        queue(offset + len(lines) - 1, lines[-1])
+    for i, line in _translation_candidates(state, lines, offset, include_tail=False):
+        if len(state.inflight) >= capacity:
+            break
+        queue(i, line)
+
+
 def schedule_translations(payload: dict, state: SessionState, *, speech_offset: int = 0) -> None:
     """Share a busy engine between the newest speech and the oldest missing translation."""
     snap = _get_glossary_snapshot()
     tgt = TARGET_LANG_FULL
     lines = _speech_lines(payload)
+    if any("confirmed" in line for line in lines):
+        _schedule_clauses(state, lines, speech_offset, snap, tgt)
+        return
     _schedule_interim(state, payload, lines, speech_offset, snap)
     live = FAST_LIVE and not state.input_ended and len(state.pending_lines) + len(lines) > 2
     if live:
@@ -2086,30 +2107,12 @@ def _build_dynamic_initial_prompt(lang: str | None) -> str:
     return " ".join(parts).strip()
 
 
-def _warm_live_model(eng) -> None:
-    """Initialize lazy CUDA kernels before the first utterance, outside the transcript."""
-    if (not FAST_LIVE or _runtime.device != "cuda" or _asr_backend != "faster-whisper"
-            or os.getenv("WLK_WARMUP_FILE")):
-        return
-    model = getattr(getattr(eng, "asr", None), "model", None)
-    if not hasattr(model, "transcribe"):
-        return
-    try:
-        segments, _ = model.transcribe(np.zeros(16000, dtype=np.float32),
-                                       language=None if ASR_LANG == "auto" else ASR_LANG,
-                                       beam_size=ASR_BEAM_SIZE, temperature=0.0, max_new_tokens=4,
-                                       word_timestamps=True, no_speech_threshold=None)
-        next(iter(segments), None)  # faster-whisper decodes lazily.
-    except Exception as exc:
-        log.warning("ASR warmup skipped (%s)", type(exc).__name__)
-
-
 def _tune_asr_engine(eng) -> None:
     """Apply onset-safe VAD coordination, anti-hallucination params, and dynamic context prompt."""
     asr = getattr(eng, "asr", None)
     if asr is None:
         return
-    use_outer_vac = bool(getattr(wlk_config, "vac", True))
+    use_outer_vac = True
     if hasattr(asr, "transcribe_kargs") and isinstance(asr.transcribe_kargs, dict):
         # WLK 外层 vac=True 时已做前置静音切割；内部再开 vad_filter=True 与
         # hallucination_silence_threshold 会双重削切句子开头，故外层开启时关闭内层 VAD。
@@ -2365,25 +2368,14 @@ def _is_loopback_url(url: str) -> bool:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global engine, _mt_client
-    if _asr_backend == "faster-whisper" and not hf_model_cached(ASR_MODEL):
-        try:
-            from core.paths import APP_DIR
-            from core.portable import migrate_host_asr_cache
-            migrate_host_asr_cache(APP_DIR, ASR_MODEL, log=log.info)
-        except Exception:
-            pass
-    if not os.getenv("HF_HUB_OFFLINE") and _asr_backend == "faster-whisper" and hf_model_cached(ASR_MODEL):
-        os.environ["HF_HUB_OFFLINE"] = "1"
-    engine = TranscriptionEngine(config=wlk_config)
-    _warm_live_model(engine)
-    _tune_asr_engine(engine)
+    engine = await asyncio.to_thread(TranscriptionEngine, ASR_MODEL)
     # 关键：本地环回端口强制禁用系统/环境变量代理，防止断网或代理失效时拦截 127.0.0.1:8080 翻译请求
     _mt_client = httpx.AsyncClient(
         timeout=httpx.Timeout(MT_TIMEOUT + 2),
         trust_env=not _is_loopback_url(MT_URL),
     )
     log.info("Engine ready: %s/%s policy=%s lang=%s denoise=%s agc=%s",
-             wlk_config.backend, wlk_config.model_size, _asr_policy, wlk_config.lan,
+             _asr_backend, ASR_MODEL, _asr_policy, ASR_LANG,
              AUDIO_DENOISE, AUDIO_AGC)
     log.info("MT endpoint: %s target=%s token_auth=%s", MT_URL, TARGET_LANG_FULL, bool(ACCESS_TOKEN))
     await asyncio.to_thread(_reload_glossary_if_needed, force=True)
@@ -2416,8 +2408,23 @@ _latest_broadcast: dict = {}
 _latest_desktop: dict = {}
 
 
+def _public_frame(payload):
+    """Provisional MT stays in memory, including when replaying older frames."""
+    out = {k: v for k, v in payload.items() if k not in ("buffer_translation", "buffer_translation_source", "buffer_streaming")}
+    # A preview is confined to the active speech tail.
+    for i in range(len(out["lines"]) - 1, -1, -1):
+        row = out["lines"][i]
+        if row.get("speaker") != -2:
+            if "preview" in row:
+                out["lines"] = out["lines"].copy()
+                out["lines"][i] = {k: v for k, v in row.items() if k != "preview"}
+            break
+    return out
+
+
 def _wire_frame(websocket: WebSocket, payload: dict, offset: int, *,
                 edits: list | None = None, tail_from: int = 0) -> dict:
+    payload = _public_frame(payload)
     if websocket.query_params.get("delta") != "1":
         return payload
     if edits and websocket.query_params.get("patches") == "1":
@@ -2437,6 +2444,7 @@ async def _broadcast_watchers(payload: dict, offset: int = 0, *,
     if payload.get("session_epoch") != _latest_broadcast.get("session_epoch"):
         offset = 0
         edits = None
+    payload = _public_frame(payload)
     _latest_broadcast = payload
     source = _active_sessions.get(payload.get("session_epoch"))
     # A journal reset must reach every viewer, regardless of source.
@@ -2514,8 +2522,8 @@ def origin_ok(websocket: WebSocket) -> bool:
 
 
 @app.get("/")
-async def index():
-    return HTMLResponse(get_inline_ui_html())
+async def index(request: Request):
+    return await subtitle_page(request)
 
 
 def _desktop_audio() -> dict | None:
@@ -2537,15 +2545,14 @@ async def health():
         "status": "ok",
         "version": __version__,
         "engine": engine is not None,
-        "backend": wlk_config.backend,
+        "backend": _asr_backend,
         "policy": _asr_policy,
-        "asr_device": _runtime.device,
+        "asr_device": "cpu",
         "fast_live": FAST_LIVE,
         "mt_stream": MT_STREAM,
-        "asr_beam_size": ASR_BEAM_SIZE,
-        "asr_model": wlk_config.model_size,
-        "asr_lang": "stream" if native_asr is not None else ASR_LANG,
-        "native_available": online_asr.available(),
+        "asr_model": ASR_MODEL,
+        "asr_lang": ASR_LANG,
+        "asr_profiles": [m for m in xasr.MODELS if online_asr.available(m)],
         "source": SOURCE_LANG_FULL,
         "target": TARGET_LANG_FULL,
         "glossary": snap.glossary_id,
@@ -2573,16 +2580,15 @@ async def health():
 async def get_config():
     snap = _get_glossary_snapshot()
     return JSONResponse({
-        "asr_lang": "stream" if native_asr is not None else ASR_LANG,
-        "native_available": online_asr.available(),
+        "asr_lang": ASR_LANG,
         "target_lang": TARGET_LANG_FULL,
         "glossary": snap.glossary_id,
         "glossary_name": snap.name,
         "glossary_count": len(snap.entries),
         "glossaries": list(_cached_glossaries_list),
-        "asr_model": wlk_config.model_size,
+        "asr_model": ASR_MODEL,
         "policy": _asr_policy,
-        "asr_device": _runtime.device,
+        "asr_device": "cpu",
         "denoise": AUDIO_DENOISE,
         "agc": AUDIO_AGC,
         "simplify_zh": SIMPLIFY_ZH,
@@ -2604,31 +2610,27 @@ async def update_config(request: Request):
     except Exception:
         return JSONResponse({"error": "invalid json"}, status_code=400)
 
-    global ASR_LANG, TARGET_LANG_FULL, AUDIO_DENOISE, AUDIO_AGC, ASR_REFINE, MT_STREAM, native_asr
+    global TARGET_LANG_FULL, AUDIO_DENOISE, AUDIO_AGC, ASR_MODEL, engine
     changed_mt_view = False
-    if "asr_lang" in data and isinstance(data["asr_lang"], str):
-        new_lang = data["asr_lang"].strip().lower()
-        if new_lang in ("stream", "auto", "zh", "en", "ja", "ko"):
-            use_native = new_lang == "stream"
-            if use_native != (native_asr is not None):
-                if sessions:
-                    return JSONResponse({"error": "请先停止收音，再切换识别引擎。"}, status_code=409)
-                try:
-                    selected = await asyncio.to_thread(online_asr.load) if use_native else None
-                except (ImportError, OSError, RuntimeError, ValueError) as exc:
-                    log.warning("Native ASR unavailable (%s)", type(exc).__name__)
-                    return JSONResponse({"error": "流式中英加载失败，已保留原识别引擎。"}, status_code=503)
-                if sessions:
-                    return JSONResponse({"error": "收音已经开始，请停收后再切换。"}, status_code=409)
-                native_asr = selected
-            if not use_native:
-                ASR_LANG = new_lang
-                wlk_config.lan = new_lang
-                asr = getattr(engine, "asr", None) if engine else None
-                if asr is not None and hasattr(asr, "original_language"):
-                    asr.original_language = None if new_lang == "auto" else new_lang
-                if asr is not None and hasattr(asr, "cfg") and hasattr(asr.cfg, "language"):
-                    asr.cfg.language = new_lang
+    if not isinstance(data, dict):
+        return JSONResponse({"error": "设置格式无效。"}, status_code=400)
+    if "asr_model" in data and data["asr_model"] != ASR_MODEL:
+        model = data["asr_model"]
+        if model not in xasr.MODELS:
+            return JSONResponse({"error": "识别档位无效。"}, status_code=400)
+        if sessions or _engine_lock.locked():
+            return JSONResponse({"error": "请先停止收音，再切换识别档位。"}, status_code=409)
+        async with _engine_lock:
+            if not online_asr.available(model):
+                return JSONResponse({"error": "请在启动配置中下载所选识别档位。"}, status_code=409)
+            engine = None
+            try:
+                engine = await asyncio.to_thread(TranscriptionEngine, model)
+            except (ImportError, OSError, RuntimeError, ValueError):
+                log.exception("Unable to switch X-ASR profile")
+                engine = await asyncio.to_thread(TranscriptionEngine, ASR_MODEL)
+                return JSONResponse({"error": "切换失败，已恢复原档位。"}, status_code=503)
+            ASR_MODEL = model
     if "target_lang" in data and isinstance(data["target_lang"], str):
         tgt = data["target_lang"].strip()
         if tgt and tgt != TARGET_LANG_FULL:
@@ -2644,10 +2646,6 @@ async def update_config(request: Request):
         AUDIO_DENOISE = bool(data["denoise"])
     if "agc" in data:
         AUDIO_AGC = bool(data["agc"])
-    if "asr_refine" in data:
-        ASR_REFINE = bool(data["asr_refine"]) and bool(REFINE_URL)
-    if isinstance(data.get("mt_stream"), bool):
-        MT_STREAM = data["mt_stream"]
     if changed_mt_view:
         _notify_active_sessions()
     log.info(
@@ -2657,8 +2655,8 @@ async def update_config(request: Request):
     return JSONResponse({
         "ok": True,
         "mt_stream": MT_STREAM,
-        "asr_lang": "stream" if native_asr is not None else ASR_LANG,
-        "native_available": online_asr.available(),
+        "asr_lang": ASR_LANG,
+        "asr_model": ASR_MODEL,
         "target_lang": TARGET_LANG_FULL,
         "glossary": snap.glossary_id,
         "glossary_name": snap.name,
@@ -3023,6 +3021,9 @@ def _backfill_history(state: SessionState, edits: list | None) -> int:
 def _update_frame(state: SessionState, frame: dict, *, edits: list | None = None) -> int | None:
     """Commit the mutable suffix. Return the first output index to replace, or None for a repeat."""
     fill_translations(frame, state, speech_offset=state.fixed_speech)
+    if any("confirmed" in line for line in frame["lines"]):
+        for key in ("buffer_translation", "buffer_translation_source", "buffer_streaming"):
+            frame.pop(key, None)
     offset = _backfill_history(state, edits) if state.pending_lines else len(state.fixed_lines)
     state.latest_payload = {**frame, "lines": state.fixed_lines + frame["lines"]}
     sig = _payload_signature(frame)
@@ -3162,15 +3163,13 @@ async def websocket_endpoint(websocket: WebSocket):
     if not token_ok(websocket):
         await websocket.close(code=4401, reason="invalid token")
         return
-    if sessions >= MAX_SESSIONS:
+    if sessions >= MAX_SESSIONS or _engine_lock.locked():
         await websocket.close(code=1013, reason="session limit reached")
         return
     sessions += 1
     # Never prime a new recording with the previous meeting's last sentence.
     _recent_context_tail = ""
 
-    session_language = websocket.query_params.get("language", ASR_LANG)
-    session_context = websocket.query_params.get("context") or None
     diarizer = SpeakerDiarizer(enable=SPEAKER_DIARIZATION)
     log.info("[说话人] 分辨模式：%s", diarizer.mode)
     state = SessionState(epoch=journal.start_recording(), diarizer=diarizer)
@@ -3183,21 +3182,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
     try:
         try:
-            if native_asr is not None:
-                processor = online_asr.OnlineProcessor(native_asr)
-            else:
-                # 注：WLK 0.2.19 的 AudioProcessor 收到 transcription_engine 实例后，
-                # 会忽略 language/mode/context 等额外 kwargs（不报错，但也不生效）。
-                # 识别语言实际取自服务端 config.lan（ASR_LANG），详见 README 已知约束。
-                processor = AudioProcessor(
-                    transcription_engine=engine,
-                    language=session_language,
-                    mode="full",
-                    context=session_context,
-                )
-                install_vac_preroll(processor)
-                install_tail_flush(processor)
-                install_live_window(processor)
+            processor = AudioProcessor(recognizer=engine)
         except ValueError as exc:
             await websocket.accept()
             await websocket.send_json({"type": "error", "error": str(exc)})
@@ -3206,11 +3191,9 @@ async def websocket_endpoint(websocket: WebSocket):
 
         await websocket.accept()
         await websocket.send_json({
-            "type": "config", "useAudioWorklet": bool(wlk_config.pcm_input),
+            "type": "config", "useAudioWorklet": True,
             "mode": "full",
-            # WLK 0.2.19 未实现 context 提示，不能向前端宣称支持（原表述不实）。
-            "context": {"supported": False, "maxCharacters": 0,
-                        "backend": wlk_config.backend},
+            "context": {"supported": False, "maxCharacters": 0, "backend": _asr_backend},
         })
         stop = asyncio.Event()
         preprocessor = AudioPreprocessor(denoise=AUDIO_DENOISE, agc=AUDIO_AGC)
@@ -3254,7 +3237,7 @@ async def websocket_endpoint(websocket: WebSocket):
             # Deliver a complete snapshot to passive viewers before acknowledging it.
             await _broadcast_watchers(payload)
             try:
-                await websocket.send_json(payload)
+                await websocket.send_json(_public_frame(payload))
                 incomplete = sum(1 for ln in payload["lines"] if ln.get("speaker") != -2
                                  and ln.get("text") and not ln.get("translation") and not ln.get("same_lang"))
                 await websocket.send_json({"type": "ready_to_stop", "untranslated": incomplete})
@@ -3292,14 +3275,15 @@ async def websocket_endpoint(websocket: WebSocket):
 
 
 async def _stream_results(websocket, results_generator, state: SessionState):
-    """Consume WLK frames; push source text immediately, translate in background."""
-    reader = FrameReader()
+    """Push X-ASR source changes immediately, translate sealed clauses in the background."""
     try:
         async for response in results_generator:
-            payload = reader.read(response)
+            # X-ASR owns immutable history rows. Constructing a legacy reader here
+            # can import WhisperLiveKit and Torch after the microphone has opened.
+            payload = response.to_dict()
             async with state.send_lock:
                 raw_lines = payload.get("lines") or []
-                # WLK sends the full transcript, including the still-growing tail.
+                # A stream includes the current growing clause.
                 # Count through the last speech line, leaving trailing silence out of the boundary.
                 state.raw_line_count = len(raw_lines)
                 while state.raw_line_count and raw_lines[state.raw_line_count - 1].get("speaker") == -2:

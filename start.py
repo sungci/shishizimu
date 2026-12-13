@@ -25,8 +25,10 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 from core.asr_runtime import (
-    WHISPER_MODEL_SHA256, default_whisper_cache_dir, models_ready, sha256_matches,
+    WHISPER_MODEL_SHA256, default_whisper_cache_dir, sha256_matches,
 )
+from core import xasr
+from core.paths import model_dir
 from core.env import load_env
 from core.hardware import detect, describe
 from core.paths import (
@@ -39,13 +41,9 @@ MT_PORT = 8080
 REFINE_PORT = 8081
 SUB_PORT = 8000
 
-# 首次下载 ASR 模型的醒目提示 + 等待期心跳文案（体验优化）。
-# 461MB 模型在首次启动 03_server.py 时由 WhisperLiveKit 内部下载，若无提示
-# 用户易把缓慢进度条误判为卡死而按 Ctrl+C，故前置说明并在等待期打印心跳。
 ASR_FIRST_DOWNLOAD_HINT = (
-    "[提示] 首次启动可能需要下载语音识别模型（small 约 460MB），"
-    "耗时取决于模型和网络，可按 Ctrl+C 取消。"
-    "已下载部分会缓存，中断后重跑可续装。"
+    "[提示] X-ASR 单个档位约 134 MB，校验通过后使用本地缓存。"
+    "下载时可按 Ctrl+C 取消。"
 )
 # 阶段感知心跳文案（体验优化）。
 # 实测：模型已缓存时，03_server.py 从打印 "SimulStreaming will use ..."（约 8s）
@@ -73,7 +71,7 @@ CUBLAS_WARMUP_FRIENDLY = (
     "不影响字幕功能，仅首次识别可能略慢。"
 )
 SUB_READY_NOTE = (
-    "[ok]   subtitle service ready（如需更高识别精度可安装 CUDA 版 torch，非必需）"
+    "[ok]   subtitle service ready（X-ASR 中英流式识别已就绪）"
 )
 
 # 进入抑制窗口的匹配条件：warmup 失败 + cublas 相关（只抑制这一特定模式）。
@@ -522,8 +520,8 @@ def build_env(args, asr_model: str, *, gpu: bool = False) -> dict:
         # 强制子进程 Python 以 UTF-8 输出日志，避免中文 Windows 下 GBK 日志乱码。
         "PYTHONIOENCODING": "utf-8",
         "SOURCE_LANG": env.get("SOURCE_LANG", "中文"),
-        "TARGET_LANG": env.get("TARGET_LANG", "英语"),
-        "ASR_LANG": env.get("ASR_LANG", "zh"),
+        "TARGET_LANG": env.get("TARGET_LANG", "简体中文"),
+        "ASR_LANG": "auto",
         "ASR_MODEL": env.get("ASR_MODEL", asr_model),
         "MT_URL": env.get("MT_URL", f"http://127.0.0.1:{MT_PORT}/v1/chat/completions"),
         "HOST": env.get("HOST", "127.0.0.1"),
@@ -629,19 +627,28 @@ def _process_identity(pid: int) -> tuple[str, str] | None:
     """Return the process creation marker and executable, or None if unverified."""
     try:
         if is_windows():
-            out = subprocess.check_output(
-                [
-                    "powershell", "-NoProfile", "-Command",
-                    "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
-                    f"Get-CimInstance Win32_Process -Filter 'ProcessId={pid}' | "
-                    "Select-Object CreationDate, ExecutablePath | ConvertTo-Json -Compress",
-                ],
-                encoding="utf-8", stderr=subprocess.DEVNULL,
-                creationflags=subprocess.CREATE_NO_WINDOW, timeout=4,
-            )
-            data = json.loads(out)
-            created, exe = data["CreationDate"], data["ExecutablePath"]
-            return (created, exe) if created and exe else None
+            # Five PowerShell/CIM launches per startup used to block the ready
+            # signal even after the service was already listening.
+            import ctypes as ct
+            from ctypes import wintypes as wt
+
+            api = ct.WinDLL("kernel32", use_last_error=True)
+            api.OpenProcess.restype = wt.HANDLE
+            handle = wt.HANDLE(api.OpenProcess(0x1000, False, pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return None
+            try:
+                ticks = [wt.FILETIME() for _ in range(4)]
+                if not api.GetProcessTimes(handle, *(ct.byref(t) for t in ticks)):
+                    return None
+                path = ct.create_unicode_buffer(32768)
+                size = wt.DWORD(len(path))
+                if not api.QueryFullProcessImageNameW(handle, 0, path, ct.byref(size)):
+                    return None
+                created = (ticks[0].dwHighDateTime << 32) | ticks[0].dwLowDateTime
+                return str(created), path.value
+            finally:
+                api.CloseHandle(handle)
 
         if sys.platform.startswith("linux"):
             proc = Path("/proc") / str(pid)
@@ -755,7 +762,13 @@ def main():
             sys.exit(2)
         print(f"\n[mt]    {server}\n[model] {gguf}", flush=True)
 
-    env = build_env(args, rec["asr_model"], gpu=hw.has_nvidia)
+    env = build_env(args, xasr.DEFAULT, gpu=hw.has_nvidia)
+    if env["ASR_MODEL"] not in xasr.MODELS:
+        env["ASR_MODEL"] = xasr.DEFAULT
+    env.update(ASR_LANG="auto", ASR_DEVICE="cpu", ASR_REFINE="0", REFINE_TIER="none", REFINE_URL="")
+    env.setdefault("FAST_LIVE", "1")
+    if not args.only_mt:
+        xasr.ensure(model_dir(), env["ASR_MODEL"])
     print(
         f"[cfg]  ASR_MODEL={env['ASR_MODEL']} | ASR_LANG={env['ASR_LANG']} | TARGET_LANG={env['TARGET_LANG']}",
         flush=True,
@@ -795,54 +808,11 @@ def main():
                 raise SystemExit(3)
             print("[ok]   MT engine ready", flush=True)
 
-        refine_spec = None
         if not args.only_mt:
-            refine_spec = resolve_refine_launch(
-                env,
-                hw,
-                mt_port=mt_port,
-                sub_port=sub_port,
-                mt_tier=rec["tier"],
-                explicit_server=args.llama_server or (server if not args.no_mt else ""),
-            )
-        if refine_spec is not None:
-            ref_server, ref_gguf, ref_port, ref_ngl = refine_spec
-            ref_model_arg, ref_cwd = llama_model_launch_args(ref_gguf)
-            ref_cmd = [
-                ref_server, "-m", ref_model_arg, "--host", "127.0.0.1", "--port", str(ref_port),
-                "-ngl", str(ref_ngl), "-c", "2048", "-np", "1",
-                "-ctk", "q8_0", "-ctv", "q8_0", "--jinja", "--temp", "0.2",
-            ]
-            print(f"[ref]  {Path(ref_gguf).name} (port {ref_port}, ngl={ref_ngl})", flush=True)
-            ref_proc = subprocess.Popen(
-                ref_cmd, cwd=str(ref_cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                env=env, creationflags=flags,
-            )
-            children.append(ref_proc)
-            record_managed_pids([os.getpid(), *(c.pid for c in children)])
-            threading.Thread(target=stream, args=(ref_proc, "refine"), daemon=True).start()
-            print(f"[wait] Refine engine on :{ref_port} ...", flush=True)
-            if not wait_health(f"http://127.0.0.1:{ref_port}/health", ref_proc, args.wait):
-                print("[warn] 内置润色引擎启动失败，已自动回退为直译模式。", flush=True)
-                if ref_proc.poll() is None:
-                    ref_proc.terminate()
-                children.remove(ref_proc)
-                env["ASR_REFINE"] = "0"
-                env["REFINE_URL"] = ""
-            else:
-                print("[ok]   Refine engine ready", flush=True)
-
-        if not args.only_mt:
-            # 首次下载 ASR 模型时，前置醒目提示并在等待期打印心跳，避免误判卡死。
             asr_model = env["ASR_MODEL"]
-            asr_cached = models_ready(asr_model, env.get("ASR_POLICY", "auto"))
-            apply_asr_cache_env(env, asr_cached)
-            first_dl_min = 480 if "large" in asr_model else 240
-            sub_timeout = subtitle_wait_timeout(args.wait, asr_cached, first_download_min=first_dl_min)
-            if not asr_cached:
-                print(ASR_FIRST_DOWNLOAD_HINT, flush=True)
-            else:
-                print(f"[asr]  ASR 模型 ({asr_model}) 已完整缓存，启用本地快速加载", flush=True)
+            asr_cached = True
+            sub_timeout = args.wait
+            print(f"[asr] X-ASR {asr_model} · CPU · 中英流式识别", flush=True)
             tracker = StageTracker()
             sub = subprocess.Popen([sys.executable, "-u", "03_server.py"], cwd=APP_DIR,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

@@ -56,14 +56,14 @@ class TestBuildEnv(unittest.TestCase):
         with mock.patch.dict(os.environ, custom, clear=False):
             env = start.build_env(None, "small")
         for key, value in custom.items():
-            self.assertEqual(env.get(key), value, f"{key} 原有值应被保留")
+            self.assertEqual(env.get(key), "auto" if key == "ASR_LANG" else value)
 
     def test_defaults_when_env_missing(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             env = start.build_env(None, "small")
         self.assertEqual(env["SOURCE_LANG"], "中文")
-        self.assertEqual(env["TARGET_LANG"], "英语")
-        self.assertEqual(env["ASR_LANG"], "zh")
+        self.assertEqual(env["TARGET_LANG"], "简体中文")
+        self.assertEqual(env["ASR_LANG"], "auto")
         self.assertEqual(env["ASR_MODEL"], "small")
         self.assertEqual(env["HOST"], "127.0.0.1")
         self.assertEqual(env["PORT"], "8000")
@@ -286,7 +286,7 @@ class TestSubtitleWaitTimeout(unittest.TestCase):
 class TestHintsAndHeartbeat(unittest.TestCase):
     def test_first_download_hint_content(self):
         hint = start.ASR_FIRST_DOWNLOAD_HINT
-        self.assertIn("460MB", hint)
+        self.assertIn("134 MB", hint)
         self.assertIn("Ctrl+C", hint)
         self.assertIn("缓存", hint)
 

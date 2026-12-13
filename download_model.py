@@ -12,7 +12,6 @@ import argparse
 import io
 import os
 import re
-import sys
 import time
 import urllib.error
 import urllib.request
@@ -659,8 +658,8 @@ def main():
     ap.add_argument("--model", choices=["auto", "1.8b", "7b"], default="auto")
     ap.add_argument("--refine", choices=["1.5b", "3b"], default="",
                     help="download built-in Qwen2.5 GGUF refine model instead of MT model")
-    ap.add_argument("--asr", default="",
-                    help="download faster-whisper ASR model (e.g. small, medium, large-v3-turbo)")
+    ap.add_argument("--asr", default="", choices=["x-asr-160", "x-asr-480"],
+                    help="download X-ASR bilingual streaming INT8 model")
     ap.add_argument("--speaker", action="store_true",
                     help="download lightweight 3D-Speaker CAMP++ ONNX model (~27MB)")
     ap.add_argument("--source", choices=["auto", "mirror", "official"],
@@ -680,7 +679,8 @@ def main():
         return
     if args.asr:
         print(f"[*] Target ASR: {args.asr}\n[*] Source mode: {source}", flush=True)
-        got = download_asr_model(args.asr.strip(), source, force=args.force)
+        from core import xasr
+        got = xasr.ensure(model_dir(), args.asr)
         if got is None:
             raise SystemExit(f"Abort: ASR model {args.asr} download failed.")
         return

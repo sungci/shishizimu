@@ -1,7 +1,7 @@
 """轻量离线说话人分辨（Diarization）：优先轻量声纹 ONNX 模型，缺失时自动降级纯声学特征聚类。
 
 设计目标：
-1. 零重型依赖：仅使用已有的 numpy / onnxruntime（及可选 torchaudio），无需 pyannote / nemo。
+1. 声纹只依赖 numpy 和 onnxruntime，无需单独的语音识别引擎。
 2. 自动降级组合：
    - 方案 B（优先）：检测到 models/speaker-campplus.onnx 时，用 onnxruntime CPU 提取 192 维双语声纹。
    - 方案 A（兜底）：离线或未下载 ONNX 模型时，自动无感退化为本地声学频谱+基频特征聚类，绝不阻塞启动。
@@ -48,60 +48,25 @@ def _l2_normalize(vec: np.ndarray) -> np.ndarray:
     return (v / norm).astype(np.float32)
 
 
-def _numpy_fbank_80(wav: np.ndarray, sample_rate: int = SAMPLE_RATE) -> np.ndarray:
-    """纯 NumPy 提取 80 维 25ms/10ms 近似 Kaldi Fbank，作为无 torchaudio 时的兜底。"""
-    n_fft = 512
-    win_len = int(0.025 * sample_rate)
-    hop_len = int(0.010 * sample_rate)
-    if wav.size < win_len:
-        wav = np.pad(wav, (0, win_len - wav.size))
-
-    # Pre-emphasis + Hamming/Povey-like window
-    x = np.append(wav[0], wav[1:] - 0.97 * wav[:-1]).astype(np.float32)
-    num_frames = 1 + max(0, (x.size - win_len) // hop_len)
-    indices = np.arange(win_len)[None, :] + (np.arange(num_frames)[:, None] * hop_len)
-    frames = x[indices]
-    frames = frames - frames.mean(axis=1, keepdims=True)
-    window = np.hanning(win_len).astype(np.float32)
-    frames = frames * window[None, :]
-    spec = np.fft.rfft(frames, n=n_fft, axis=1)
-    power = (spec.real ** 2 + spec.imag ** 2).astype(np.float32)
-
-    low_mel = 2595.0 * np.log10(1.0 + 20.0 / 700.0)
-    high_mel = 2595.0 * np.log10(1.0 + (sample_rate / 2.0 - 200.0) / 700.0)
-    mel_pts = np.linspace(low_mel, high_mel, 80 + 2)
-    hz_pts = 700.0 * (10.0 ** (mel_pts / 2595.0) - 1.0)
-    bins = np.floor((n_fft + 1) * hz_pts / sample_rate).astype(int)
-
-    fb = np.zeros((80, n_fft // 2 + 1), dtype=np.float32)
-    for m in range(1, 81):
-        left, center, right = bins[m - 1], bins[m], bins[m + 1]
-        if center > left:
-            fb[m - 1, left:center] = (np.arange(left, center) - left) / (center - left)
-        if right > center:
-            fb[m - 1, center:right] = (right - np.arange(center, right)) / (right - center)
-
-    mel_e = np.maximum(power @ fb.T, 1e-6)
-    return np.log(mel_e).astype(np.float32)
-
-
 def extract_kaldi_fbank(wav: np.ndarray, sample_rate: int = SAMPLE_RATE) -> np.ndarray:
-    """提取 CMN 归一化后的 80 维 Fbank 特征 [T, 80]。"""
-    try:
-        import torch
-        import torchaudio  # type: ignore[import-not-found]
-
-        wf = torch.from_numpy(np.asarray(wav, dtype=np.float32)).unsqueeze(0)
-        fb = torchaudio.compliance.kaldi.fbank(
-            wf,
-            num_mel_bins=80,
-            sample_frequency=sample_rate,
-            dither=0.0,
-        ).numpy()
-    except Exception:
-        fb = _numpy_fbank_80(wav, sample_rate=sample_rate)
-    fb = fb - fb.mean(axis=0, keepdims=True)
-    return fb.astype(np.float32)
+    """Kaldi-style log Mel energies, 25 ms Povey window, 10 ms stride, no dither."""
+    width, hop = sample_rate // 40, sample_rate // 100
+    x = np.asarray(wav, dtype=np.float32)
+    if x.size < width:
+        x = np.pad(x, (0, width - x.size))
+    frames = np.lib.stride_tricks.sliding_window_view(x, width)[::hop].copy()
+    frames -= frames.mean(axis=1, keepdims=True)
+    frames[:, 1:] -= 0.97 * frames[:, :-1]
+    frames[:, 0] *= 0.03
+    frames *= np.hanning(width) ** .85
+    size = 1 << (width - 1).bit_length()
+    power = np.abs(np.fft.rfft(frames, n=size)) ** 2
+    frequencies = np.log1p(np.fft.rfftfreq(size, 1 / sample_rate) / 700)
+    mel = np.linspace(np.log1p(20 / 700), frequencies[-1], 82)
+    step = mel[1] - mel[0]
+    filters = np.maximum(0, 1 - np.abs(mel[1:-1, None] - frequencies) / step)
+    fb = np.log(np.maximum(power @ filters.T.astype(np.float32), np.finfo(np.float32).eps))
+    return (fb - fb.mean(axis=0, keepdims=True)).astype(np.float32)
 
 
 class OnnxSpeakerEmbedder:
@@ -112,7 +77,8 @@ class OnnxSpeakerEmbedder:
 
         opts = ort.SessionOptions()
         cpu_cnt = os.cpu_count() or 4
-        opts.intra_op_num_threads = num_threads if num_threads is not None else min(4, max(1, cpu_cnt))
+        opts.intra_op_num_threads = num_threads if num_threads is not None else min(2, max(1, cpu_cnt))
+        opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
         opts.inter_op_num_threads = 1
         self.model_path = Path(model_path)
         self._sess = ort.InferenceSession(
@@ -389,15 +355,21 @@ class SpeakerDiarizer:
             if t0 is None or t1 is None:
                 continue
             dur = max(0.0, t1 - t0)
-            is_last = idx == len(lines) - 1
-            # 已提交的非尾句同时按 (start, end) 与文本前缀锁定，避免 ±1s 估算偏移引发说话人跳变
+            # Native streaming rows are revised many times per second. Training
+            # centroids on each prefix splits one voice into several IDs.
+            native = "confirmed" in line
+            if native and (not line["confirmed"] or dur < 1.2):
+                line["speaker"] = self._last_speaker
+                continue
+            is_last = not native and idx == len(lines) - 1
+            # Only legacy rolling windows need a fallback text key.
             exact_key = f"{t0:.1f}-{t1:.1f}"
             if exact_key in self._assigned:
                 spk = self._assigned[exact_key]
                 line["speaker"] = spk
                 self._last_speaker = spk
                 continue
-            text_key = text[:64] if (not is_last and len(text) >= 12) else ""
+            text_key = text[:64] if (not native and not is_last and len(text) >= 12) else ""
             if text_key and text_key in self._text_speakers:
                 spk = self._text_speakers[text_key]
                 self._assigned[exact_key] = spk

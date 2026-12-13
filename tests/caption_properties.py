@@ -82,39 +82,16 @@ def finite_model():
         from core.portable import resolve_quality_preset
 
         hw = Hardware(ram, gpu, 8, 4, "win32")
-        explicit = resolve_quality_preset("fast", hw, explicit_asr="medium", explicit_tier="7b")
-        check("H02_explicit_model", not hw.has_nvidia and explicit == ("medium", "7b"), [ram, gpu])
+        explicit = resolve_quality_preset("fast", hw, explicit_asr="x-asr-480", explicit_tier="7b")
+        check("H02_explicit_model", not hw.has_nvidia and explicit == ("x-asr-480", "7b"), [ram, gpu])
 
 
 def warmup(srv):
-    for fast, device, backend, custom in it.product(
-        (True, False), ("cpu", "cuda"), ("faster-whisper", "whisper"), ("", "custom.wav")
-    ):
-        calls = []
-
-        def decode(audio, **options):
-            def lazy():
-                calls.append((len(audio), bool(audio.any()), options["beam_size"]))
-                yield "ignored"
-
-            return lazy(), None
-
-        eng = NS(asr=NS(model=NS(transcribe=decode)))
-        with (
-            patch.object(srv, "FAST_LIVE", fast),
-            patch.object(srv, "_runtime", NS(device=device)),
-            patch.object(srv, "_asr_backend", backend),
-            patch.dict(os.environ, {"WLK_WARMUP_FILE": custom}),
-        ):
-            before = srv._recent_context_tail
-            srv._warm_live_model(eng)
-            expected = fast and device == "cuda" and backend == "faster-whisper" and not custom
-            check(
-                "H03_local_warmup",
-                calls == ([(16000, False, srv.ASR_BEAM_SIZE)] if expected else [])
-                and srv._recent_context_tail == before,
-                [fast, device, backend, custom],
-            )
+    from core import translation_route as route
+    for tech, phrase in it.product(("API", "CPU", "USB", "GPU", "SDK"), ("", " please try again")):
+        text = "今天我们测试" + tech + phrase + "。"
+        spans = route.plan(text, "简体中文")
+        check("H03_routing", bool(spans) == bool(phrase) and route.plan(text, "英语") == (text,), text)
 
 
 def inputs():
