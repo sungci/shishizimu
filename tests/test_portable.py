@@ -151,29 +151,23 @@ class TestDesktopAppHelpers(unittest.TestCase):
                 "ASR_MODEL=medium\nASR_LANG=en\nTARGET_LANG=简体中文\nPORT=8010\nAUDIO_DENOISE=0\n",
                 encoding="utf-8",
             )
-            cfg = desktop_app.read_ui_env_settings(inst)
-            self.assertEqual(
-                cfg,
-                {
-                    "ASR_MODEL": "medium",
-                    "ASR_LANG": "en",
-                    "TARGET_LANG": "简体中文",
-                    "PORT": "8010",
-                    "AUDIO_DENOISE": "0",
-                    "ASR_REFINE": "0",
-                    "REFINE_TIER": "none",
-                    "REFINE_MODEL": "",
-                },
-            )
+            cfg = desktop_app.read_env_dict(inst / ".env")
+            self.assertEqual(cfg["PORT"], "8010")
+            self.assertEqual(cfg["ASR_MODEL"], "medium")
+            form = desktop_app.web_setup.defaults({}, inst)
+            self.assertEqual(form["target_lang"], "简体中文")
+            self.assertEqual(form["asr_lang"], "en")
+            self.assertFalse(form["denoise"])
+            self.assertEqual(form["refine_tier"], "none")
+            self.assertNotIn("PORT", form)
 
-    def test_subtitle_page_url_maps_audio_source(self):
+    def test_web_form_maps_audio_source(self):
         self.assertEqual([k for k, _ in portable.AUDIO_SOURCE_CHOICES], ["agent_mix", "mic", "mix"])
         self.assertEqual(portable.normalize_audio_source("tab"), "mix")
         self.assertEqual(portable.normalize_audio_source("unknown"), "agent_mix")
-        self.assertEqual(desktop_app.subtitle_page_url(8000, "agent_mix"), "http://localhost:8000/subtitle?source=agent&autostart=1")
-        self.assertEqual(desktop_app.subtitle_page_url(8000, "mic"), "http://localhost:8000/subtitle?source=mic&autostart=1")
-        self.assertEqual(desktop_app.subtitle_page_url(8000, "mix"), "http://localhost:8000/subtitle?source=mix&autostart=0")
-        self.assertEqual(desktop_app.subtitle_page_url(8000, "tab"), "http://localhost:8000/subtitle?source=mix&autostart=0")
+        for source in ("agent_mix", "mic", "mix", "tab"):
+            form = desktop_app.web_setup.defaults({"audio_source": source}, ROOT)
+            self.assertEqual(form["audio_source"], "mix" if source == "tab" else source)
 
     def test_desktop_agent_command_is_accepted_by_audio_agent(self):
         from audio_agent import parse_args
@@ -309,34 +303,24 @@ class TestDesktopAppHelpers(unittest.TestCase):
         self.assertEqual(cmd[:4], ["taskkill", "/PID", "4242", "/T"])
         fake_proc.terminate.assert_not_called()
 
-    def test_build_model_specs_summary_displays_concrete_models_and_device(self):
+    def test_web_probe_displays_concrete_models_and_device(self):
         from core.hardware import Hardware
-        hw = Hardware(ram_gb=32.0, gpu_name="NVIDIA GeForce RTX 4060", vram_gb=8.0, cpu_cores=16, platform="win32")
-        rows = dict(
-            desktop_app.build_model_specs_summary(
-                hw,
-                asr_model="large-v3-turbo",
-                tier="1.8b",
-                refine_tier="1.5b",
-                target_lang="双语互译",
-                asr_ready=True,
-                mt_ready=False,
-                refine_ready=True,
-            )
-        )
-        self.assertIn("large-v3-turbo", rows["语音识别模型："])
-        self.assertIn("[已就绪]", rows["语音识别模型："])
-        self.assertIn("Hy-MT3-1.8B Q4_K_M", rows["离线翻译模型："])
-        self.assertIn("[待准备]", rows["离线翻译模型："])
-        self.assertIn("Qwen2.5-1.5B-Instruct Q4_K_M", rows["内置润色模型："])
-        self.assertIn("RTX 4060", rows["运行算力环境："])
-
-        rows_no_mt = dict(
-            desktop_app.build_model_specs_summary(
-                hw, asr_model="small", tier="1.8b", refine_tier="none", target_lang="不翻译"
-            )
-        )
-        self.assertIn("未启用", rows_no_mt["离线翻译模型："])
+        hw = Hardware(ram_gb=32.0, gpu_name="NVIDIA GeForce RTX 4060", vram_gb=8.0,
+                      cpu_cores=16, platform="win32")
+        form = desktop_app.web_setup.defaults({"custom_asr": "large-v3-turbo",
+                                               "custom_tier": "1.8b", "refine_tier": "1.5b"}, ROOT)
+        report = mock.Mock(missing_packages=[], gguf_path=None)
+        with mock.patch.object(portable, "detect", return_value=hw), \
+                mock.patch.object(portable, "quick_check_installation", return_value=(True, [])), \
+                mock.patch.object(portable, "probe_environment", return_value=report):
+            result = desktop_app.web_setup.probe(form)
+        self.assertEqual(result["asr_model"], "large-v3-turbo")
+        self.assertEqual(result["tier"], "1.8b")
+        self.assertEqual(result["refine_tier"], "1.5b")
+        self.assertTrue(result["asr_ready"] and result["refine_ready"])
+        self.assertFalse(result["mt_ready"])
+        self.assertIn("翻译模型", result["missing"])
+        self.assertIn("RTX 4060", result["hardware"])
 
 
 class TestFreshPcResilience(unittest.TestCase):

@@ -42,7 +42,8 @@ WANTED = (
     "get_terms_prompt",
     "_day_period_hint",
     "build_prompt",
-    "line_key",
+    "_stable_line_id",
+    "_text_cache_key",
 )
 
 
@@ -106,16 +107,24 @@ PURE = load_pure_functions()
 
 
 class TestLineKey(unittest.TestCase):
-    def test_line_key_uses_start_and_text(self):
-        self.assertEqual(PURE["line_key"]({"start": 1.5, "text": "你好"}, "你好"), "1.5|你好")
+    def test_translation_key_includes_exact_source_language_and_glossary(self):
+        key = PURE["_text_cache_key"]
+        base = key("你好", target_lang="英语", version="交通")
+        self.assertNotEqual(base, key("你好！", target_lang="英语", version="交通"))
+        self.assertNotEqual(base, key("你好", target_lang="日语", version="交通"))
+        self.assertNotEqual(base, key("你好", target_lang="英语", version="建筑"))
+        self.assertNotEqual(key("b|c", target_lang="英语", version="a"),
+                            key("c", target_lang="英语", version="a|b"))
 
-    def test_line_key_with_missing_start(self):
-        self.assertEqual(PURE["line_key"]({"text": "hello"}, "hello"), "|hello")
+    def test_line_id_with_missing_start(self):
+        identity = PURE["_stable_line_id"]
+        self.assertNotEqual(identity({"text": "hello"}, 1), identity({"text": "hello"}, 2))
+        self.assertNotEqual(identity({"start": 0}, 1), identity({}, 0))
 
-    def test_line_key_distinguishes_same_text_different_start(self):
-        key_a = PURE["line_key"]({"start": 1, "text": "相同"}, "相同")
-        key_b = PURE["line_key"]({"start": 2, "text": "相同"}, "相同")
-        self.assertNotEqual(key_a, key_b)
+    def test_line_id_distinguishes_same_text_different_start(self):
+        identity = PURE["_stable_line_id"]
+        self.assertNotEqual(identity({"start": 1, "text": "相同"}, 0),
+                            identity({"start": 2, "text": "相同"}, 0))
 
 
 class TestGetTermsPrompt(unittest.TestCase):

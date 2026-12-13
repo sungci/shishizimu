@@ -3,7 +3,7 @@ Hy MT3 subtitle server v3 = embedded WhisperLiveKit (ASR) + async translation ba
 
 v3 review fixes (2026-11-28):
   F1  translation no longer blocks the ASR result loop (async task + backfill)
-  F2  per-session translation cache keyed by (start, text); bounded
+  F2  bounded per-session cache keyed by language, glossary version and exact text
   F3  MT circuit breaker + retry + latency metrics (observability)
   F4  loopback-only CORS + optional access token (CSWSH mitigation)
   F5  hot-reloadable glossary via /terms (feedback loop)
@@ -13,14 +13,15 @@ Official UI renders `lines[].translation`; it needs no modification.
 """
 import asyncio
 import hashlib
-import json
 import logging
+import math
 import os
 import re
 import secrets
 import sys
 import threading
 import time
+import unicodedata
 from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -133,8 +134,8 @@ ACTIVE_GLOSSARY = normalize_glossary_id(
     os.getenv("GLOSSARY") or (Path(TERMS_FILE).stem if os.getenv("TERMS_FILE") else DEFAULT_GLOSSARY_ID),
     fallback=DEFAULT_GLOSSARY_ID,
 )
-CACHE_MAX = int(os.getenv("CACHE_MAX", "300"))
-FINALIZED_CACHE_MAX = int(os.getenv("FINALIZED_CACHE_MAX", "20000"))
+CACHE_MAX = max(1, int(os.getenv("CACHE_MAX", "300")))
+FINALIZED_CACHE_MAX = max(1, int(os.getenv("FINALIZED_CACHE_MAX", "20000")))
 GLOSSARY_WATCH_INTERVAL = float(os.getenv("GLOSSARY_WATCH_INTERVAL", "2.0"))
 MAX_SESSIONS = int(os.getenv("MAX_SESSIONS", "2"))
 FRAME_THRESHOLD = int(os.getenv("FRAME_THRESHOLD", "18"))
@@ -441,12 +442,6 @@ async def _glossary_watch_loop(stop_event: asyncio.Event) -> None:
             _notify_active_sessions()
 
 
-def parse_terms_entries() -> list[dict[str, str]]:
-    """Return structured glossary entries from active glossary."""
-    snap = _reload_glossary_if_needed()
-    return [dict(e) for e in snap.entries]
-
-
 def get_terms_prompt(
     source_text: str | None = None,
     target_lang: str | None = None,
@@ -707,6 +702,8 @@ async def translate_one(
                 r = await _mt_client.post(MT_URL, json=payload, timeout=MT_TIMEOUT)
             r.raise_for_status()
             result = r.json()["choices"][0]["message"]["content"].strip()
+            if not result:
+                raise ValueError("empty translation")
             if SIMPLIFY_ZH and _is_zh_target(effective_target):
                 result = to_simplified(result)
             conflict = conflicting_day(text, result, effective_target)
@@ -746,24 +743,16 @@ _recent_context_tail: str = ""
 
 def _parse_ts_seconds(raw: object) -> float | None:
     """将 '0:00:05' / '00:01:02.5' / '12.3' 解析为秒数，无法解析返回 None。"""
-    if raw is None:
-        return None
-    if isinstance(raw, (int, float)):
-        return float(raw)
-    s = str(raw).strip()
-    if not s:
-        return None
-    parts = s.split(":")
     try:
-        if len(parts) == 1:
-            return float(parts[0])
-        if len(parts) == 2:
-            return int(parts[0]) * 60 + float(parts[1])
-        if len(parts) == 3:
-            return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
-    except ValueError:
+        fields = str(raw).split(":")
+        if len(fields) > 3:
+            return None
+        seconds = float(fields[-1])
+        for i, field in enumerate(reversed(fields[:-1]), 1):
+            seconds += int(field) * 60 ** i
+        return seconds if math.isfinite(seconds) else None
+    except (ValueError, OverflowError):
         return None
-    return None
 
 
 def _join_fragments(left: str, right: str) -> str:
@@ -848,8 +837,9 @@ _ZH_TURN = re.compile(r"然后|接下来|同时|最后|另外|此外|因此|所�
 _ZH_LITERAL = re.compile(
     r"[A-Za-z]+(?:[-./][A-Za-z0-9]+)*|"
     r"(?:人民币|美元|[¥￥$])?[\d〇零一二两三四五六七八九十百千万亿]+"
-    r"(?:[.,:/年月日号点时分秒-][\d〇零一二两三四五六七八九十百千万亿]+)*"
-    r"(?:年|月|日|号|时|分|秒|点|%|％|万元|亿元|元|美元|公里|千米|米|吨|公斤|千克|[a-zA-Z]+)?"
+    r"(?:[.．,，:：/／年月日号点时分秒－-][\d〇零一二两三四五六七八九十百千万亿]+)*"
+    r"(?:(?:平方|立方)?(?:公里|千米|厘米|毫米|米)(?:[/／每](?:秒|分钟?|小时|[hs]))?|"
+    r"°[CF]|℃|[年月份日号时分秒点%％元吨]|美元|公斤|千克|[a-zA-Z]+[²³]?)?"
 )
 
 
@@ -969,13 +959,13 @@ def split_long_lines(
 
         t0 = _parse_ts_seconds(line.get("start"))
         t1 = _parse_ts_seconds(line.get("end"))
+        span = t1 - t0 if t0 is not None and t1 is not None else -1
         total_chars = max(1, sum(len(p) for p in pieces))
         offset_chars = 0
         for p in pieces:
             part = dict(line)
             part["text"] = p
-            if t0 is not None and t1 is not None and t1 >= t0:
-                span = t1 - t0
+            if 0 <= span < math.inf:
                 p_start = t0 + span * (offset_chars / total_chars)
                 offset_chars += len(p)
                 p_end = t0 + span * (offset_chars / total_chars)
@@ -991,8 +981,7 @@ class TranslationTaskContext:
 
     snapshot: GlossarySnapshot
     target_lang: str
-    key: str
-    text_key: str
+    text_key: tuple[str, str, str]
     source: str
     speech_idx: int
     speaker: int | None
@@ -1028,13 +1017,8 @@ class TailWork:
 
 @dataclass
 class SessionState:
-    translations: OrderedDict = field(default_factory=OrderedDict)
-    text_translations: OrderedDict = field(default_factory=OrderedDict)
+    text_translations: OrderedDict[tuple, tuple[str, str]] = field(default_factory=OrderedDict)
     finalized_results: OrderedDict = field(default_factory=OrderedDict)
-    refined_texts: dict = field(default_factory=dict)
-    text_refined: dict = field(default_factory=dict)
-    same_lang_keys: set = field(default_factory=set)
-    text_same_lang: set = field(default_factory=set)
     scheduled: set = field(default_factory=set)
     inflight: set = field(default_factory=set)
     completed: int = 0
@@ -1044,8 +1028,12 @@ class SessionState:
     fixed_lines: list[dict] = field(default_factory=list)
     fixed_speech: int = 0
     fixed_speaker: int | None = None
-    boundaries: list[tuple[int, int, int, int | None]] = field(default_factory=list)
+    # Raw end, display end, speech count, speaker, and raw extent needed to
+    # reproduce this boundary (a merge can depend on the following segment).
+    boundaries: list[tuple[int, int, int, int | None, int]] = field(default_factory=list)
     pending_lines: dict[int, int] = field(default_factory=dict)  # 展示行 -> 语音句序
+    ready_sources: set[str] = field(default_factory=set)
+    journal_count: int = 0
     tail_raw: list[dict] = field(default_factory=list)
     raw_ends: list[int] = field(default_factory=list)
     frame_config: tuple = ()
@@ -1067,9 +1055,19 @@ class SessionState:
     preview_base: TailPreview | None = None  # Last complete clause, excluding a tentative ending.
     diarizer: Any = None
 
+    def remember(self, key: tuple[str, str, str], translation: str, refined: str = "") -> None:
+        # The empty translation is a completed same-language result. Keeping
+        # refinement with its translation makes eviction and invalidation atomic.
+        self.text_translations[key] = (translation, refined)
+        while len(self.text_translations) > CACHE_MAX:
+            self.text_translations.popitem(last=False)
+        if self.pending_lines:
+            self.ready_sources.add(key[2])
+
     def reset_prefix(self) -> None:
         self.boundaries.clear()
         self.pending_lines.clear()
+        self.ready_sources.clear()
         self.fixed_raw.clear()
         self.fixed_lines.clear()
         self.fixed_speech = 0
@@ -1079,12 +1077,12 @@ class SessionState:
         self.last_sent_sig = None
 
     def rewind_prefix(self, unchanged: int) -> None:
-        while self.boundaries and self.boundaries[-1][0] > unchanged:
+        while self.boundaries and self.boundaries[-1][-1] > unchanged:
             self.boundaries.pop()
         if not self.boundaries:
             self.reset_prefix()
             return
-        raw_end, line_end, self.fixed_speech, self.fixed_speaker = self.boundaries[-1]
+        raw_end, line_end, self.fixed_speech, self.fixed_speaker, _ = self.boundaries[-1]
         del self.fixed_raw[raw_end:]
         del self.fixed_lines[line_end:]
         self.pending_lines = {i: idx for i, idx in self.pending_lines.items() if i < line_end}
@@ -1094,10 +1092,6 @@ class SessionState:
         return {**self.latest_payload, "lines": self.latest_payload.get("lines", [])[len(self.fixed_lines):]}
 
 
-def line_key(line: dict, src: str) -> str:
-    return f"{line.get('start', '')}|{src}"
-
-
 def _stable_line_id(line: dict, speech_idx: int) -> str:
     start = line.get("start")
     if start not in (None, ""):
@@ -1105,27 +1099,15 @@ def _stable_line_id(line: dict, speech_idx: int) -> str:
     return f"i:{speech_idx}"
 
 
-def _cache_key(
-    line: dict,
-    src: str,
-    *,
-    target_lang: str | None = None,
-    version: str | None = None,
-) -> str:
-    tgt = TARGET_LANG_FULL if target_lang is None else target_lang
-    ver = _get_glossary_snapshot().cache_version if version is None else version
-    return f"{tgt}|{ver}|{line_key(line, src)}"
-
-
 def _text_cache_key(
     src: str,
     *,
     target_lang: str | None = None,
     version: str | None = None,
-) -> str:
+) -> tuple[str, str, str]:
     tgt = TARGET_LANG_FULL if target_lang is None else target_lang
     ver = _get_glossary_snapshot().cache_version if version is None else version
-    return f"{tgt}|{ver}|{src}"
+    return tgt, ver, src
 
 
 def _build_task_context(
@@ -1141,7 +1123,6 @@ def _build_task_context(
     return TranslationTaskContext(
         snapshot=snapshot,
         target_lang=target_lang,
-        key=_cache_key(line, src, target_lang=target_lang, version=ver),
         text_key=_text_cache_key(src, target_lang=target_lang, version=ver),
         source=src,
         speech_idx=speech_idx,
@@ -1168,6 +1149,8 @@ def _store_finalized(
     same_lang: bool,
     refined_text: str = "",
 ) -> None:
+    if state.pending_lines:
+        state.ready_sources.add(src)
     state.finalized_results[stable_key] = {
         "src": src,
         "translation": translation,
@@ -1197,6 +1180,7 @@ def _payload_signature(payload: dict) -> tuple:
     items = []
     for ln in payload.get("lines") or []:
         if ln.get("speaker") == -2:
+            items.append(None)  # Silence still occupies a position in delta and patch frames.
             continue
         items.append((
             ln.get("speaker"),
@@ -1233,13 +1217,10 @@ def postprocess_payload(payload: dict, *, diarizer: Any = None) -> None:
         # 若长连续段被 split_long_lines 切出多个时段，对各切分片段重新做独立声纹归属
         diarizer.assign_speakers(cleaned_lines, recheck_splits=True)
     payload["lines"] = cleaned_lines
-    speech_texts = [
-        (ln.get("text") or "").strip()
-        for ln in cleaned_lines
-        if ln.get("speaker") != -2 and (ln.get("text") or "").strip()
-    ]
-    if speech_texts:
-        _recent_context_tail = speech_texts[-1][-25:]
+    for line in reversed(cleaned_lines):
+        if line.get("speaker") != -2:
+            _recent_context_tail = line["text"].strip()[-25:]
+            break
     buf = payload.get("buffer_transcription") or ""
     if buf:
         payload["buffer_transcription"] = clean_asr_text(buf, simplify_zh=SIMPLIFY_ZH)
@@ -1288,7 +1269,7 @@ def _matches_tail(old: TranslationTaskContext, new: TranslationTaskContext) -> b
 def _safe_extension(prefix: str, src: str) -> bool:
     if not prefix or not src.startswith(prefix):
         return False
-    suffix = src[len(prefix):]
+    suffix = unicodedata.normalize("NFKC", src[len(prefix):])
     if not suffix:
         return True
     if (prefix[-1].isascii() and prefix[-1].isalnum()
@@ -1297,7 +1278,7 @@ def _safe_extension(prefix: str, src: str) -> bool:
     numeric = prefix[-1].isdigit() or prefix[-1] in _ZH_NUMBERS
     if (numeric or prefix[-1] in "年月日号点时分") and _NUMBER_EXTENSION.match(suffix):
         return False
-    if re.search(r"\d[.,:/-]$", prefix) and re.match(r"\s*\d", suffix):
+    if re.search(r"\d[.,:/-]$", unicodedata.normalize("NFKC", prefix[-2:])) and re.match(r"\s*\d", suffix):
         return False
     if prefix[-1] in "今明昨前后" and suffix.startswith("天"):
         return False
@@ -1357,16 +1338,18 @@ def _tail_preview(state: SessionState, line: dict, speech_idx: int,
     return pair
 
 
+def _speech_lines(payload: dict) -> list[dict]:
+    return [line for line in payload.get("lines") or []
+            if line.get("speaker") != -2 and (line.get("text") or "").strip()]
+
+
 def fill_translations(payload: dict, state: SessionState, *, speech_offset: int = 0,
                       committed_only: bool = False) -> None:
     """Fill translation from memory (finalized history first, then active snapshot cache)."""
     snap = _get_glossary_snapshot()
     tgt = TARGET_LANG_FULL
     ver = snap.cache_version
-    speech_lines = [
-        ln for ln in (payload.get("lines") or [])
-        if ln.get("speaker") != -2 and (ln.get("text") or "").strip()
-    ]
+    speech_lines = _speech_lines(payload)
     last_idx = len(speech_lines) - 1
 
     for speech_idx, line in enumerate(speech_lines):
@@ -1380,31 +1363,20 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
             _apply_result_to_line(line, fin)
             continue
 
-        ckey = _cache_key(line, src, target_lang=tgt, version=ver)
         tkey = _text_cache_key(src, target_lang=tgt, version=ver)
-        refined = state.refined_texts.get(ckey) or state.text_refined.get(tkey) or ""
+        cached, refined = state.text_translations.get(tkey, (None, ""))
         if refined:
             line["refined_text"] = refined
         else:
             line.pop("refined_text", None)
-        if ckey in state.same_lang_keys or tkey in state.text_same_lang:
-            line["translation"] = ""
-            line["same_lang"] = True
-            if is_committed:
-                _store_finalized(
-                    state, stable_key, src=src,
-                    translation="", same_lang=True, refined_text=refined,
-                )
-            continue
         line.pop("same_lang", None)
-        cached = state.translations.get(ckey) or state.text_translations.get(tkey)
-        if cached:
+        if cached is not None:
             line["translation"] = cached
+            if not cached:
+                line["same_lang"] = True
             if is_committed:
-                _store_finalized(
-                    state, stable_key, src=src,
-                    translation=cached, same_lang=False, refined_text=refined,
-                )
+                _store_finalized(state, stable_key, src=src, translation=cached,
+                                 same_lang=not cached, refined_text=refined)
             continue
         # A prefix can change meaning (including polarity) when the speaker
         # finishes the sentence. Only exact source matches are safe to export.
@@ -1433,12 +1405,7 @@ def _launch_translation(
     ctx: TranslationTaskContext,
     allow_refine: bool = True,
 ) -> asyncio.Task | None:
-    if (
-        ctx.key in state.translations
-        or ctx.text_key in state.scheduled
-        or ctx.text_key in state.text_translations
-        or ctx.text_key in state.text_same_lang
-    ):
+    if ctx.text_key in state.scheduled or ctx.text_key in state.text_translations:
         return
     # Identical text shares the result across timestamp jitter and repeated rows.
     state.scheduled.add(ctx.text_key)
@@ -1698,21 +1665,15 @@ def _has_unscheduled_work(payload: dict, state: SessionState, *, include_tail: b
     snap = _get_glossary_snapshot()
     tgt = TARGET_LANG_FULL
     ver = snap.cache_version
-    speech_lines = [
-        ln for ln in (payload.get("lines") or [])
-        if ln.get("speaker") != -2 and (ln.get("text") or "").strip()
-    ]
+    speech_lines = _speech_lines(payload)
     last_idx = speech_offset + len(speech_lines) - 1
     for speech_idx, ln in _translation_candidates(state, speech_lines, speech_offset, include_tail=include_tail):
         src = (ln.get("text") or "").strip()
         if speech_idx < last_idx and _lookup_finalized(state, (tgt, _stable_line_id(ln, speech_idx)), src) is not None:
             continue
-        k = _cache_key(ln, src, target_lang=tgt, version=ver)
         tk = _text_cache_key(src, target_lang=tgt, version=ver)
         if (
-            k not in state.translations
-            and tk not in state.text_translations
-            and tk not in state.text_same_lang
+            tk not in state.text_translations
             and tk not in state.scheduled
             and not (state.pending_tail and state.pending_tail.timer and state.pending_tail.ctx.text_key == tk)
         ):
@@ -1720,47 +1681,50 @@ def _has_unscheduled_work(payload: dict, state: SessionState, *, include_tail: b
     return False
 
 
-def schedule_translations(payload: dict, state: SessionState, *, speech_offset: int = 0) -> None:
-    """ASR-first adaptive scheduler: preserve finalized history, schedule unfinalized & tail with frozen context."""
-    snap = _get_glossary_snapshot()
-    tgt = TARGET_LANG_FULL
-    speech_lines = [
-        ln for ln in (payload.get("lines") or [])
-        if ln.get("speaker") != -2 and (ln.get("text") or "").strip()
-    ]
-    max_backlog = max(MT_MAX_CONCURRENCY * 2, 4)
-
-    # Prioritize committed segments. Congestion delays the tail, not quality settings.
-    for speech_idx, ln in _translation_candidates(state, speech_lines, speech_offset, include_tail=False):
-        src = (ln.get("text") or "").strip()
-        stable_key = (tgt, _stable_line_id(ln, speech_idx))
-        if _lookup_finalized(state, stable_key, src) is not None:
-            continue
-        ctx = _build_task_context(ln, speech_idx, src, snap, tgt, is_committed=True)
-        if len(state.inflight) >= max_backlog:
-            break
-        _launch_translation(src, state, ctx=ctx)
-
+def _schedule_latest(lines: list[dict], state: SessionState, speech_offset: int,
+                     snap: GlossarySnapshot, tgt: str) -> None:
     # Always replace stale pending text, even if the GPU is currently busy.
-    if not speech_lines:
+    if not lines:
         _sync_tail(state, None)
         _cancel_debounce(state)
         return
 
-    last_idx = len(speech_lines) - 1
-    tail_line = speech_lines[last_idx]
+    last_idx = len(lines) - 1
+    tail_line = lines[last_idx]
     tail_src = (tail_line.get("text") or "").strip()
     tail_ctx = _build_task_context(tail_line, speech_offset + last_idx, tail_src, snap, tgt, is_committed=False)
     _sync_tail(state, tail_ctx)
-    if (
-        tail_ctx.key in state.translations
-        or tail_ctx.text_key in state.text_translations
-        or tail_ctx.text_key in state.text_same_lang
-        or tail_ctx.text_key in state.scheduled
-    ):
+    if tail_ctx.text_key in state.text_translations or tail_ctx.text_key in state.scheduled:
         _cancel_debounce(state)
         return
     _schedule_tail(state, tail_ctx)
+
+
+def schedule_translations(payload: dict, state: SessionState, *, speech_offset: int = 0) -> None:
+    """Share a busy engine between the newest speech and the oldest missing translation."""
+    snap = _get_glossary_snapshot()
+    tgt = TARGET_LANG_FULL
+    lines = _speech_lines(payload)
+    live = FAST_LIVE and not state.input_ended and len(state.pending_lines) + len(lines) > 2
+    if live:
+        _schedule_latest(lines, state, speech_offset, snap, tgt)
+        # Leave room for the debounce timer. The inference semaphore still
+        # enforces the actual hardware limit, including a single worker.
+        capacity = max(2, MT_MAX_CONCURRENCY)
+        if state.pending_tail and not state.tail_work:
+            capacity -= 1
+    else:
+        capacity = max(MT_MAX_CONCURRENCY * 2, 4)
+
+    for idx, line in _translation_candidates(state, lines, speech_offset, include_tail=False):
+        if mt_state.degraded or len(state.inflight) >= capacity:
+            break
+        src = line["text"].strip()
+        if _lookup_finalized(state, (tgt, _stable_line_id(line, idx)), src) is None:
+            ctx = _build_task_context(line, idx, src, snap, tgt, is_committed=True)
+            _launch_translation(src, state, ctx=ctx)
+    if not live:
+        _schedule_latest(lines, state, speech_offset, snap, tgt)
 
 
 async def _translate_task(
@@ -1770,7 +1734,6 @@ async def _translate_task(
     ctx: TranslationTaskContext,
     allow_refine: bool = True,
 ) -> None:
-    key = ctx.key
     tkey = ctx.text_key
     snap = ctx.snapshot
     tgt = ctx.target_lang
@@ -1785,63 +1748,26 @@ async def _translate_task(
         refined_val = effective_src if (effective_src and effective_src != src) else ""
         if ctx.revision != _journal_revision or asyncio.current_task().cancelling():
             return
-        if refined_val:
-            state.refined_texts[key] = refined_val
-            state.text_refined[tkey] = refined_val
         effective_target = resolve_target_lang(effective_src, tgt)
-        if _already_in_target_language(effective_src, effective_target):
-            state.completed += 1
-            state.same_lang_keys.add(key)
-            state.text_same_lang.add(tkey)
-            state.translations[key] = ""
-            if (
-                ctx.is_committed
-                and _get_glossary_snapshot().cache_version == snap.cache_version
-                and TARGET_LANG_FULL == tgt
-            ):
-                _store_finalized(
-                    state, ctx.stable_key, src=src,
-                    translation="", same_lang=True, refined_text=refined_val,
-                )
-            while len(state.translations) > CACHE_MAX:
-                old_k, _ = state.translations.popitem(last=False)
-                state.refined_texts.pop(old_k, None)
-                state.same_lang_keys.discard(old_k)
-            state.dirty.set()
-            return
-        result = await translate_one(effective_src, tgt, snapshot=snap)
+        same = _already_in_target_language(effective_src, effective_target)
+        result = "" if same else await translate_one(effective_src, tgt, snapshot=snap)
         if ctx.revision != _journal_revision or asyncio.current_task().cancelling():
             return
-        if result:
-            state.completed += 1
-            state.same_lang_keys.discard(key)
-            state.text_same_lang.discard(tkey)
-            state.translations[key] = result
-            state.text_translations[tkey] = result
-            if not ctx.is_committed and not state.input_ended and not src.endswith(_SENTENCE_END_CHARS):
-                _save_preview(state, TailPreview(ctx, src, result, refined_val),
-                              reusable=src.endswith(_CLAUSE_BREAKS) and _draft_facts_match(src, result, effective_target))
-            if (
-                ctx.is_committed
-                and _get_glossary_snapshot().cache_version == snap.cache_version
-                and TARGET_LANG_FULL == tgt
-            ):
-                _store_finalized(
-                    state, ctx.stable_key, src=src,
-                    translation=result, same_lang=False, refined_text=refined_val,
-                )
-            while len(state.text_translations) > CACHE_MAX:
-                old_tk, _ = state.text_translations.popitem(last=False)
-                state.text_refined.pop(old_tk, None)
-                state.text_same_lang.discard(old_tk)
-            while len(state.translations) > CACHE_MAX:
-                old_k, _ = state.translations.popitem(last=False)
-                state.refined_texts.pop(old_k, None)
-                state.same_lang_keys.discard(old_k)
-            state.dirty.set()
-        elif mt_state.degraded:
-            # 熔断触发时立即刷新卡片，让字幕区动态提示“翻译暂不可用，仅显示原文”
-            state.dirty.set()
+        if not same and not result:
+            if mt_state.degraded:
+                state.dirty.set()
+            return
+
+        state.completed += 1
+        state.remember(tkey, result, refined_val)
+        if ctx.is_committed:
+            if _get_glossary_snapshot().cache_version == snap.cache_version and TARGET_LANG_FULL == tgt:
+                _store_finalized(state, ctx.stable_key, src=src, translation=result,
+                                 same_lang=same, refined_text=refined_val)
+        elif result and not state.input_ended and not src.endswith(_SENTENCE_END_CHARS):
+            _save_preview(state, TailPreview(ctx, src, result, refined_val),
+                          reusable=src.endswith(_CLAUSE_BREAKS) and _draft_facts_match(src, result, effective_target))
+        state.dirty.set()
     finally:
         state.scheduled.discard(tkey)
 
@@ -1864,6 +1790,22 @@ def _build_dynamic_initial_prompt(lang: str | None) -> str:
     if _recent_context_tail and sessions <= 1:
         parts.append(_recent_context_tail)
     return " ".join(parts).strip()
+
+
+def _warm_live_model(eng) -> None:
+    """Initialize lazy CUDA kernels before the first utterance, outside the transcript."""
+    if (not FAST_LIVE or _runtime.device != "cuda" or _asr_backend != "faster-whisper"
+            or os.getenv("WLK_WARMUP_FILE")):
+        return
+    model = getattr(getattr(eng, "asr", None), "model", None)
+    if not hasattr(model, "transcribe"):
+        return
+    try:
+        segments, _ = model.transcribe(np.zeros(16000, dtype=np.float32), language="zh",
+                                       beam_size=ASR_BEAM_SIZE, temperature=0.0, max_new_tokens=4)
+        next(iter(segments), None)  # faster-whisper decodes lazily.
+    except Exception as exc:
+        log.warning("ASR warmup skipped (%s)", type(exc).__name__)
 
 
 def _tune_asr_engine(eng) -> None:
@@ -2044,6 +1986,7 @@ async def lifespan(app: FastAPI):
     if not os.getenv("HF_HUB_OFFLINE") and _asr_backend == "faster-whisper" and hf_model_cached(ASR_MODEL):
         os.environ["HF_HUB_OFFLINE"] = "1"
     engine = TranscriptionEngine(config=wlk_config)
+    _warm_live_model(engine)
     _tune_asr_engine(engine)
     # 关键：本地环回端口强制禁用系统/环境变量代理，防止断网或代理失效时拦截 127.0.0.1:8080 翻译请求
     _mt_client = httpx.AsyncClient(
@@ -2454,12 +2397,8 @@ async def clear_live_journal(request: Request):
         _cancel_debounce(state)
         _sync_tail(state, None)
         state.finalized_results.clear()
-        state.translations.clear()
         state.text_translations.clear()
-        state.refined_texts.clear()
-        state.text_refined.clear()
-        state.same_lang_keys.clear()
-        state.text_same_lang.clear()
+        state.journal_count = 0
     await _broadcast_watchers({"lines": [], "journal_revision": revision})
     return JSONResponse({"ok": True, "journal_revision": revision})
 
@@ -2581,11 +2520,16 @@ def _prepare_frame(state: SessionState, payload: dict) -> dict:
         state.frame_config = config
         base = 0
     elif base:
-        unchanged = common_prefix_size(raw, state.fixed_raw, min(base, max(0, len(raw) - 1)))
-        if unchanged < base:
-            state.rewind_prefix(unchanged)
+        required = state.boundaries[-1][-1]
+        previous = state.fixed_raw
+        if required > base:
+            previous = previous + state.tail_raw[:required - base]
+        unchanged = common_prefix_size(raw, previous, min(required, len(raw)))
+        if unchanged < required or len(raw) <= base:
+            state.rewind_prefix(min(unchanged, max(0, len(raw) - 1)))
             base = len(state.fixed_raw)
-    state.tail_raw = raw[base:]
+    # A producer may mutate the same line dictionaries on its next tick.
+    state.tail_raw = [line.copy() for line in raw[base:]]
     # Track source boundaries through filtering, many-to-one merges and one-to-many splits.
     payload["lines"] = [dict(line, _raw_end=i) for i, line in enumerate(state.tail_raw, base + 1)]
     if state.fixed_speaker is not None and state.diarizer is not None:
@@ -2615,18 +2559,18 @@ def _advance_prefix(state: SessionState, frame: dict) -> None:
     holes = {}
     for i in range(last):
         line = lines[i]
-        silent = line.get("speaker") == -2
-        if not silent:
+        required = state.raw_ends[i]
+        if line.get("speaker") != -2:
             src = line["text"].strip()
-            if _lookup_finalized(state, (TARGET_LANG_FULL, _stable_line_id(line, speech)), src) is None:
+            if not (line.get("translation") or line.get("same_lang")):
                 holes[i] = speech
             speech += 1
             speaker = line.get("speaker")
-            if i in holes or (not src.endswith(_SENTENCE_END_CHARS) and ASR_MERGE_GAP_SEC > 0):
-                continue
+            if not src.endswith(_SENTENCE_END_CHARS) and ASR_MERGE_GAP_SEC > 0:
+                required = state.raw_ends[i + 1]
         if state.raw_ends[i] != state.raw_ends[i + 1]:
             count = i + 1
-            state.boundaries.append((state.raw_ends[i], offset + count, speech, speaker))
+            state.boundaries.append((state.raw_ends[i], offset + count, speech, speaker, required))
             state.fixed_speech = speech
             state.fixed_speaker = speaker
     if count:
@@ -2642,19 +2586,27 @@ def _advance_prefix(state: SessionState, frame: dict) -> None:
 def _backfill_history(state: SessionState, edits: list | None) -> int:
     """Refresh only outstanding rows, without touching previously published snapshots."""
     first = len(state.fixed_lines)
-    for row, idx in list(state.pending_lines.items()):
+    ready = state.ready_sources
+    if not ready:
+        return first
+    resolved = []
+    for row, idx in state.pending_lines.items():
         old = state.fixed_lines[row]
+        if old["text"].strip() not in ready:
+            continue
         line = old.copy()
         fill_translations({"lines": [line]}, state, speech_offset=idx, committed_only=True)
         if line != old:
             journal.upsert_payload_lines(state.epoch, [line], speech_offset=idx)
             state.fixed_lines[row] = line
             if edits is not None:
-                edits.append((row, line))
+                edits.append([row, line])
             first = min(first, row)
-        key = (TARGET_LANG_FULL, _stable_line_id(line, idx))
-        if _lookup_finalized(state, key, line["text"].strip()) is not None:
-            del state.pending_lines[row]
+        if line.get("translation") or line.get("same_lang"):
+            resolved.append(row)
+    for row in resolved:
+        del state.pending_lines[row]
+    ready.clear()
     return first
 
 
@@ -2666,7 +2618,9 @@ def _update_frame(state: SessionState, frame: dict, *, edits: list | None = None
     sig = _payload_signature(frame)
     if sig == state.last_sent_sig and offset == len(state.fixed_lines):
         return None
-    journal.upsert_payload_lines(state.epoch, frame["lines"], speech_offset=state.fixed_speech)
+    state.journal_count = journal.upsert_payload_lines(
+        state.epoch, frame["lines"], speech_offset=state.fixed_speech, previous_count=state.journal_count
+    )
     state.last_sent_sig = sig
     _advance_prefix(state, frame)
     return offset
@@ -2928,10 +2882,9 @@ async def _stream_results(websocket, results_generator, state: SessionState):
                 raw_lines = payload.get("lines") or []
                 # WLK sends the full transcript, including the still-growing tail.
                 # Count through the last speech line, leaving trailing silence out of the boundary.
-                for index in range(len(raw_lines) - 1, state.raw_line_count - 1, -1):
-                    if raw_lines[index].get("speaker") != -2:
-                        state.raw_line_count = index + 1
-                        break
+                state.raw_line_count = len(raw_lines)
+                while state.raw_line_count and raw_lines[state.raw_line_count - 1].get("speaker") == -2:
+                    state.raw_line_count -= 1
                 payload["lines"] = raw_lines[state.cleared_line_count:]
                 _prepare_frame(state, payload)
                 if state.cleared_buffer:

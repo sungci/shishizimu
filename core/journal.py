@@ -35,9 +35,12 @@ def _format_time_range(line: dict[str, Any]) -> str:
 class LiveSessionJournal:
     """线程安全的单文件实时字幕账本。"""
 
-    def __init__(self, path: str | Path | None = None, *, max_bytes: int = DEFAULT_JOURNAL_MAX_BYTES) -> None:
+    def __init__(self, path: str | Path | None = None, *, max_bytes: int | None = None) -> None:
         self.path = Path(path).expanduser().resolve() if path else default_journal_path()
-        self.max_bytes = max(4096, int(max_bytes))
+        # Bound duplicate versions, not the meeting. An explicit max_bytes
+        # still selects a rolling log for callers that need a hard size limit.
+        self.max_bytes = max(4096, int(max_bytes)) if max_bytes is not None else None
+        self._compact_after = self.max_bytes or DEFAULT_JOURNAL_MAX_BYTES
         self._lock = threading.Lock()
         self._epoch = 0
         self._records: OrderedDict[str, dict[str, str]] = OrderedDict()
@@ -108,8 +111,11 @@ class LiveSessionJournal:
             if not self._recordings:
                 self._close_writer_locked()
 
-    def upsert_payload_lines(self, epoch: int, lines: list[dict[str, Any]], *, speech_offset: int = 0) -> None:
-        """同步持久化发生变更的句子。偏移只计算语音行，不含静音。"""
+    def upsert_payload_lines(
+        self, epoch: int, lines: list[dict[str, Any]], *, speech_offset: int = 0,
+        previous_count: int = 0,
+    ) -> int:
+        """Return the next speech index. Only a complete ASR suffix can retract old records."""
         changed = []
         with self._lock:
             speech_idx = speech_offset
@@ -133,8 +139,14 @@ class LiveSessionJournal:
                     self._records[key] = rec
                     changed.append(key)
                 speech_idx += 1
+            if speech_idx < previous_count:
+                # A correction can merge or retract sentences. Persist the removal
+                # atomically without truncating other sessions or individual patches.
+                for i in range(speech_idx, previous_count):
+                    self._records.pop(f"{epoch}:{i}", None)
+                self._dirty = True
             if not changed and not self._dirty:
-                return
+                return speech_idx
             compact = self._dirty
             self._dirty = True  # 写盘失败时，下次从内存中的完整记录恢复。
             if not compact:
@@ -143,7 +155,7 @@ class LiveSessionJournal:
                     self.path.parent.mkdir(parents=True, exist_ok=True)
                     self._writer = self.path.open("ab")
                 try:
-                    compact = self._writer.tell() + len(data) > self.max_bytes
+                    compact = self._writer.tell() + len(data) > self._compact_after
                     if not compact:
                         self._writer.write(data)
                         self._writer.flush()
@@ -154,6 +166,7 @@ class LiveSessionJournal:
                 self._close_writer_locked()
                 self._flush_locked()
             self._dirty = False
+            return speech_idx
 
     def _encode(self, key: str) -> bytes:
         return (json.dumps({"k": key, **self._records[key]}, ensure_ascii=False,
@@ -164,13 +177,14 @@ class LiveSessionJournal:
         lines = [self._encode(k) for k in self._records]
         size = sum(map(len, lines))
         first = 0
-        while trim and size > self.max_bytes and len(lines) - first > 1:
+        while trim and self.max_bytes is not None and size > self.max_bytes and len(lines) - first > 1:
             drop = max(1, (len(lines) - first) // 4)
             size -= sum(map(len, lines[first:first + drop]))
             first += drop
         tmp = self.path.with_suffix(self.path.suffix + ".tmp")
         tmp.write_bytes(b"".join(lines[first:]))
         tmp.replace(self.path)
+        self._compact_after = self.max_bytes or size + DEFAULT_JOURNAL_MAX_BYTES
         for _ in range(first):
             self._records.popitem(last=False)
 
@@ -205,8 +219,7 @@ class LiveSessionJournal:
             if destination.exists() or destination.is_symlink():
                 raise FileExistsError("场次已存在")
             self.path.rename(destination)
-            self._records.clear()
-            self._dirty = False
+            self._reset_records()
             return part
 
     def list_parts(self) -> list[dict[str, str]]:
@@ -241,8 +254,12 @@ class LiveSessionJournal:
                 tmp = self.path.with_suffix(self.path.suffix + ".tmp")
                 tmp.write_text("", encoding="utf-8")
                 tmp.replace(self.path)
-            self._records.clear()
-            self._dirty = False
+            self._reset_records()
+
+    def _reset_records(self) -> None:
+        self._records.clear()
+        self._dirty = False
+        self._compact_after = self.max_bytes or DEFAULT_JOURNAL_MAX_BYTES
 
     def has_records(self) -> bool:
         with self._lock:

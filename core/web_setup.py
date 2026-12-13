@@ -84,18 +84,29 @@ def pick_folder(raw: str, default: Path) -> str:
         root.destroy()
 
 
-def _env_settings(install_dir: str) -> dict[str, str]:
-    """兼容只在 .env 中设置语言、降噪和润色的旧安装，不导入进程环境。"""
+def read_env_dict(env_file: Path) -> dict[str, str]:
+    """Read launcher settings without mutating the process environment."""
     try:
-        lines = (Path(install_dir) / ".env").read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
+        lines = env_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
         return {}
     values = {}
     for line in lines:
         key, _, value = line.partition("=")
-        if key.strip() in _ENV_KEYS and value.strip():
-            values[key.strip()] = value.strip().strip('"').strip("'")
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and not key.startswith("#") and value:
+            values[key] = value
     return values
+
+
+def _env_settings(install_dir: str) -> dict[str, str]:
+    """Only the allowed fields can reach the Web settings form."""
+    try:
+        values = read_env_dict(Path(install_dir) / ".env")
+    except OSError:
+        return {}
+    return {k: v for k, v in values.items() if k in _ENV_KEYS}
 
 
 def _refine_tier(cfg: dict, env: dict) -> str:

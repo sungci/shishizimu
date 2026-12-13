@@ -36,15 +36,6 @@ def resolve_desktop_dir() -> Path:
     return Path.home() / "Desktop"
 
 
-def resolve_start_menu_dir() -> Path:
-    """解析当前用户「开始菜单 -> 程序」目录。"""
-    if is_windows():
-        appdata = (os.environ.get("APPDATA") or "").strip()
-        if appdata:
-            return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
-    return Path.home() / ".local" / "share" / "applications"
-
-
 def _ps_quote(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 

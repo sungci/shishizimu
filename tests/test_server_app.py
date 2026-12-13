@@ -318,13 +318,13 @@ class TestServerApp(unittest.TestCase):
             self.assertEqual(h["glossary"], "交通工程")
             self.assertEqual(h["glossary_count"], 2)
 
-            key_traffic = self.srv._cache_key({"start": 1.0}, "隧道贯通")
+            key_traffic = self.srv._text_cache_key("隧道贯通")
             self.assertIn("Tunnel", self.srv.build_prompt("隧道贯通", "英语"))
 
             sw = client.post("/config", json={"glossary": "none"})
             self.assertEqual(sw.status_code, 200)
             self.assertEqual(sw.json()["glossary"], "none")
-            key_none = self.srv._cache_key({"start": 1.0}, "隧道贯通")
+            key_none = self.srv._text_cache_key("隧道贯通")
             self.assertNotEqual(key_traffic, key_none)
             self.assertNotIn("Tunnel", self.srv.build_prompt("隧道贯通", "英语"))
 
@@ -457,7 +457,7 @@ class TestServerApp(unittest.TestCase):
             for i, ln in enumerate(hist_lines):
                 ctx = self.srv._build_task_context(ln, i, ln["text"], snap_a, self.srv.TARGET_LANG_FULL, is_committed=True)
                 await self.srv._translate_task(ln["text"], state, ctx=ctx, allow_refine=False)
-            self.assertLessEqual(len(state.translations), 3)  # oldest evicted from bounded cache
+            self.assertLessEqual(len(state.text_translations), 3)  # oldest evicted from bounded cache
 
             tail_pending = {"speaker": 1, "start": "0:06:00", "text": "正在讲的隧道问题"}
             payload_before = {"lines": [*hist_lines, tail_pending]}
@@ -644,7 +644,7 @@ class TestServerApp(unittest.TestCase):
         self.assertEqual(srv.mt_state.retries, 1)
         state = srv.SessionState()
         row = {"text": src, "speaker": 1}
-        state.text_translations[srv._text_cache_key(src)] = "This afternoon."
+        state.remember(srv._text_cache_key(src), "This afternoon.")
         srv.fill_translations({"lines": [row]}, state)
         self.assertTrue(row.get("date_warning"))
         self.assertIsNone(srv.conflicting_day("今天和明天", "Today", "英语"))
@@ -658,7 +658,7 @@ class TestServerApp(unittest.TestCase):
         src = "距离为 15 公里。"
         row = {"text": src, "speaker": 1}
         for translated, warning in (("15 meters.", "单位"), ("16 kilometres.", "数字"), ("15 km.", None)):
-            state.text_translations[srv._text_cache_key(src)] = translated
+            state.remember(srv._text_cache_key(src), translated)
             srv.fill_translations({"lines": [row]}, state)
             self.assertEqual(row.get("fact_warning"), warning)
             srv.journal.upsert_payload_lines(1, [row])
@@ -670,7 +670,7 @@ class TestServerApp(unittest.TestCase):
         srv = self.srv
         state = srv.SessionState()
         line = {"start": "00:01", "text": "合同已批准", "speaker": 1}
-        state.translations[srv._cache_key(line, line["text"])] = "Approved."
+        state.remember(srv._text_cache_key(line["text"]), "Approved.")
         srv.fill_translations({"lines": [line]}, state)
         self.assertEqual(line["translation"], "Approved.")
         line["text"] += "的说法并不准确。"
@@ -806,7 +806,7 @@ class TestServerApp(unittest.TestCase):
                 line = await step()
                 self.assertEqual(line["preview"], {"text": whole, "translation": "Draft Draft Draft"})
                 self.assertNotIn("translation", line)
-                self.assertFalse(state.translations or state.text_translations or state.finalized_results)
+                self.assertFalse(state.text_translations or state.finalized_results)
                 self.assertEqual(srv.journal.all_records()[0]["dst"], "")
                 await step()  # A duplicate ASR frame must not resubmit the provisional last piece.
                 self.assertEqual(calls, [first, second, last])
@@ -940,7 +940,7 @@ class TestServerApp(unittest.TestCase):
                 final = after + tail + "。"
                 send(final)
                 await asyncio.gather(*state.inflight)
-                self.assertEqual(state.text_translations, {srv._text_cache_key(final): "Final"})
+                self.assertEqual(state.text_translations, {srv._text_cache_key(final): ("Final", "")})
         asyncio.run(scenario())
 
     def test_incremental_preview_rejects_changed_numbers_dates_and_polarity(self):
@@ -1130,7 +1130,7 @@ class TestServerApp(unittest.TestCase):
                 gate.set()
                 await asyncio.gather(*state.inflight)
                 self.assertFalse(state.scheduled)
-                self.assertFalse(state.translations)
+                self.assertFalse(state.finalized_results)
                 self.assertFalse(state.text_translations)
                 self.assertFalse(state.preview)
                 self.assertFalse(srv.journal.all_records())
@@ -1298,7 +1298,7 @@ class TestServerApp(unittest.TestCase):
             srv.postprocess_payload(full)
             for row in full["lines"][:-1]:
                 if row["speaker"] != -2:
-                    state.text_translations[srv._text_cache_key(row["text"])] = "translated"
+                    state.remember(srv._text_cache_key(row["text"]), "translated")
             frame = srv._prepare_frame(state, {"lines": [row.copy() for row in rows]})
             offset = srv._update_frame(state, frame)
             srv.fill_translations(full, state)
@@ -1333,7 +1333,7 @@ class TestServerApp(unittest.TestCase):
         state = srv.SessionState(epoch=srv.journal.next_session_epoch())
         first = dict(speaker=1, start="0", end="2", text="第一句。")
         tail = dict(speaker=1, start="3", end="5", text="第二句")
-        state.text_translations[srv._text_cache_key(first["text"])] = "First."
+        state.remember(srv._text_cache_key(first["text"]), "First.")
 
         class Socket:
             def __init__(self, delta):
@@ -1363,7 +1363,7 @@ class TestServerApp(unittest.TestCase):
             self.assertEqual(late.receive_json(), legacy.messages[-1])
         srv._watchers.clear()
 
-    def test_delayed_translation_cannot_freeze_unresolved_or_partial_split(self):
+    def test_delayed_translation_freezes_whole_source_split_and_tracks_missing_result(self):
         srv = self.srv
         state = srv.SessionState(epoch=srv.journal.next_session_epoch())
         text = "".join(f"第{i}项施工计划" for i in range(16)) + "。"
@@ -1373,9 +1373,10 @@ class TestServerApp(unittest.TestCase):
         frame = srv._prepare_frame(state, {"lines": raw})
         self.assertEqual(len(frame["lines"]), 3)
         for i in (0, 1):
-            state.text_translations[srv._text_cache_key(frame["lines"][i]["text"])] = str(i)
+            state.remember(srv._text_cache_key(frame["lines"][i]["text"]), str(i))
             srv._update_frame(state, frame if not i else srv._refresh_frame(state))
-            self.assertEqual(len(state.fixed_lines), 2 * i)
+            self.assertEqual(len(state.fixed_lines), 2)
+            self.assertEqual(state.pending_lines, {} if i else {1: 1})
         self.assertEqual(len(state.fixed_raw), 1)
         self.assertEqual([row["dst"] for row in srv.journal.all_records()], ["0", "1", ""])
 
@@ -1400,7 +1401,7 @@ class TestServerApp(unittest.TestCase):
         rows = [{"speaker": 1, "text": f"进度第{i}项。", "start": str(i * 3), "end": str(i * 3 + 2)}
                 for i in range(60)]
         for row in rows:
-            state.text_translations[srv._text_cache_key(row["text"])] = "done"
+            state.remember(srv._text_cache_key(row["text"]), "done")
 
         def update(raw):
             frame = srv._prepare_frame(state, {"lines": raw})
@@ -1432,7 +1433,7 @@ class TestServerApp(unittest.TestCase):
         raw = [{"speaker": -2}, {"speaker": 1, "text": "等待补译。"}]
         raw.extend({"speaker": 2, "text": f"已提交第{i}句。"} for i in range(32))
         for row in raw[2:]:
-            state.text_translations[srv._text_cache_key(row["text"])] = "ready"
+            state.remember(srv._text_cache_key(row["text"]), "ready")
         srv._update_frame(state, srv._prepare_frame(state, {"lines": raw}))
         self.assertEqual(state.pending_lines, {1: 0})
         self.assertEqual(len(state.active_frame()["lines"]), 1)
@@ -1893,10 +1894,7 @@ class TestServerApp(unittest.TestCase):
     def test_text_fallback_cache_prevents_translation_flicker_on_timestamp_jitter(self):
         state = self.srv.SessionState()
         src = "which is what are the applications of this problem"
-        k1 = self.srv._cache_key({"start": "0:09:12", "text": src}, src)
-        tk = self.srv._text_cache_key(src)
-        state.translations[k1] = "即这个问题的应用场景是什么"
-        state.text_translations[tk] = "即这个问题的应用场景是什么"
+        state.remember(self.srv._text_cache_key(src), "即这个问题的应用场景是什么")
 
         # 当后续因 split 重新估算导致 start 抖动为 0:09:13 时，依然命中已译结果而不闪烁回"翻译中…"
         p_shifted = {"lines": [{"speaker": 1, "start": "0:09:13", "end": "0:09:29", "text": src}]}

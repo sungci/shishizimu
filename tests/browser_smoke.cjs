@@ -414,6 +414,10 @@ async function run() {
     await page.setViewportSize({width:852,height:697});
     await page.goto('http://127.0.0.1:7999/subtitle');
     await page.locator('#checkResult').filter({hasText:'已就绪'}).waitFor();
+    const details = await page.locator('#checkResult').textContent();
+    for (const text of ['Whisper small','Hy-MT3 1.8B Q4_K_M','Qwen 1.5B','RTX 4060']) assert.ok(details.includes(text));
+    const noMt = await page.evaluate(() => describeModels(hostState.models, '不翻译'));
+    assert.ok(noMt.includes('翻译关闭') && !noMt.includes('Hy-MT3'));
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#settingsPanel').isVisible(),true);
     assert.equal(starts,0);

@@ -94,7 +94,7 @@ async def replay_backfill(srv):
         if i in holes:
             state.scheduled.add(srv._text_cache_key(row["text"]))
         elif i == len(rows) - 1:
-            state.text_translations[srv._text_cache_key(row["text"])] = "Already translated."
+            state.remember(srv._text_cache_key(row["text"]), "Already translated.")
         else:
             key = (srv.TARGET_LANG_FULL, srv._stable_line_id(row, i))
             srv._store_finalized(state, key, src=row["text"], same_lang=False, translation="Already translated.")
@@ -144,6 +144,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         os.environ["LIVE_JOURNAL_FILE"] = str(Path(tmp) / "replay.jsonl")
         srv = _load_server_module()
+        # This fixture has one long sentence per row. The fast preset can
+        # split each one into several valid rows. pending_replay covers that preset.
+        srv.FAST_LIVE = False
         for count in (10, 300, 1200):
             replay(srv, count)
         for scenario in ("tail", "timestamp", "text", "gap"):

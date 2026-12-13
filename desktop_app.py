@@ -20,11 +20,12 @@ from core.exporter import open_directory
 from core.paths import BUNDLE_DIR, is_windows
 from core.portable import (
     default_install_dir, detect_existing_installation, find_best_python,
-    load_portable_config, normalize_audio_source,
+    load_portable_config,
     terminate_active_setup_procs,
 )
 from core.shortcut import create_shortcut
 from core.web_host import AppError, WebHost, local_request
+from core.web_setup import read_env_dict
 
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -57,68 +58,6 @@ def _input_warning(states):
         other = next(key for key, state in states.items() if state not in issues)
         parts.append(f"仅采集{_INPUT_NAMES[other]}")
     return "，".join(parts) + "。"
-
-_ASR_SPEC_MAP: dict[str, str] = {
-    "large-v3-turbo": "faster-whisper large-v3-turbo（约 1.5 GB，高精度中英识别）",
-    "medium": "faster-whisper medium（约 1.5 GB，中英均衡识别）",
-    "small": "faster-whisper small（约 460 MB，轻量快速）",
-    "base": "faster-whisper base（约 145 MB，极速轻量）",
-    "tiny": "faster-whisper tiny（约 75 MB，超轻基础）",
-}
-
-_MT_SPEC_MAP: dict[str, str] = {
-    "1.8b": "Hy-MT3-1.8B Q4_K_M（约 1.1 GB，低延迟实时翻译）",
-    "7b": "Hy-MT3-7B Q4_K_M（约 4.4 GB，高精度翻译；建议 8GB+ 独显）",
-}
-
-_REFINE_SPEC_MAP: dict[str, str] = {
-    "none": "未启用（直译输出）",
-    "1.5b": "Qwen2.5-1.5B-Instruct Q4_K_M（约 1.1 GB，内置纠错断句）",
-    "3b": "Qwen2.5-3B-Instruct Q4_K_M（约 2.1 GB，高精度纠错断句）",
-}
-
-
-def build_model_specs_summary(
-    hw,
-    *,
-    asr_model: str,
-    tier: str,
-    refine_tier: str,
-    target_lang: str = "双语互译",
-    asr_ready: bool | None = None,
-    mt_ready: bool | None = None,
-    refine_ready: bool | None = None,
-) -> list[tuple[str, str]]:
-    """生成可供界面直接展示的具体模型规格与算力环境摘要。"""
-    def _tag(flag: bool | None) -> str:
-        if flag is True:
-            return " [已就绪]"
-        if flag is False:
-            return " [待准备]"
-        return ""
-
-    asr_desc = _ASR_SPEC_MAP.get(asr_model, f"faster-whisper {asr_model}") + _tag(asr_ready)
-    if target_lang in ("不翻译", "none"):
-        mt_desc = "未启用（已选“仅识别与润色”，算力留给识别/润色）"
-    else:
-        mt_desc = _MT_SPEC_MAP.get(tier, f"Hy-MT3-{tier}") + _tag(mt_ready)
-
-    if refine_tier == "none":
-        ref_desc = _REFINE_SPEC_MAP["none"]
-    else:
-        ref_desc = _REFINE_SPEC_MAP.get(refine_tier, f"Qwen2.5-{refine_tier}") + _tag(refine_ready)
-
-    if getattr(hw, "has_nvidia", False):
-        dev_desc = f"检测到 {hw.gpu_name}（{hw.vram_gb:.1f} GB 显存 · {hw.ram_gb:.0f} GB 内存）"
-    else:
-        dev_desc = f"CPU（{hw.cpu_cores} 线程 · {hw.ram_gb:.0f} GB 内存）"
-
-    return [
-        ("语音识别模型：", asr_desc),
-        ("离线翻译模型：", mt_desc),
-        ("内置润色模型：", ref_desc),
-        ("运行算力环境：", dev_desc),
-    ]
 
 
 def _is_writable_dir(path: Path) -> bool:
@@ -159,42 +98,6 @@ def recommended_default_install_dir(current_dir: Path | None = None) -> Path:
     return default_install_dir()
 
 
-def read_env_dict(env_file: Path) -> dict[str, str]:
-    """只读解析 .env 键值（每次直接读盘，避免进程环境变量缓存）。"""
-    result: dict[str, str] = {}
-    if not env_file.is_file():
-        return result
-    for raw in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
-        s = raw.strip()
-        if not s or s.startswith("#") or "=" not in s:
-            continue
-        k, _, v = s.partition("=")
-        k = k.strip()
-        v = v.strip().strip('"').strip("'")
-        if k and v:
-            result[k] = v
-    return result
-
-
-def read_ui_env_settings(install_dir: Path) -> dict[str, str]:
-    """读取界面关键配置默认值。"""
-    defaults = {
-        "ASR_MODEL": "large-v3-turbo",
-        "ASR_LANG": "auto",
-        "TARGET_LANG": "双语互译",
-        "PORT": "8000",
-        "AUDIO_DENOISE": "1",
-        "ASR_REFINE": "0",
-        "REFINE_TIER": "none",
-        "REFINE_MODEL": "",
-    }
-    parsed = read_env_dict(install_dir / ".env")
-    for k in defaults:
-        if k in parsed:
-            defaults[k] = parsed[k]
-    return defaults
-
-
 def find_app_browser() -> str | None:
     """查找 Edge 或 Chrome，以无地址栏独立应用窗口打开字幕。"""
     if not is_windows():
@@ -210,14 +113,6 @@ def find_app_browser() -> str | None:
         if c.is_file():
             return str(c)
     return shutil.which("msedge") or shutil.which("chrome")
-
-
-def subtitle_page_url(port: str | int, audio_source: str = "agent_mix") -> str:
-    """构造带前置收音参数与自动进入标识的字幕页地址。"""
-    norm = normalize_audio_source(audio_source)
-    src_param = "agent" if norm == "agent_mix" else norm
-    autostart = "1" if src_param in ("agent", "mic") else "0"
-    return f"http://localhost:{port}/subtitle?source={src_param}&autostart={autostart}"
 
 
 def open_subtitle_window(url: str, *, app_mode: bool = True) -> None:

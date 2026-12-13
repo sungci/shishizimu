@@ -758,20 +758,26 @@ function buildWsUrl(path = '/asr') {
   return `${proto}://${host}${path}${q ? '?' + q : ''}`;
 }
 
-function downsampleTo16k(input, inputRate) {
-  if (inputRate === 16000 || inputRate <= 0) return input;
-  const ratio = inputRate / 16000;
-  const outLen = Math.max(1, Math.floor(input.length / ratio));
-  const out = new Float32Array(outLen);
-  for (let i = 0; i < outLen; i++) {
-    const pos = i * ratio;
-    const idx = Math.floor(pos);
-    const frac = pos - idx;
-    const a = input[idx] || 0;
-    const b = idx + 1 < input.length ? input[idx + 1] : a;
-    out[i] = a + (b - a) * frac;
-  }
-  return out;
+function createResampler(rate) {
+  if (rate === 16000 || rate <= 0) return input => input;
+  // Keep the phase across callbacks. Dropping fractional frames per block
+  // makes the audio clock drift relative to the meeting.
+  let carry = 0, previous;
+  return input => {
+    if (!input.length) return input;
+    const total = carry + input.length * 16000;
+    const out = new Float32Array(Math.floor(total / rate));
+    for (let i = 0; i < out.length; i++) {
+      const pos = ((i + 1) * rate - carry) / 16000 - 1;
+      const idx = Math.floor(pos);
+      const a = idx < 0 ? previous ?? input[0] : input[idx];
+      const b = input[idx + 1] ?? a;
+      out[i] = a + (b - a) * (pos - idx);
+    }
+    previous = input[input.length - 1];
+    carry = total % rate;
+    return out;
+  };
 }
 
 // Anchor the visible text, not its absolute scroll offset. Backfills and pruning
@@ -846,7 +852,6 @@ function updateTranscript(lines, from = 0, edits = []) {
       edits.some(([i]) => !Number.isInteger(i) || i < 0 || i >= from)) return null;
   const groups = transcript.groups;
   let start = from;
-  let firstEdited = groups.length;
   for (const [index, line] of edits) {
     transcript.lines[index] = line;
     let lo = 0, hi = groups.length;
@@ -860,13 +865,12 @@ function updateTranscript(lines, from = 0, edits = []) {
     } else {
       groups[lo].line = line;
       groups[lo].speaker = line.speaker ?? 1;
-      firstEdited = Math.min(firstEdited, lo);
     }
   }
   transcript.lines.length = from;
   for (const line of lines) transcript.lines.push(line);
   while (groups.length && groups[groups.length - 1].index >= start) groups.pop();
-  const firstChanged = Math.min(firstEdited, groups.length);
+  const firstChanged = groups.length;
   groupSpeechLines(transcript.lines, groups, start);
   return firstChanged;
 }
@@ -1015,12 +1019,13 @@ const NUMBER_CONTINUATION = /^(?:[\d〇零一二两三四五六七八九十百�
 function matchesPrefix(pair, raw) {
   const part = pair?.text?.trim();
   if (!part || !pair.translation?.trim() || !raw.startsWith(part)) return false;
-  const extra = raw.slice(part.length);
+  const extra = raw.slice(part.length).normalize('NFKC');
   if (!extra) return true;
   if (/[今明昨前后]$/.test(part) && extra.startsWith('天')) return false;
   if (/[A-Za-z0-9]$/.test(part) && /^[A-Za-z0-9'’-]/.test(extra)) return false;
-  if (NUMBER_END.test(part) && NUMBER_CONTINUATION.test(extra.trimStart())) return false;
-  if (/\d[.,:：/-]$/.test(part) && /^\s*\d/.test(extra)) return false;
+  const ending = part.slice(-2).normalize('NFKC');
+  if (NUMBER_END.test(ending) && NUMBER_CONTINUATION.test(extra.trimStart())) return false;
+  if (/\d[.,:/-]$/.test(ending) && /^\s*\d/.test(extra)) return false;
   return !REVERSAL.test(extra);
 }
 
@@ -1110,8 +1115,10 @@ function paintPairs(firstChanged) {
   let deadline = Infinity;
   for (let idx = startVisibleIdx; idx < totalGroups; idx++) {
     let entry = sessionNodes.get(idx);
-    if (entry && idx < firstChanged && !statusChanged && !entry.waiting) continue;
     const {line, speaker} = groups[idx];
+    // Sparse patches replace one line object. Other waiting rows keep their
+    // existing source, translation and layout until their own result arrives.
+    if (entry && idx < firstChanged && entry.line === line && !statusChanged && entry.voiceDeadline == null) continue;
     const raw = line.text.trim();
     const translated = line.translation?.trim() || '';
     const originalOnly = !translated && (!!line.same_lang || targetLangSel.value === '不翻译');
@@ -1155,9 +1162,9 @@ function paintPairs(firstChanged) {
       if (entry.speaker !== speaker || entry.start !== line.start) setSpeaker(entry, speaker, line.start);
       entry.end = line.end;
     }
+    entry.line = line;
     entry.index = groups[idx].index;
     entry.context = context;
-    entry.waiting = waiting;
     entry.pair = translated ? line : preview || null;
     // A valid prefix translation may trail the speaker. It must never trim
     // the source back to the earlier version it was translated from.
@@ -1563,12 +1570,11 @@ async function start() {
       meter.hidden = mode === 'mix';
       if (mode === 'mix') showInputs(inputs, '网页');
       let lastSignal = performance.now(), nextCheck = 0;
+      const resample = createResampler(audioCtx.sampleRate);
       processor.onaudioprocess = (e) => {
         if (ws !== sock || sock.readyState !== WebSocket.OPEN || stopping) return;
-        const raw = e.inputBuffer.getChannelData(0);
-        const f = audioCtx && audioCtx.sampleRate !== 16000
-          ? downsampleTo16k(raw, audioCtx.sampleRate)
-          : raw;
+        const f = resample(e.inputBuffer.getChannelData(0));
+        if (!f.length) return; // An empty packet would end recognition.
         const pcm = new Int16Array(f.length);
         let peak = 0;
         for (let i = 0; i < f.length; i++) {
@@ -2194,6 +2200,12 @@ function fillForm() {
   updateForm();
 }
 
+function describeModels(models, target) {
+  const mt = target === '不翻译' ? '翻译关闭' : 'Hy-MT3 ' + models.tier.toUpperCase() + ' Q4_K_M';
+  const refine = models.refine_tier && models.refine_tier !== 'none' ? 'Qwen ' + models.refine_tier.toUpperCase() : '润色关闭';
+  return ['Whisper ' + models.asr_model, mt, refine].join(' · ');
+}
+
 async function probeSetup() {
   const seq = ++probeSequence;
   const output = byId('checkResult');
@@ -2203,9 +2215,8 @@ async function probeSetup() {
     const p = await appRequest('probe',getForm());
     if (probeSequence !== seq) return;
     const storage = p.free_gb == null ? '' : ' · 可用空间 ' + Math.floor(p.free_gb) + ' GB';
-    const refine = p.refine_tier !== 'none' ? ' · 润色 ' + p.refine_tier.toUpperCase() : '';
-    const warning = p.refine_choices?.includes(p.refine_tier) ? '' : '\n此设备可能无法流畅运行所选润色模型。';
-    output.textContent = 'Whisper ' + p.asr_model + ' · Hy-MT ' + p.tier.toUpperCase() + refine
+    const warning = p.refine_tier === 'none' || p.refine_choices?.includes(p.refine_tier) ? '' : '\n此设备可能无法流畅运行所选润色模型。';
+    output.textContent = describeModels(p, setup.target_lang.value)
       + (p.ready ? ' · 已就绪' : '\n将补齐' + p.missing.join('、'))
       + '\n' + p.hardware + storage + warning;
   } catch (e) {
@@ -2245,8 +2256,7 @@ function refreshSettings() {
   byId('progressBar').value = hostState.progress;
   byId('runtimeState').textContent = [hostState.message,hostState.audio_message].filter(Boolean).join(' · ');
   const m = hostState.models;
-  byId('modelInfo').textContent = m?.asr_model ? 'Whisper ' + m.asr_model + '  ·  Hy-MT ' + m.tier
-    + '  ·  润色 ' + (m.refine_tier && m.refine_tier !== 'none' ? m.refine_tier : '关') + '\n' + hostState.form.install_dir : '';
+  byId('modelInfo').textContent = m?.asr_model ? describeModels(m, hostState.form.target_lang) + '\n' + hostState.form.install_dir : '';
   const log = hostState.logs.join('\n') || hostState.message || '等待启动';
   if (byId('logs').textContent !== log) {
     byId('logs').textContent = log;

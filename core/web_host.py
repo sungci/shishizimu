@@ -145,7 +145,16 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST":
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 <= length <= 65536:
-                raise AppError("请求过大。", 413)
+                # Closing with unread data can reset the socket before Windows
+                # delivers the 413. Bound the drain even for a bogus Content-Length.
+                self._reply({"error": "请求过大。"}, 413)
+                if length > 0:
+                    self.connection.settimeout(0.3)
+                    try:
+                        self.rfile.read(min(length, 131072))
+                    except OSError:
+                        pass  # The response is already complete.
+                return
             body = self.rfile.read(length)
         if path in (READ if method == "GET" else WRITE):
             code, content = app.forward(method, path, body)
