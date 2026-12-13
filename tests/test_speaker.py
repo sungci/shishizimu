@@ -32,6 +32,22 @@ def _synth_voice(freq: float, dur: float = 2.0, sr: int = 16000) -> bytes:
 
 
 class TestSpeakerDiarization(unittest.TestCase):
+    def test_short_live_tail_does_not_compute_an_unused_voice_embedding(self):
+        with mock.patch("core.speaker.find_speaker_onnx_path", return_value=None):
+            diarizer = SpeakerDiarizer(enable=True)
+        diarizer.feed_pcm16_bytes(_synth_voice(115.0))
+        embed = mock.Mock(return_value=None)
+        diarizer._embedder.embed = embed
+        line = {"start": "0:00:00", "end": "0:00:01", "text": "Good morning"}
+        diarizer.assign_speakers([line])
+        self.assertEqual(line["speaker"], 1)
+        embed.assert_not_called()
+        diarizer.assign_speakers([line, {"speaker": -2}])
+        embed.assert_called_once()
+        line["end"] = "0:00:02"
+        diarizer.assign_speakers([line])
+        self.assertEqual(embed.call_count, 2)
+
     def test_pcm_timeline_ring_slices_aligned_segments(self):
         ring = PcmTimelineRing(sample_rate=16000, max_seconds=4.0)
         for chunk_freq in (110.0, 240.0, 110.0):

@@ -13,6 +13,7 @@ Official UI renders `lines[].translation`; it needs no modification.
 """
 import asyncio
 import hashlib
+import inspect
 import logging
 import math
 import os
@@ -24,7 +25,7 @@ import time
 import unicodedata
 from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -1051,6 +1052,8 @@ class SessionState:
     pending_tail: PendingTail | None = None
     fast_tail_index: int | None = None
     tail_work: TailWork | None = None
+    interim_work: TailWork | None = None
+    interim: TailPreview | None = None
     preview: TailPreview | None = None
     preview_base: TailPreview | None = None  # Last complete clause, excluding a tentative ending.
     diarizer: Any = None
@@ -1191,7 +1194,7 @@ def _payload_signature(payload: dict) -> tuple:
             bool(ln.get("date_warning")), ln.get("fact_warning"),
             tuple(ln["preview"].items()) if ln.get("preview") else None,
         ))
-    return (tuple(items), payload.get("buffer_transcription") or "",
+    return (tuple(items), payload.get("buffer_transcription") or "", payload.get("buffer_translation") or "",
             bool(payload.get("mt_degraded")), payload.get("target_lang") or "",
             payload.get("asr_lang") or "")
 
@@ -1393,6 +1396,24 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
             line.pop("date_warning", None)
             line.pop("fact_warning", None)
     payload["buffer_translation"] = ""
+    if not committed_only and state.interim and FAST_LIVE and not state.input_ended and not mt_state.degraded:
+        pair = state.interim
+        current = _interim_context(payload, speech_lines, speech_offset, snap)
+        idx = speech_offset + last_idx
+        if current and _interim_matches(pair.ctx, current) and len(current.source) <= 100:
+            if pair.ctx.speech_idx > idx:
+                payload["buffer_translation"] = pair.translation
+            elif len(pair.text) > len(speech_lines[-1]["text"].strip()):
+                payload["buffer_translation"] = pair.translation
+        # Preserve the matching preview across the frame where WLK moves its
+        # text into a real row. Only an exact final translation can be exported.
+        if speech_lines and pair.ctx.speech_idx == idx:
+            line = speech_lines[-1]
+            ctx = _build_task_context(line, idx, line["text"].strip(), snap, tgt, is_committed=False)
+            if (not line.get("translation") and not line.get("same_lang") and _interim_matches(pair.ctx, ctx)
+                    and (not current or current.speech_idx != idx or _interim_matches(pair.ctx, current))
+                    and len(pair.text) > len((line.get("preview") or {}).get("text", ""))):
+                line["preview"] = {"text": pair.text, "translation": pair.translation}
     payload["mt_degraded"] = mt_state.degraded
     payload["target_lang"] = tgt
     payload["asr_lang"] = ASR_LANG
@@ -1475,6 +1496,12 @@ def _phrase_end(text: str, ctx: TranslationTaskContext, target: str) -> int:
                  if not any(start < end < stop for start, stop in spans)), 0)
 
 
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_WEEKDAY_NAMES = dict(zip("一二三四五六日天", (*_WEEKDAYS, "sunday")))
+_ZH_WEEKDAY = re.compile(r"(?:星期|礼拜|周)([一二三四五六日天])")
+_EN_WEEKDAY = re.compile(r"\b(?:" + "|".join(_WEEKDAYS) + r")\b", re.I)
+
+
 def _draft_facts_match(src: str, result: str, target: str) -> bool:
     def numbers(text):
         return _PREVIEW_NUMBER.findall(re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text))
@@ -1482,6 +1509,12 @@ def _draft_facts_match(src: str, result: str, target: str) -> bool:
     if conflicting_day(src, result, target) or numbers(src) != numbers(result):
         return False
     if target in ("英语", "English") or _is_zh_target(target):
+        chinese, english = (result, src) if _is_zh_target(target) else (src, result)
+        days = _ZH_WEEKDAY.findall(chinese)
+        if days:
+            named = _EN_WEEKDAY.findall(english.lower())
+            if len(days) == len(named) == 1 and _WEEKDAY_NAMES[days[0]] != named[0]:
+                return False
         return bool(_PREVIEW_NEGATION.search(src)) == bool(_PREVIEW_NEGATION.search(result))
     return True
 
@@ -1541,6 +1574,13 @@ def _preview_next(state: SessionState, pending: PendingTail, target: str, now: f
     state.pending_tail = pending
     if state.preview and state.preview.text == ctx.source and _matches_tail(state.preview.ctx, ctx):
         return
+    # A matching provisional result already covers this prefix. Its whole-row
+    # timer above still runs, including when speech stops mid-sentence.
+    ahead = state.interim_work
+    if ahead and (not ahead.task.done() or state.interim) and ahead.ctx.speech_idx == ctx.speech_idx:
+        if (ahead.ctx.source.startswith(ctx.source) and ahead.ctx.text_key[:2] == ctx.text_key[:2]
+                and ahead.ctx.revision == ctx.revision and ahead.ctx.speaker in (None, ctx.speaker)):
+            return
     base = state.preview_base
     if base and (not _matches_tail(base.ctx, ctx) or not ctx.source.startswith(base.text)
                  or resolve_target_lang(base.text, ctx.target_lang) != target):
@@ -1681,6 +1721,113 @@ def _has_unscheduled_work(payload: dict, state: SessionState, *, include_tail: b
     return False
 
 
+def _interim_context(payload, lines, offset, snap):
+    """Use the same sentence boundary as the reader. Detached text has no speaker yet."""
+    buf = (payload.get("buffer_transcription") or "").strip()
+    if not buf:
+        return None
+    idx = offset + len(lines)
+    line = {}
+    src = buf
+    if lines and payload["lines"][-1].get("speaker") != -2:
+        raw = lines[-1]["text"].strip()
+        if not raw.endswith(_SENTENCE_END_CHARS):
+            idx -= 1
+            line = lines[-1]
+            gap = " " if raw[-1:].isascii() and raw[-1:].isalnum() and buf[0].isascii() and buf[0].isalnum() else ""
+            src = raw + gap + buf
+    return _build_task_context(line, idx, src, snap, TARGET_LANG_FULL, is_committed=False)
+
+
+def _interim_matches(old, current):
+    if not current or old.revision != _journal_revision or old.speech_idx != current.speech_idx:
+        return False
+    if old.target_lang != current.target_lang or old.snapshot.cache_version != current.snapshot.cache_version:
+        return False
+    if old.speaker is not None and not _matches_tail(old, current):
+        return False
+    return (_safe_extension(old.source, current.source)
+            and resolve_target_lang(old.source, old.target_lang) == resolve_target_lang(current.source, current.target_lang))
+
+
+def _drop_interim(state):
+    work = state.interim_work
+    if work and not work.task.done():
+        work.task.cancel()
+    state.interim_work = state.interim = None
+
+
+async def _translate_interim(state, ctx, target):
+    # This result is display-only. It never populates the exact or finalized caches.
+    # Do not let a stalled speculative request occupy an MT slot for
+    # the full timeout and retry budget of an exportable sentence.
+    deadline = asyncio.get_running_loop().call_later(2.5, asyncio.current_task().cancel)
+    try:
+        result = await translate_one(ctx.source, target, snapshot=ctx.snapshot)
+    finally:
+        deadline.cancel()
+    work = state.interim_work
+    if (not work or work.task is not asyncio.current_task() or work.task.cancelling() or state.input_ended
+            or ctx.revision != _journal_revision or ctx.target_lang != TARGET_LANG_FULL
+            or ctx.snapshot.cache_version != _get_glossary_snapshot().cache_version):
+        return
+    if result and _draft_facts_match(ctx.source, result, target):
+        state.interim = TailPreview(ctx, ctx.source, result)
+        state.dirty.set()
+
+
+def _schedule_interim(state, payload, lines, offset, snap):
+    if not FAST_LIVE or state.input_ended or mt_state.degraded:
+        _drop_interim(state)
+        return
+    ctx = _interim_context(payload, lines, offset, snap)
+    if not ctx:
+        # A partial may just have graduated to the confirmed tail.
+        if lines and (state.interim_work or state.interim):
+            confirmed = _build_task_context(lines[-1], offset + len(lines) - 1,
+                                            lines[-1]["text"].strip(), snap, TARGET_LANG_FULL, is_committed=False)
+            if _interim_matches((state.interim_work or state.interim).ctx, confirmed):
+                return
+        _drop_interim(state)
+        return
+    if state.interim and not _interim_matches(state.interim.ctx, ctx):
+        state.interim = None
+    work = state.interim_work
+    if work and not _interim_matches(work.ctx, ctx):
+        work.task.cancel()
+        state.interim_work = work = None
+    if (work and not work.task.done()) or len(state.inflight) >= MT_MAX_CONCURRENCY or mt_sem.locked():
+        return
+    # Do not race to complete an unfinished number or repeat a fragment on each packet.
+    src = ctx.source.rstrip("。！？.!?…，,﹐：: ")
+    # 星期五 is complete. Trimming 五 would ask the model to invent a weekday.
+    if not _ZH_WEEKDAY.search(src[-3:]):
+        src = re.sub(rf"[\d{_ZH_NUMBERS}.,:/-]+$", "", src).strip()
+    if src.endswith(("星期", "礼拜")):
+        return
+    if len(src) > 100:
+        return
+    if _phrase_weight(src) > 32:
+        # A burst of queued words need not wait for a full sentence to
+        # settle. Use the same term-aware boundary as the confirmed tail.
+        length = _phrase_end(src, ctx, resolve_target_lang(src, ctx.target_lang))
+        src = src[:length].rstrip()
+    if (_phrase_weight(src) < 2 or _UNFINISHED.search(src) or not _safe_extension(src, ctx.source)):
+        return
+    if work and src.startswith(work.ctx.source) and _phrase_weight(src[len(work.ctx.source):]) < 4:
+        return
+    target = resolve_target_lang(src, ctx.target_lang)
+    if target != resolve_target_lang(ctx.source, ctx.target_lang) or _already_in_target_language(src, target):
+        return
+    if lines and ctx.speech_idx == offset + len(lines) - 1 and lines[-1]["text"].strip().startswith(src):
+        return
+    ctx = replace(ctx, source=src, text_key=_text_cache_key(src, target_lang=ctx.target_lang, version=snap.cache_version))
+    task = asyncio.create_task(_translate_interim(state, ctx, target))
+    state.interim_work = TailWork(task, ctx, src)
+    state.inflight.add(task)
+    task.add_done_callback(state.inflight.discard)
+
+
 def _schedule_latest(lines: list[dict], state: SessionState, speech_offset: int,
                      snap: GlossarySnapshot, tgt: str) -> None:
     # Always replace stale pending text, even if the GPU is currently busy.
@@ -1705,6 +1852,7 @@ def schedule_translations(payload: dict, state: SessionState, *, speech_offset: 
     snap = _get_glossary_snapshot()
     tgt = TARGET_LANG_FULL
     lines = _speech_lines(payload)
+    _schedule_interim(state, payload, lines, speech_offset, snap)
     live = FAST_LIVE and not state.input_ended and len(state.pending_lines) + len(lines) > 2
     if live:
         _schedule_latest(lines, state, speech_offset, snap, tgt)
@@ -1801,8 +1949,10 @@ def _warm_live_model(eng) -> None:
     if not hasattr(model, "transcribe"):
         return
     try:
-        segments, _ = model.transcribe(np.zeros(16000, dtype=np.float32), language="zh",
-                                       beam_size=ASR_BEAM_SIZE, temperature=0.0, max_new_tokens=4)
+        segments, _ = model.transcribe(np.zeros(16000, dtype=np.float32),
+                                       language=None if ASR_LANG == "auto" else ASR_LANG,
+                                       beam_size=ASR_BEAM_SIZE, temperature=0.0, max_new_tokens=4,
+                                       word_timestamps=True, no_speech_threshold=None)
         next(iter(segments), None)  # faster-whisper decodes lazily.
     except Exception as exc:
         log.warning("ASR warmup skipped (%s)", type(exc).__name__)
@@ -1830,6 +1980,15 @@ def _tune_asr_engine(eng) -> None:
     model = getattr(asr, "model", None)
     if model is not None and hasattr(model, "transcribe") and not getattr(model, "_hy_tuned", False):
         orig_model_transcribe = model.transcribe
+        # A multilingual decoder can detect the language of each segment on its
+        # own encoder output. Older faster-whisper releases need the two passes.
+        detect_in_decode = False
+        if (FAST_LIVE and _asr_backend == "faster-whisper"
+                and getattr(getattr(model, "model", None), "is_multilingual", False)):
+            try:
+                detect_in_decode = "multilingual" in inspect.signature(orig_model_transcribe).parameters
+            except (TypeError, ValueError):
+                pass
 
         def _tuned_model_transcribe(*args, **kwargs):
             kwargs["condition_on_previous_text"] = False
@@ -1839,10 +1998,38 @@ def _tune_asr_engine(eng) -> None:
                 # Revisit a tentative word with the next audio chunk instead of
                 # retrying the very same fragment at six sampling temperatures.
                 kwargs["temperature"] = 0.0
+                # On small windows, an acoustic loop (e.g. dozens of identical
+                # words on 2 s of audio) can otherwise monopolize the decoder.
+                if args and isinstance(args[0], np.ndarray) and args[0].size <= 12 * 16000:
+                    # Cover the catch-up window too. Retain all unconfirmed audio
+                    # for the next pass even when this decode reaches its limit.
+                    kwargs.setdefault("max_new_tokens", 16 + args[0].size // 1250)
+                # WLK passes older confirmed text as a prompt on every
+                # overlapping decode. Only shorten prior context, not the
+                # glossary prompt or any confirmed source in the journal.
+                history = kwargs.get("initial_prompt")
+                if isinstance(history, str) and _CJK_RE.search(history[-12:]):
+                    history = history[-36:]
+                    # Repeated spans in the prompt can make Whisper echo the
+                    # overlap for seconds. Limit the hint, never the transcript.
+                    if re.search(r"([\u4e00-\u9fff]{3}).*\1", history):
+                        history = history[-12:]
+                        kwargs.setdefault("no_repeat_ngram_size", 10)
+                    kwargs["initial_prompt"] = history
+                    # Keep two hypotheses for onset and English. When an
+                    # established Chinese prefix is available the next window
+                    # will already revisit its tail. Honor an explicit beam.
+                    if ASR_BEAM_SIZE == 2 and not os.getenv("ASR_BEAM_SIZE"):
+                        kwargs["beam_size"] = 1
             if not kwargs.get("initial_prompt"):
                 dyn = _build_dynamic_initial_prompt(kwargs.get("language"))
                 if dyn:
                     kwargs["initial_prompt"] = dyn
+            if detect_in_decode and not kwargs.get("language") and len(args) <= 1:
+                # This only initializes the tokenizer. Each segment replaces its
+                # language token before decoding, including mid-session switches.
+                kwargs["language"] = "zh"
+                kwargs["multilingual"] = True
             return orig_model_transcribe(*args, **kwargs)
 
         model.transcribe = _tuned_model_transcribe
@@ -1938,6 +2125,62 @@ def install_vac_preroll(
 
     processor.vac = _vac_with_preroll
     processor._end_silence = _end_silence_with_preroll
+
+
+def install_live_window(processor) -> None:
+    """Keep WLK's agreement and silence rules, but avoid decoding old speech on every tick."""
+    trans = getattr(processor, "transcription", None)
+    if not FAST_LIVE or _asr_backend != "faster-whisper" or not all(
+        hasattr(trans, name) for name in ("process_iter", "start_silence", "finish", "committed",
+            "chunk_at", "get_audio_buffer_end_time", "buffer_time_offset", "audio_buffer", "SAMPLING_RATE")
+    ):
+        return
+    decode, silence, finish = trans.process_iter, trans.start_silence, trans.finish
+    waiting = closing = False
+
+    def step():
+        nonlocal waiting
+        end = trans.get_audio_buffer_end_time()
+        duration = end - trans.buffer_time_offset
+        # At onset the first block is often almost entirely pre-roll. Running a
+        # decoder there can echo its prompt and queue real speech behind it.
+        waiting = (not trans.committed and duration < 1.12 and not closing
+                   and not getattr(processor, "is_stopping", False))
+        if waiting:
+            return [], end
+        if trans.committed and duration > 3.2:
+            # Keep acoustic overlap at both boundaries. Never shorten the WLK
+            # no-progress timeout or discard disputed words to reduce lag.
+            # Chinese accumulates far more decoder tokens per second. Keep a
+            # wider overlap for English and other word-separated speech.
+            chinese = bool(_CJK_RE.search(trans.committed[-1].text))
+            if not chinese and duration <= 4.4:
+                return decode()
+            limit = min(end - (1.65 if chinese else 2.2),
+                        trans.committed[-1].end - (0.4 if chinese else 0.65))
+            cut = next((word.end for word in reversed(trans.committed) if word.end <= limit), None)
+            if cut is not None and cut > trans.buffer_time_offset + 0.6:
+                trans.chunk_at(cut)
+        return decode()
+
+    def flush_pause():
+        nonlocal closing
+        closing = True
+        try:
+            return silence()
+        finally:
+            closing = False
+
+    def flush_stop():
+        nonlocal waiting
+        if not waiting:
+            return finish()
+        waiting = False
+        committed, _ = decode()
+        tail, end = finish()
+        return committed + tail, end
+
+    trans.process_iter, trans.start_silence, trans.finish = step, flush_pause, flush_stop
 
 
 def install_tail_flush(processor) -> None:
@@ -2396,6 +2639,7 @@ async def clear_live_journal(request: Request):
         state.reset_prefix()
         _cancel_debounce(state)
         _sync_tail(state, None)
+        _drop_interim(state)
         state.finalized_results.clear()
         state.text_translations.clear()
         state.journal_count = 0
@@ -2656,6 +2900,7 @@ async def _finish_translations(state: SessionState) -> None:
     that batch finishes. Stop when no progress is possible or the budget expires.
     """
     state.input_ended = True
+    _drop_interim(state)
     if state.tail_work and state.tail_work.prefix:
         task = state.tail_work.task
         task.cancel()
@@ -2783,6 +3028,7 @@ async def websocket_endpoint(websocket: WebSocket):
             )
             install_vac_preroll(processor)
             install_tail_flush(processor)
+            install_live_window(processor)
         except ValueError as exc:
             await websocket.accept()
             await websocket.send_json({"type": "error", "error": str(exc)})
@@ -2818,6 +3064,9 @@ async def websocket_endpoint(websocket: WebSocket):
                 message = preprocessor.process_pcm_bytes(message)
             if not message:
                 state.input_ended = True
+                if state.interim_work or state.interim:
+                    _drop_interim(state)
+                    state.dirty.set()
                 if state.preview:
                     state.preview = None
                     state.preview_base = None
@@ -2843,7 +3092,7 @@ async def websocket_endpoint(websocket: WebSocket):
             except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
                 pass
     except (WebSocketDisconnect, StarletteWebSocketDisconnect):
-        if state.preview and state.latest_payload and _latest_broadcast.get("session_epoch") == state.epoch:
+        if (state.preview or state.interim) and state.latest_payload and _latest_broadcast.get("session_epoch") == state.epoch:
             state.input_ended = True
             async with state.send_lock:
                 if state.latest_payload and _update_frame(state, _refresh_frame(state)) is not None:
@@ -2857,6 +3106,7 @@ async def websocket_endpoint(websocket: WebSocket):
         if stop:
             stop.set()
         _cancel_debounce(state)
+        _drop_interim(state)
         for task in list(state.inflight):
             if not task.done():
                 task.cancel()

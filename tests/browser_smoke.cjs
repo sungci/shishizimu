@@ -160,7 +160,13 @@ async function run() {
           renderLines([],draft,transcript.lines.length);
           await paint();
           const stageRect=stage.getBoundingClientRect();
-          const last=stage.querySelector('.seg:last-child').getBoundingClientRect();
+          // After a sentence ends the next speaker's partial occupies a row
+          // of its own. Check the committed row in both states.
+          const last=Array.from(stage.querySelectorAll('.seg')).at(-1).getBoundingClientRect();
+          if (leadDraft.hidden === !!draft) throw Error('missing or stale live row');
+          if (draft && leadText.scrollHeight - leadText.clientHeight - leadText.scrollTop > 1) {
+            throw Error('newest provisional words below the live row');
+          }
           const preview=liveBarText.getBoundingClientRect();
           const clip=byId('draftWindow').getBoundingClientRect();
           if (Math.abs(preview.right-clip.right)>1 || clip.width<=0) throw Error('draft tail not visible');
@@ -168,7 +174,10 @@ async function run() {
         }
         return frames;
       });
-      assert.deepEqual(dims,Array(dims.length).fill(dims[0]));
+      assert.deepEqual(dims[0],dims[3]); // No shift left behind after the draft is withdrawn.
+      for (const i of [2,4]) assert.deepEqual(dims[i],dims[1]); // Long and short drafts use one slot.
+      assert.deepEqual(dims[0].filter((_,i)=>i!==2),dims[1].filter((_,i)=>i!==2));
+      assert.ok(dims[1][2] < dims[0][2] && dims[0][2]-dims[1][2] < 108, 'one compact provisional row');
       if (width>=680) assert.ok(dims[0][3]<=48);
       const maxTop = width>=840 ? 95 : width>=610 ? 125 : 160;
       assert.ok(dims[0][0]-dims[0][4]<=maxTop, 'controls occupy '+(dims[0][0]-dims[0][4])+' at '+width);

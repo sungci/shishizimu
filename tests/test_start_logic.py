@@ -23,6 +23,16 @@ import start  # noqa: E402 - 需先注入 ROOT 到 sys.path 才能 import
 
 
 class TestBuildEnv(unittest.TestCase):
+    def test_thread_limits_are_per_child_and_only_for_fast_gpu(self):
+        for fast, gpu, device in (("1", True, "auto"), ("1", False, "auto"),
+                                  ("0", True, "auto"), ("1", True, "cpu")):
+            with mock.patch.dict(os.environ, {"FAST_LIVE": fast, "ASR_DEVICE": device,
+                                              "OPENBLAS_NUM_THREADS": "3"}, clear=True):
+                env = start.build_env(None, "small", gpu=gpu)
+                self.assertEqual(env["OPENBLAS_NUM_THREADS"], "3")
+                self.assertEqual("OMP_NUM_THREADS" in env, gpu and fast == "1" and device != "cpu")
+                self.assertNotIn("OMP_NUM_THREADS", os.environ)
+
     def test_injects_utf8_io_encoding(self):
         env = start.build_env(None, "small")
         self.assertEqual(env.get("PYTHONIOENCODING"), "utf-8")

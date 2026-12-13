@@ -30,7 +30,8 @@ from core.asr_runtime import (
 from core.env import load_env
 from core.hardware import detect, describe
 from core.paths import (
-    APP_DIR, find_gguf, find_llama_server, find_refine_gguf, hf_hub_cache_dir,
+    APP_DIR, find_gguf, find_llama_server, find_refine_gguf,
+    hf_hub_cache_dir as hf_hub_cache_dir,  # Public compatibility import.
     hf_model_cached, hf_repo_dir_name, install_hint, is_windows, prepend_bin_to_path,
 )
 
@@ -510,8 +511,13 @@ def subtitle_wait_timeout(wait: int, asr_cached: bool, first_download_min: int =
     return wait if asr_cached else max(wait, first_download_min)
 
 
-def build_env(args, asr_model: str) -> dict:
+def build_env(args, asr_model: str, *, gpu: bool = False) -> dict:
     env = os.environ.copy()
+    if gpu and env.get("FAST_LIVE") == "1" and env.get("ASR_DEVICE", "auto").lower() != "cpu":
+        # Leave CPU time for audio callbacks when the models share a GPU.
+        env.setdefault("OMP_NUM_THREADS", "2")
+        env.setdefault("OPENBLAS_NUM_THREADS", "1")
+        env.setdefault("OMP_WAIT_POLICY", "PASSIVE")
     env.update({
         # 强制子进程 Python 以 UTF-8 输出日志，避免中文 Windows 下 GBK 日志乱码。
         "PYTHONIOENCODING": "utf-8",
@@ -749,7 +755,7 @@ def main():
             sys.exit(2)
         print(f"\n[mt]    {server}\n[model] {gguf}", flush=True)
 
-    env = build_env(args, rec["asr_model"])
+    env = build_env(args, rec["asr_model"], gpu=hw.has_nvidia)
     print(
         f"[cfg]  ASR_MODEL={env['ASR_MODEL']} | ASR_LANG={env['ASR_LANG']} | TARGET_LANG={env['TARGET_LANG']}",
         flush=True,
@@ -864,7 +870,7 @@ def main():
             print(SUB_READY_NOTE, flush=True)
 
         if args.only_mt:
-            print(f"\n=== MT ONLY READY ===\nCtrl-C to stop.", flush=True)
+            print("\n=== MT ONLY READY ===\nCtrl-C to stop.", flush=True)
         else:
             print(f"\n=== READY ===\nOpen http://localhost:{sub_port}/subtitle\n"
                   "Ctrl-C to stop all services.", flush=True)

@@ -418,6 +418,11 @@ class SpeakerDiarizer:
                     self._last_speaker = prev_spk
                     continue
 
+            # A short live tail retains the previous voice. No embedding is
+            # consumed until 1.2 s, or 0.75 s once another row follows.
+            if is_last and dur < 1.2:
+                line["speaker"] = self._last_speaker
+                continue
             pcm = self.ring.slice_seconds(t0, t1)
             if pcm is None:
                 line["speaker"] = self._last_speaker
@@ -434,19 +439,14 @@ class SpeakerDiarizer:
                 line["speaker"] = self._last_speaker
                 continue
 
+            spk = self._classify_embedding(emb, prev_speaker=self._last_speaker)
             if not is_last:
-                spk = self._classify_embedding(emb, prev_speaker=self._last_speaker)
                 self._assigned[exact_key] = spk
                 if text_key:
                     self._text_speakers[text_key] = spk
                     if len(self._text_speakers) > 600:
                         self._text_speakers.pop(next(iter(self._text_speakers)))
-                self._last_speaker = spk
-                line["speaker"] = spk
-            elif dur >= 1.2:
-                spk = self._classify_embedding(emb, prev_speaker=self._last_speaker)
-                self._assigned[tail_key] = (t1, spk)  # type: ignore[assignment]
-                self._last_speaker = spk
-                line["speaker"] = spk
             else:
-                line["speaker"] = self._last_speaker
+                self._assigned[tail_key] = (t1, spk)  # type: ignore[assignment]
+            self._last_speaker = spk
+            line["speaker"] = spk

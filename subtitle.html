@@ -93,11 +93,12 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 #liveBar.empty .tag-pending { color: inherit; }
 #draftWindow { flex: 1; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
 .live-source { color: #9ddbd3; }
-#leadDraft { width: min(var(--measure),100%); margin: auto; padding: 12px 0; overflow-wrap: anywhere;
-  font-size: var(--dst-size); line-height: 1.55; }
+#leadDraft { max-width: var(--measure); margin: auto; overflow-wrap: anywhere; }
+#leadText { min-width: 0; font-size: var(--src-size); line-height: 1.55;
+  height: 3.1em; overflow-y: auto; scrollbar-width: none; }
 #liveBarText { flex: none; min-width: 100%; white-space: nowrap; line-height: 1.3; }
 .seg,.session-sep { max-width: var(--measure); margin: auto; overflow-wrap: anywhere; }
-.seg { --speaker: var(--accent); display: grid; grid-template-columns: 100px minmax(0,1fr);
+:is(.seg,#leadDraft) { --speaker: var(--accent); display: grid; grid-template-columns: 100px minmax(0,1fr);
   gap: 4px 18px; padding: 12px 0; border-bottom: 1px solid #2a343e; align-items: start; }
 .seg-spk-2 { --speaker: #a8bfff; }
 .seg-spk-3 { --speaker: #ffc48b; }
@@ -113,17 +114,17 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 .waiting { color: var(--warn); font-weight: normal; font-size: 13px; padding-top: 2px; }
 .translation-first .translated .src { display: none; }
 :root[data-size="sm"] { --dst-leading: 1.43; }
-:root[data-size="sm"] .seg { padding-block: 7px; row-gap: 2px; }
+:root[data-size="sm"] :is(.seg,#leadDraft) { padding-block: 7px; row-gap: 2px; }
 :root[data-size="sm"] .src { line-height: 1.43; }
 @media(min-width:1120px) {
-  .seg:not(.same-lang):not(.translation-first .translated) {
+  :is(.seg,#leadDraft):not(.same-lang):not(.translation-first .translated) {
     grid-template-columns: 100px minmax(0,1fr) minmax(0,1.08fr); column-gap: 24px;
   }
-  .seg:not(.translation-first .translated) .dst { grid-column: 3; padding-left: 24px; border-left: 1px solid #33404d; align-self: stretch; }
+  :is(.seg,#leadDraft):not(.translation-first .translated) .dst { grid-column: 3; padding-left: 24px; border-left: 1px solid #33404d; align-self: stretch; }
   .spk { grid-row: 1; }
 }
 @media(max-width:619px) {
-  .seg { grid-template-columns: minmax(0,1fr); }
+  :is(.seg,#leadDraft) { grid-template-columns: minmax(0,1fr); }
   .spk,.src,.dst { grid-column: 1; grid-row: auto; }
   .spk time { display: inline; }
 }
@@ -355,7 +356,11 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
     </div>
   </div>
   <div id="stage" tabindex="0" role="region" aria-label="会议字幕">
-    <div id="leadDraft" hidden></div>
+    <div id="leadDraft" hidden>
+      <span class="spk" id="leadLabel">识别中</span>
+      <div id="leadText"></div>
+      <div id="leadDst" class="dst" hidden></div>
+    </div>
     <section id="empty">
       <div class="wave" aria-hidden="true">
         <svg id="waveform" viewBox="0 0 600 160" preserveAspectRatio="none">
@@ -506,6 +511,9 @@ const scrollLockBtn = document.getElementById('scrollLockBtn');
 const liveBar = document.getElementById('liveBar');
 const liveBarText = document.getElementById('liveBarText');
 const leadDraft = document.getElementById('leadDraft');
+const leadText = document.getElementById('leadText');
+const leadDst = document.getElementById('leadDst');
+const leadLabel = document.getElementById('leadLabel');
 const interim = document.createElement('span');
 interim.className = 'live-source';
 interim.title = '正在识别，文字可能修正';
@@ -934,7 +942,8 @@ function setSpeaker(entry, speaker, start) {
 
 function clearRenderedSubtitles() {
   clearTimeout(pairTimer);
-  liveDraft = '';
+  liveDraft = liveTranslation = '';
+  leadDst.textContent = '';
   leadDraft.hidden = true;
   inlineEntry = null;
   interim.remove();
@@ -964,7 +973,17 @@ function applyJournalRevision(revision, clearOnFirst = false) {
 let inlineEntry = null;
 function showSource(entry, growing) {
   const src = growing ? entry.raw : entry.src;
-  const cls = growing ? entry.cls.replace(' translated', ' preview') : entry.cls;
+  const early = growing && !mtDegraded && !entry.d.hidden && liveTranslation;
+  const revised = growing && entry.pair && !entry.line.translation &&
+    !matchesPrefix(entry.pair, entry.raw + (/\w$/.test(entry.raw) && /^\w/.test(liveDraft) ? ' ' : '') + liveDraft);
+  let cls = growing ? entry.cls.replace(' translated', ' preview') : entry.cls;
+  if (early && !cls.includes(' preview')) cls += ' preview';
+  const text = early || (revised ? '翻译中…' : entry.display);
+  const dstClass = early ? 'dst' : revised ? 'dst waiting' : entry.dstClass;
+  if (entry.d.className !== dstClass) entry.d.className = dstClass;
+  if (entry.d.textContent !== text) entry.d.textContent = text;
+  if (entry.warning && !early && !revised) entry.d.dataset.warning = entry.warning;
+  else if (entry.d.hasAttribute('data-warning')) delete entry.d.dataset.warning;
   if (entry.card.className !== cls) entry.card.className = cls;
   if (entry.s.firstChild?.nodeValue !== src) entry.s.textContent = src;
 }
@@ -975,13 +994,19 @@ function showInterim(draft) {
   // A silence marker can arrive before the last words have settled. Keep
   // them readable, without attributing the next voice to this speaker.
   const pause = transcript.lines.at(-1)?.speaker === -2;
-  const detached = !!draft && ((!transcript.groups.length && !viewCleared) || (pause && !!current));
   const raw = current?.raw || '';
-  const active = draft && current && !pause && !/[。！？.!?…]$/.test(raw) ? current : null;
+  const boundary = pause || /[。！？.!?…]$/.test(raw);
+  const detached = !!draft && (current ? boundary : !transcript.groups.length && !viewCleared);
+  const active = draft && current && !boundary ? current : null;
   if (inlineEntry && inlineEntry !== active) showSource(inlineEntry, false);
   inlineEntry = active;
   if (active) showSource(active, true);
-  const parent = detached ? leadDraft : active?.s;
+  const parent = detached ? leadText : active?.s;
+  const early = detached && !mtDegraded && targetLangSel.value !== '不翻译' ? liveTranslation : '';
+  if (leadDst.textContent !== early) leadDst.textContent = early;
+  leadDst.hidden = !early;
+  const label = early ? '草译' : '识别中';
+  if (leadLabel.textContent !== label) leadLabel.textContent = label;
   if (parent) {
     const space = active && /[a-z0-9]$/i.test(raw) && /^[a-z0-9]/i.test(draft) ? ' ' : '';
     if (interim.textContent !== space + draft) interim.textContent = space + draft;
@@ -991,6 +1016,8 @@ function showInterim(draft) {
   if (detached) {
     empty.hidden = true;
     if (stage.lastElementChild !== leadDraft) stage.appendChild(leadDraft);
+    // The draft has a two-line slot. Keep the newest words in view on narrow screens.
+    leadText.scrollTop = leadText.scrollHeight;
   }
 }
 
@@ -1057,10 +1084,11 @@ function choosePreview(current, previous, raw) {
   return incoming && incoming.text.length > previous.text.length ? incoming : previous;
 }
 
-let pairTimer, liveDraft = '', ended = false;
+let pairTimer, liveDraft = '', liveTranslation = '', ended = false;
 
-function renderLines(lines, pendingText = '', from = 0, edits = []) {
+function renderLines(lines, pendingText = '', from = 0, edits = [], pendingTranslation = '') {
   liveDraft = pendingText;
+  liveTranslation = pendingText ? pendingTranslation : '';
   ended = false;
   if (from === transcript.lines.length && !lines.length && !edits.length &&
       transcript.degraded === mtDegraded && transcript.lines.length) {
@@ -1074,7 +1102,7 @@ function renderLines(lines, pendingText = '', from = 0, edits = []) {
 
 function finishPairs() {
   ended = true;
-  liveDraft = '';
+  liveDraft = liveTranslation = '';
   paintPairs(0);
 }
 
@@ -1176,15 +1204,12 @@ function paintPairs(firstChanged) {
     entry.raw = raw;
     entry.src = src;
     entry.cls = cls;
-    showSource(entry, entry === inlineEntry);
     if (entry.d.hidden !== originalOnly) entry.d.hidden = originalOnly;
-    const dstClass = (dst ? 'dst' : 'dst waiting') + (pair.date_warning ? ' date-warning' : '');
-    if (entry.d.className !== dstClass) entry.d.className = dstClass;
-    if (warning) entry.d.dataset.warning = '请核对' + (warning === '否定' ? '否定含义' : warning);
-    else if (entry.d.hasAttribute('data-warning')) delete entry.d.dataset.warning;
-    const display = dst || (originalOnly ? '' : ended ? '未取得译文，已保留原文'
+    entry.dstClass = (dst ? 'dst' : 'dst waiting') + (pair.date_warning ? ' date-warning' : '');
+    entry.warning = warning && '请核对' + (warning === '否定' ? '否定含义' : warning);
+    entry.display = dst || (originalOnly ? '' : ended ? '未取得译文，已保留原文'
       : mtDegraded ? '翻译暂不可用，已保留原文' : '翻译中…');
-    if (entry.d.textContent !== display) entry.d.textContent = display;
+    showSource(entry, entry === inlineEntry);
   }
   if (Number.isFinite(deadline)) pairTimer = setTimeout(() => paintPairs(totalGroups), Math.max(1, deadline - now));
   updateEmptyView();
@@ -1402,7 +1427,7 @@ function startWatch() {
     if ('mt_degraded' in msg) setMtDegraded(msg.mt_degraded);
     if (msg.type === 'config' || msg.type === 'ready_to_stop') return;
     beginSession(msg.session_epoch);
-    renderLines(msg.lines || [], msg.buffer_transcription || '', msg.lines_from, msg.line_edits);
+    renderLines(msg.lines || [], msg.buffer_transcription || '', msg.lines_from, msg.line_edits, msg.buffer_translation);
   };
   watchWs.onclose = () => {
     if (viewer !== watchWs) return;
@@ -1625,7 +1650,7 @@ async function start() {
         return;
       }
       beginSession(msg.session_epoch);
-      renderLines(msg.lines || [], msg.buffer_transcription || '', msg.lines_from, msg.line_edits);
+      renderLines(msg.lines || [], msg.buffer_transcription || '', msg.lines_from, msg.line_edits, msg.buffer_translation);
     };
     sock.onclose = (ev) => {
       if (ws !== sock) return;

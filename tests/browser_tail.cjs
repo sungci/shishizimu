@@ -157,6 +157,31 @@ async function run() {
       await expectPair('corrected translation', translated, false);
     }
 
+    // A sentence boundary is not necessarily accompanied by a silence event.
+    await reset(25);
+    await render([opening], '新的发言');
+    assert.equal(await page.locator('#leadDraft .live-source:visible').count(), 1);
+    assert.equal((await read()).rows[0].src, opening.text);
+    await render([], '', 1);
+    assert.equal(await page.locator('#leadDraft:visible').count(), 0);
+
+    await reset(26);
+    await render([], '明天下午', 0, [], 'Tomorrow afternoon');
+    assert.equal(await page.locator('#leadDraft .dst:visible').textContent({timeout:800}), 'Tomorrow afternoon');
+    const growing = tail('明天');
+    await render([growing], '下午开会', 0, [], 'Tomorrow afternoon');
+    assert.equal((await read()).rows[0].dst, 'Tomorrow afternoon');
+    assert.equal((await read()).rows[0].src, '明天下午开会');
+    assert.equal(await page.locator('#stage .dst:visible').count(), 1);
+    await render([], '不开会', 1);
+    assert.ok((await read()).rows[0].waiting, 'remove stale translation on a negation');
+    await render([opening], '下一句', 0, [], 'Next sentence');
+    assert.ok(matches((await read()).rows[0], opening));
+    assert.equal(await page.locator('#leadDraft .dst:visible').textContent({timeout:800}), 'Next sentence');
+    await finish();
+    assert.equal(await page.locator('#leadDraft:visible').count(), 0);
+    assert.equal(await page.locator('#stage .dst:visible').count(), 1);
+
     await reset(7);
     const fresh = tail('一条从未翻译过的新句子');
     await render([], '第一批识别草稿');

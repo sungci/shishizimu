@@ -1947,6 +1947,242 @@ class TestServerApp(unittest.TestCase):
                 self.assertEqual(final_line["translation"], "")
                 self.assertEqual(final_line["refined_text"], "未来倒查，Wanzha 控制。")
 
+    def test_fast_auto_detects_language_inside_each_decode_without_forcing_chinese(self):
+        from types import SimpleNamespace
+
+        srv = self.srv
+        for fast, requested, multilingual_model, expected in (
+            (True, None, True, True),
+            (False, None, True, False),
+            (True, "en", True, False),
+            (True, "zh", True, False),
+            (True, None, False, False),
+        ):
+            def transcribe(audio, language=None, multilingual=False, **kwargs):
+                return language, multilingual, kwargs
+
+            model = SimpleNamespace(transcribe=transcribe, model=SimpleNamespace(is_multilingual=multilingual_model))
+            eng = SimpleNamespace(asr=SimpleNamespace(model=model, transcribe_kargs={}))
+            with mock.patch.object(srv, "FAST_LIVE", fast), mock.patch.object(srv, "_asr_backend", "faster-whisper"):
+                srv._tune_asr_engine(eng)
+                language, auto, opts = model.transcribe(b"", language=requested, word_timestamps=True)
+                self.assertEqual(auto, expected)
+                if expected:
+                    self.assertIsNotNone(language)  # Do not run a separate encoder for detection.
+                else:
+                    self.assertEqual(language, requested)
+                self.assertTrue(opts["word_timestamps"])
+                history = "我们在讨论会议的相关安排。" * 20
+                _, _, options = model.transcribe(b"", language=requested, initial_prompt=history)
+                self.assertEqual(options["initial_prompt"], history[-12:] if fast else history)
+                self.assertEqual(options.get("no_repeat_ngram_size"), 10 if fast else None)
+                unique = "上半场我们讨论了项目进度接下来请大家汇报仓库收货地址然后再看客户订单数量和培训安排"
+                _, _, plain = model.transcribe(b"", language=requested, initial_prompt=unique)
+                self.assertEqual(plain["initial_prompt"], unique[-36:] if fast else unique)
+                self.assertNotIn("no_repeat_ngram_size", plain)
+
+        def legacy(audio, language=None, **kwargs):
+            self.assertNotIn("multilingual", kwargs)
+            return language
+
+        model = SimpleNamespace(transcribe=legacy, model=SimpleNamespace(is_multilingual=True))
+        with mock.patch.object(srv, "FAST_LIVE", True):
+            srv._tune_asr_engine(SimpleNamespace(asr=SimpleNamespace(model=model)))
+            self.assertIsNone(model.transcribe(b"", language=None))
+
+    def test_fast_window_discards_only_committed_audio_and_never_skips_a_short_stop(self):
+        from types import SimpleNamespace
+
+        srv = self.srv
+        for boundary in ("start_silence", "finish", "continued"):
+            calls, cuts = [], []
+            def decode():
+                calls.append("decode")
+                return [], 0.64
+
+            def cut(t):
+                cuts.append(t)
+                proc.buffer_time_offset = t
+
+            proc = SimpleNamespace(
+                SAMPLING_RATE=100, buffer_time_offset=0.0, committed=[],
+                audio_buffer=srv.np.zeros(64), process_iter=decode, chunk_at=cut,
+                start_silence=lambda: proc.process_iter(), finish=lambda: (["tail"], 0.64),
+                get_audio_buffer_end_time=lambda: proc.buffer_time_offset + len(proc.audio_buffer) / 100,
+            )
+            owner = SimpleNamespace(transcription=proc, is_stopping=False)
+            with mock.patch.object(srv, "FAST_LIVE", True), mock.patch.object(srv, "_asr_backend", "faster-whisper"):
+                srv.install_live_window(owner)
+            self.assertEqual(proc.process_iter(), ([], 0.64))
+            self.assertFalse(calls)
+            if boundary == "finish":
+                self.assertEqual(proc.finish()[0], ["tail"])
+            elif boundary == "start_silence":
+                proc.start_silence()
+            else:
+                proc.audio_buffer = srv.np.zeros(150)
+                proc.process_iter()
+            self.assertEqual(calls, ["decode"])
+            self.assertFalse(cuts)
+            proc.audio_buffer = srv.np.zeros(570)
+            proc.process_iter()
+            self.assertFalse(cuts)  # WLK may still be negotiating all of the text.
+            proc.committed = [SimpleNamespace(end=t, text="meeting") for t in (1.4, 2.8, 3.6, 4.3, 4.9)]
+            proc.process_iter()
+            self.assertEqual(cuts, [2.8])
+            proc.buffer_time_offset = 0
+            proc.committed[-1].text = "会"
+            proc.process_iter()
+            self.assertEqual(cuts, [2.8, 3.6])
+            self.assertEqual(len(calls), 4)
+
+    def test_interim_translation_survives_confirmation_but_never_enters_export(self):
+        srv = self.srv
+        async def scenario():
+            state = srv.SessionState(epoch=77)
+            def frame(text="", committed=""):
+                payload = {"lines": [{"speaker": 1, "text": committed}] if committed else [],
+                           "buffer_transcription": text}
+                return srv._update_frame(state, srv._prepare_frame(state, payload))
+
+            with mock.patch.object(srv, "FAST_LIVE", True), \
+                    mock.patch.object(srv, "translate_one", return_value="Tomorrow afternoon") as mt:
+                frame("明天下午三。")
+                srv.schedule_translations(state.active_frame(), state)
+                await asyncio.sleep(0)
+                mt.assert_awaited_once()
+                self.assertEqual(mt.await_args.args[0], "明天下午")
+                self.assertIsNotNone(frame("明天下午三。"))
+                self.assertEqual(state.latest_payload["buffer_translation"], "Tomorrow afternoon")
+                self.assertFalse(state.text_translations or state.finalized_results or srv.journal.all_records())
+                frame("下午开会", "明天")
+                self.assertEqual(state.latest_payload["buffer_translation"], "Tomorrow afternoon")
+                frame("", "明天下午开会。")
+                self.assertEqual(state.latest_payload["lines"][0]["preview"]["translation"], "Tomorrow afternoon")
+                self.assertEqual(srv.journal.all_records()[0]["dst"], "")
+                frame("不再开会", "明天下午")
+                self.assertFalse(state.latest_payload.get("buffer_translation"))
+                self.assertNotIn("preview", state.latest_payload["lines"][0])
+                state.input_ended = True
+                frame("明天下午")
+                self.assertFalse(state.latest_payload["buffer_translation"])
+        asyncio.run(scenario())
+
+    def test_interim_rejects_stale_work_and_limits_its_gpu_use(self):
+        srv = self.srv
+        async def scenario():
+            state = srv.SessionState()
+            replies = asyncio.Event()
+            async def delayed(*a, **kw):
+                try:
+                    await replies.wait()
+                except asyncio.CancelledError:
+                    pass  # Some transports still produce a response after cancellation.
+                return "Send it today"
+
+            def schedule(text):
+                frame = {"lines": [], "buffer_transcription": text}
+                srv._update_frame(state, srv._prepare_frame(state, frame))
+                srv.schedule_translations(state.active_frame(), state)
+            with mock.patch.object(srv, "FAST_LIVE", True), mock.patch.object(srv, "translate_one", side_effect=delayed) as mt:
+                schedule("我")
+                with mock.patch.object(srv, "TARGET_LANG_FULL", "不翻译"):
+                    schedule("今天发送")
+                with mock.patch.object(srv, "FAST_LIVE", False):
+                    schedule("今天发送")
+                await asyncio.sleep(0)
+                mt.assert_not_awaited()
+                schedule("今天发送")
+                await asyncio.sleep(0)
+                schedule("今天发送报告")
+                schedule("今天发送报告给大家")
+                await asyncio.sleep(0)
+                self.assertEqual(mt.await_count, 1)
+                schedule("")
+                replies.set()
+                await asyncio.gather(*state.inflight, return_exceptions=True)
+                schedule("今天不发送")
+                self.assertFalse(state.latest_payload["buffer_translation"])
+                await srv._finish_translations(state)
+                self.assertFalse(state.text_translations or state.finalized_results)
+        asyncio.run(scenario())
+
+    def test_matching_interim_skips_duplicate_prefix_and_still_drains_final(self):
+        srv = self.srv
+        async def scenario():
+            state = srv.SessionState(epoch=2)
+            def push(lines, text):
+                srv._update_frame(state, srv._prepare_frame(state, {"lines": lines, "buffer_transcription": text}))
+                srv.schedule_translations(state.active_frame(), state)
+            with mock.patch.object(srv, "FAST_LIVE", True), \
+                    mock.patch.object(srv, "translate_one", return_value="Today") as mt:
+                push([], "今天")
+                await asyncio.sleep(0)
+                push([{"speaker": 1, "text": "今天"}], "开会")
+                await asyncio.gather(*state.inflight)
+                self.assertEqual(mt.await_count, 1)
+                mt.return_value = "Meeting today"
+                push([{"speaker": 1, "text": "今天开会。"}], "")
+                await srv._finish_translations(state)
+                srv._update_frame(state, srv._refresh_frame(state))
+                self.assertEqual(srv.journal.all_records()[0]["dst"], "Meeting today")
+                self.assertEqual(mt.await_count, 2)
+        asyncio.run(scenario())
+
+    def test_long_interim_reuses_safe_clause_breaks_without_shortening_source(self):
+        srv = self.srv
+        async def scenario():
+            state = srv.SessionState()
+            first = "仓库里还有一部分产品正在等待发货，"
+            source = first + "所以我们需要尽快联系物流公司确认每个客户的收货地址"
+            frame = {"lines": [], "buffer_transcription": source}
+            with mock.patch.object(srv, "FAST_LIVE", True), mock.patch.object(srv, "translate_one", return_value="Goods are waiting") as mt:
+                srv.schedule_translations(frame, state)
+                await asyncio.gather(*state.inflight)
+                self.assertEqual(mt.await_args.args[0], first)
+                srv.fill_translations(frame, state)
+                self.assertEqual(frame["buffer_translation"], "Goods are waiting")
+                self.assertEqual(frame["buffer_transcription"], source)
+                self.assertFalse(state.text_translations or state.finalized_results)
+        asyncio.run(scenario())
+
+    def test_weekday_survives_numeric_draft_trimming(self):
+        srv = self.srv
+        async def scenario():
+            for source, good, wrong in (("星期五", "Friday", "Sunday"), ("周一", "Monday", "Friday"),
+                                        ("礼拜三", "Wednesday", "Tuesday")):
+                state = srv.SessionState()
+                phrase = "交给经理的时间在" + source
+                frame = {"lines": [], "buffer_transcription": phrase + "。"}
+                with mock.patch.object(srv, "FAST_LIVE", True), mock.patch.object(srv, "translate_one", return_value=wrong) as mt:
+                    srv.schedule_translations(frame, state)
+                    await asyncio.gather(*state.inflight)
+                    self.assertEqual(mt.await_args.args[0], phrase)
+                    self.assertIsNone(state.interim)
+                    self.assertTrue(srv._draft_facts_match(phrase, good, "英语"))
+                    self.assertFalse(srv._draft_facts_match(good, "星期日", "简体中文"))
+        asyncio.run(scenario())
+
+    def test_fast_revisits_chinese_with_one_beam_but_preserves_explicit_settings(self):
+        from types import SimpleNamespace
+        import os
+
+        srv = self.srv
+        history = "之前已经确认的中文"
+        transcribe = mock.Mock()
+        model = SimpleNamespace(transcribe=transcribe)
+        eng = SimpleNamespace(asr=SimpleNamespace(model=model))
+        with mock.patch.object(srv, "FAST_LIVE", True), mock.patch.object(srv, "ASR_BEAM_SIZE", 2), \
+                mock.patch.object(srv, "_asr_backend", "faster-whisper"), mock.patch.dict(os.environ):
+            os.environ.pop("ASR_BEAM_SIZE", None)
+            srv._tune_asr_engine(eng)
+            for previous, expected in [("", 2), ("last phrase", 2), (history, 1)]:
+                model.transcribe(b"", language=None, initial_prompt=previous)
+                self.assertEqual(transcribe.call_args.kwargs["beam_size"], expected)
+            os.environ["ASR_BEAM_SIZE"] = "2"
+            model.transcribe(b"", language=None, initial_prompt=history)
+            self.assertEqual(transcribe.call_args.kwargs["beam_size"], 2)
+
     def test_fast_decode_does_not_fall_back_to_multiple_passes(self):
         from types import SimpleNamespace
         srv = self.srv
@@ -1959,6 +2195,12 @@ class TestServerApp(unittest.TestCase):
             options = transcribe.call_args.kwargs
             self.assertEqual(options["beam_size"], 2)
             self.assertEqual(options["temperature"], 0.0)
+            eng.asr.model.transcribe(srv.np.zeros(32000, dtype=srv.np.float32), language="zh")
+            self.assertEqual(transcribe.call_args.kwargs["max_new_tokens"], 41)
+            eng.asr.model.transcribe(srv.np.zeros(96000, dtype=srv.np.float32), language="zh")
+            self.assertEqual(transcribe.call_args.kwargs["max_new_tokens"], 92)
+            eng.asr.model.transcribe(srv.np.zeros(208000, dtype=srv.np.float32), language="zh")
+            self.assertNotIn("max_new_tokens", transcribe.call_args.kwargs)
             self.assertTrue(options["word_timestamps"])
             self.assertIn("简体中文", options["initial_prompt"])
 
