@@ -14,6 +14,7 @@ Official UI renders `lines[].translation`; it needs no modification.
 import asyncio
 import hashlib
 import inspect
+import json
 import logging
 import math
 import os
@@ -26,6 +27,7 @@ import unicodedata
 from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -75,6 +77,7 @@ from core.paths import (
 )
 from core.speaker import SpeakerDiarizer
 from core.translation_check import conflicting_day, fact_warning
+from core import online_asr
 from core.wlk_compat import FrameReader, build_wlk_config, common_prefix_size
 from core.zh_conv import to_simplified
 
@@ -116,6 +119,7 @@ MT_MODEL = os.getenv("MT_MODEL", "hy-mt3")
 MT_MAX_TOKENS = int(os.getenv("MT_MAX_TOKENS", "320"))
 MT_TIMEOUT = float(os.getenv("MT_TIMEOUT", "15.0"))
 MT_RETRIES = int(os.getenv("MT_RETRIES", "1"))
+MT_STREAM = FAST_LIVE
 MT_MAX_CONCURRENCY = int(os.getenv("MT_MAX_CONCURRENCY", "2"))
 MT_DEBOUNCE = float(os.getenv("MT_DEBOUNCE", "0.18"))
 _TAIL_MAX_WAIT = 0.6
@@ -162,6 +166,7 @@ log = logging.getLogger("hy-mt3-subtitle")
 
 _mt_client: httpx.AsyncClient | None = None
 engine: TranscriptionEngine | None = None
+native_asr = None
 
 # 原方案文档按 WLK 0.2.28 设计，但 PyPI 当前最高版本为 0.2.19。
 # 以下三个参数在 0.2.19 的 WhisperLiveKitConfig 中不存在，直接传参会 TypeError：
@@ -615,6 +620,20 @@ def should_skip_llm_refine(
     return False
 
 
+def _safe_polish(raw: str, revised: str) -> bool:
+    """A punctuation pass may correct a few characters, but cannot invent missing clauses."""
+    def facts(text):
+        text = unicodedata.normalize("NFKC", text)
+        return (re.findall(r"\d+(?:[.,:/-]\d+)*|[〇零一二两三四五六七八九十百千万亿]+|星期[日天]|周[日天]", text),
+                bool(_PREVIEW_NEGATION.search(text)))
+
+    if facts(raw) != facts(revised):
+        return False
+    before, after = (re.sub(r"[^\w]", "", s.casefold()) for s in (raw, revised))
+    return before == after or (abs(len(before) - len(after)) <= 2
+                               and SequenceMatcher(None, before, after, autojunk=False).ratio() >= .86)
+
+
 async def refine_asr_text(text: str, *, snapshot: GlossarySnapshot | None = None) -> str:
     """Optional built-in LLM sentence refinement before MT when ASR_REFINE=1 and REFINE_URL is set."""
     if not (ASR_REFINE and REFINE_URL and _mt_client is not None):
@@ -658,6 +677,8 @@ async def refine_asr_text(text: str, *, snapshot: GlossarySnapshot | None = None
                 refined = refined[1:-1].strip()
         if refined and len(refined) <= len(raw) * 2 + 20:
             out = to_simplified(refined) if SIMPLIFY_ZH else refined
+            if not _safe_polish(raw, out):
+                out = raw
             _refine_cache[cache_key] = out
             if len(_refine_cache) > _REFINE_CACHE_MAX:
                 _refine_cache.popitem(last=False)
@@ -669,11 +690,69 @@ async def refine_asr_text(text: str, *, snapshot: GlossarySnapshot | None = None
     return text
 
 
+async def _mt_completion(payload: dict, on_partial) -> str:
+    """Read a complete OpenAI chat reply. Only previews may observe unfinished tokens."""
+    if payload["stream"]:
+        async with _mt_client.stream("POST", MT_URL, json=payload, timeout=MT_TIMEOUT) as response:
+            if response.status_code not in (400, 415, 422, 501):
+                response.raise_for_status()
+                if "application/json" in response.headers.get("content-type", ""):
+                    await response.aread()
+                    return _completed_message(response)
+                pieces = []
+                ended = False
+                last = -math.inf
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    event = line[5:].strip()
+                    if event == "[DONE]":
+                        ended = True
+                        break
+                    obj = json.loads(event)
+                    if "error" in obj:
+                        raise ValueError("translation stream error")
+                    if not obj.get("choices"):
+                        continue  # usage record
+                    choice = obj["choices"][0]
+                    reason = choice.get("finish_reason")
+                    if reason and reason != "stop":
+                        raise ValueError("incomplete translation")
+                    fragment = (choice.get("delta") or {}).get("content")
+                    if fragment:
+                        pieces.append(fragment)
+                        now = time.monotonic()
+                        if not reason and MT_STREAM and now - last >= 0.10:
+                            partial = "".join(pieces).strip()
+                            if len(partial) >= 2:
+                                on_partial(partial)
+                                last = now
+                    if reason == "stop":
+                        ended = True
+                        break
+                if not ended:
+                    raise ValueError("translation stream interrupted")
+                return "".join(pieces).strip()
+        # A compatible server may only accept the original, non-streaming request.
+        payload = {**payload, "stream": False}
+    response = await _mt_client.post(MT_URL, json=payload, timeout=MT_TIMEOUT)
+    response.raise_for_status()
+    return _completed_message(response)
+
+
+def _completed_message(response) -> str:
+    choice = response.json()["choices"][0]
+    if choice.get("finish_reason") not in (None, "stop"):
+        raise ValueError("incomplete translation")
+    return choice["message"]["content"].strip()
+
+
 async def translate_one(
     text: str,
     target_lang: str | None = None,
     *,
     snapshot: GlossarySnapshot | None = None,
+    on_partial=None,
 ) -> str:
     """Translate one committed sentence. Never raises; reports via mt_state."""
     global _mt_client
@@ -697,12 +776,10 @@ async def translate_one(
                 "temperature": 0.7,
                 "top_p": 0.6,
                 "max_tokens": MT_MAX_TOKENS,
-                "stream": False,
+                "stream": MT_STREAM and on_partial is not None and not attempt,
             }
             async with mt_sem:
-                r = await _mt_client.post(MT_URL, json=payload, timeout=MT_TIMEOUT)
-            r.raise_for_status()
-            result = r.json()["choices"][0]["message"]["content"].strip()
+                result = await _mt_completion(payload, on_partial)
             if not result:
                 raise ValueError("empty translation")
             if SIMPLIFY_ZH and _is_zh_target(effective_target):
@@ -831,10 +908,10 @@ def _weighted_text_len(text: str) -> float:
 
 # Whisper can insert a full stop after only a few words. Let very short
 # fragments grow, and prefer a clause boundary to a cut in the middle of a word.
-_ZH_SOFT = 10
-_ZH_FALLBACK = 26
+_ZH_SOFT = 16
+_ZH_FALLBACK = 38
 _ZH_TURN = re.compile(r"然后|接下来|同时|最后|另外|此外|因此|所以|但是|不过|并且|随后|"
-                      r"还需要|我们会|请大家|请各位|请把|请将|再请|还要|接着|以便")
+                      r"还需要|我们会|请大家|请各位|请把|请将|再请|还要|接着|以便|首先|其次|再次|如果|左边|右边|第[一二三四五六七八九十]天|这次")
 _ZH_LITERAL = re.compile(
     r"[A-Za-z]+(?:[-./][A-Za-z0-9]+)*|"
     r"(?:人民币|美元|[¥￥$])?[\d〇零一二两三四五六七八九十百千万亿]+"
@@ -845,7 +922,7 @@ _ZH_LITERAL = re.compile(
 
 
 def _live_zh_pieces(text: str) -> list[str]:
-    """Emit short translation rows from validated Chinese, never the ASR buffer."""
+    """Prefer complete clauses and use a bounded fallback when speech has no punctuation."""
     if (len(text) <= _ZH_FALLBACK and not _ZH_TURN.search(text, _ZH_SOFT)
             and not re.search(r"[，,；;。！？!?….]", text[_ZH_SOFT - 1:-1])):
         return [text]
@@ -877,13 +954,18 @@ def _live_zh_pieces(text: str) -> list[str]:
                 cut = end
             elif left not in "与和及把将的" and _ZH_TURN.match(text, end):
                 cut = end
-            elif (size >= 14 and left not in "的把被将与和及在从正已还为对向不没未无非否今明昨"
-                  and right not in "，,。！？；;、%％元年月日点时分秒" and not left.isdigit()
+            elif (size >= 20 and left not in "的把被将与和及在从正已还为对向不没未无非否今明昨如何让给请并"
+                  and right not in "的了，,。！？；;、%％元年月日点时分秒" and not left.isdigit()
                   and not right.isdigit() and not right.isspace()):
-                candidate = (0 if left in "了后时上中下" or left.isspace() else 1, abs(size - 20), end)
+                # Prefer a complete phrase over a cut through a place, time or unit.
+                next_clause = text.startswith(("我们", "大家", "现在", "这个", "需要", "主要", "可以", "希望", "已经"), end)
+                rank = 0 if next_clause else 1 if left in "了后时" or left.isspace() else 2
+                candidate = (rank, abs(size - 29), end)
                 if best is None or candidate < best:
                     best = candidate
-        if not cut and size >= _ZH_FALLBACK and best and right not in "，,；;。！？!?…":
+        # Allow a nearby connector to close this longer sentence without
+        # undoing already visible words just before the end of the window.
+        if not cut and size >= _ZH_FALLBACK + 3 and best and right not in "，,；;。！？!?…":
             # Do not accept a later break that would move back to 'best'
             # once we have enough context to recognize the next clause.
             if len(text) - end < 3:
@@ -1053,6 +1135,7 @@ class SessionState:
     fast_tail_index: int | None = None
     tail_work: TailWork | None = None
     interim_work: TailWork | None = None
+    streams: dict[asyncio.Task, TailPreview] = field(default_factory=dict)
     interim: TailPreview | None = None
     preview: TailPreview | None = None
     preview_base: TailPreview | None = None  # Last complete clause, excluding a tentative ending.
@@ -1195,6 +1278,7 @@ def _payload_signature(payload: dict) -> tuple:
             tuple(ln["preview"].items()) if ln.get("preview") else None,
         ))
     return (tuple(items), payload.get("buffer_transcription") or "", payload.get("buffer_translation") or "",
+            payload.get("buffer_translation_source"), bool(payload.get("buffer_streaming")), payload.get("terms_version"),
             bool(payload.get("mt_degraded")), payload.get("target_lang") or "",
             payload.get("asr_lang") or "")
 
@@ -1396,27 +1480,42 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
             line.pop("date_warning", None)
             line.pop("fact_warning", None)
     payload["buffer_translation"] = ""
-    if not committed_only and state.interim and FAST_LIVE and not state.input_ended and not mt_state.degraded:
-        pair = state.interim
-        current = _interim_context(payload, speech_lines, speech_offset, snap)
+    payload["buffer_translation_source"] = ""
+    payload["buffer_streaming"] = False
+    payload["terms_version"] = ver
+    if not committed_only and not state.input_ended and not mt_state.degraded:
         idx = speech_offset + last_idx
-        if current and _interim_matches(pair.ctx, current) and len(current.source) <= 100:
-            if pair.ctx.speech_idx > idx:
-                payload["buffer_translation"] = pair.translation
-            elif len(pair.text) > len(speech_lines[-1]["text"].strip()):
-                payload["buffer_translation"] = pair.translation
-        # Preserve the matching preview across the frame where WLK moves its
-        # text into a real row. Only an exact final translation can be exported.
-        if speech_lines and pair.ctx.speech_idx == idx:
+        current = _interim_context(payload, speech_lines, speech_offset, snap)
+        if speech_lines:
             line = speech_lines[-1]
             ctx = _build_task_context(line, idx, line["text"].strip(), snap, tgt, is_committed=False)
-            if (not line.get("translation") and not line.get("same_lang") and _interim_matches(pair.ctx, ctx)
-                    and (not current or current.speech_idx != idx or _interim_matches(pair.ctx, current))
-                    and len(pair.text) > len((line.get("preview") or {}).get("text", ""))):
-                line["preview"] = {"text": pair.text, "translation": pair.translation}
+            if not line.get("translation") and not line.get("same_lang") and not line.get("preview"):
+                for work, chunk in state.streams.items():
+                    if (MT_STREAM and not work.cancelling() and _matches_tail(chunk.ctx, ctx)
+                            and _safe_extension(chunk.text, ctx.source)):
+                        line["preview"] = {"text": chunk.text, "translation": chunk.translation, "streaming": True}
+                        break
+        if FAST_LIVE:
+            pair = state.interim
+            work = state.interim_work
+            partial = state.streams.get(work.task) if work and MT_STREAM and not work.task.cancelling() else None
+            for item in (pair, partial):
+                if not item or not current or len(current.source) > 100 or not _interim_matches(item.ctx, current):
+                    continue
+                if item.ctx.speech_idx > idx or len(item.text) > len(speech_lines[-1]["text"].strip()):
+                    payload["buffer_translation"] = item.translation
+                    payload["buffer_translation_source"] = item.text
+                    payload["buffer_streaming"] = item is partial
+                    break
+            if speech_lines and pair and pair.ctx.speech_idx == idx:
+                if (not line.get("translation") and not line.get("same_lang") and _interim_matches(pair.ctx, ctx)
+                        and (not current or current.speech_idx != idx or _interim_matches(pair.ctx, current))
+                        and (len(pair.text) > len((line.get("preview") or {}).get("text", ""))
+                             or (line.get("preview") or {}).get("streaming"))):
+                    line["preview"] = {"text": pair.text, "translation": pair.translation}
     payload["mt_degraded"] = mt_state.degraded
     payload["target_lang"] = tgt
-    payload["asr_lang"] = ASR_LANG
+    payload["asr_lang"] = "stream" if native_asr is not None else ASR_LANG
 
 
 def _launch_translation(
@@ -1444,12 +1543,16 @@ def _cancel_debounce(state: SessionState) -> None:
     state.pending_tail = None
 
 
+def _phrase_limit() -> int:
+    return 40 if FAST_LIVE else 32
+
+
 def _phrase_weight(text: str) -> int:
-    # Roughly 15–30 Chinese characters or 8–16 English words per draft clause.
+    # Keep connected clauses in the same request without delaying the first draft.
     weight = 0
     for match in _PREVIEW_TOKEN.finditer(text):
         weight += 1 if _CJK_RE.match(match[0]) else 2
-        if weight > 32:
+        if weight > _phrase_limit():
             break
     return weight
 
@@ -1461,7 +1564,7 @@ def _phrase_end(text: str, ctx: TranslationTaskContext, target: str) -> int:
     weight = 0
     for i, token in enumerate(tokens):
         weight += 1 if _CJK_RE.match(token[0]) else 2
-        if weight > 32:
+        if weight > _phrase_limit():
             break
         if i + 1 == len(tokens):
             # The last, unfinished piece will be replaced on growth, not appended to.
@@ -1502,6 +1605,11 @@ _ZH_WEEKDAY = re.compile(r"(?:星期|礼拜|周)([一二三四五六日天])")
 _EN_WEEKDAY = re.compile(r"\b(?:" + "|".join(_WEEKDAYS) + r")\b", re.I)
 
 
+# Quantifiers and yes/no questions need not contain a negative word in English.
+# Do not exempt lower bounds (不少于), 所有没有…, or a separate negation.
+_ZH_NON_NEGATIVE = re.compile(r"不少(?!于|过)(?=[\u4e00-\u9fff])|(?<!所)有没有|是否(?!决)")
+
+
 def _draft_facts_match(src: str, result: str, target: str) -> bool:
     def numbers(text):
         return _PREVIEW_NUMBER.findall(re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text))
@@ -1515,7 +1623,8 @@ def _draft_facts_match(src: str, result: str, target: str) -> bool:
             named = _EN_WEEKDAY.findall(english.lower())
             if len(days) == len(named) == 1 and _WEEKDAY_NAMES[days[0]] != named[0]:
                 return False
-        return bool(_PREVIEW_NEGATION.search(src)) == bool(_PREVIEW_NEGATION.search(result))
+        polarity = _ZH_NON_NEGATIVE.sub(" ", chinese)
+        return bool(_PREVIEW_NEGATION.search(polarity)) == bool(_PREVIEW_NEGATION.search(english))
     return True
 
 
@@ -1543,7 +1652,10 @@ async def _translate_phrase(state: SessionState, pending: PendingTail,
         return
     if not _draft_facts_match(piece, refined, target):
         refined = piece
-    result = await translate_one(refined, target, snapshot=ctx.snapshot)
+    if prefix == ctx.source and not base:
+        result = await _translate_live(state, ctx, refined, target)
+    else:
+        result = await translate_one(refined, target, snapshot=ctx.snapshot)
     if not current() or not result or not _draft_facts_match(piece, result, target):
         if mt_state.degraded:
             state.dirty.set()
@@ -1589,7 +1701,7 @@ def _preview_next(state: SessionState, pending: PendingTail, target: str, now: f
         return
     start = len(base.text) if base else 0
     piece = ctx.source[start:]
-    length = len(piece) if FAST_LIVE and _phrase_weight(piece) <= 32 else _phrase_end(piece, ctx, target)
+    length = len(piece) if FAST_LIVE and _phrase_weight(piece) <= _phrase_limit() else _phrase_end(piece, ctx, target)
     if not length:
         return
     prefix = ctx.source[:start + length]
@@ -1620,7 +1732,7 @@ def _sync_tail(state: SessionState, ctx: TranslationTaskContext | None) -> None:
         return
     else:
         obsolete = (not _matches_tail(work.ctx, ctx) or (work.ctx.source != ctx.source and
-                    (_phrase_weight(work.ctx.source) > 32 or not _safe_extension(work.ctx.source, ctx.source))))
+                    (_phrase_weight(work.ctx.source) > _phrase_limit() or not _safe_extension(work.ctx.source, ctx.source))))
     if obsolete:
         work.task.cancel()
         state.tail_work = None
@@ -1643,7 +1755,7 @@ def flush_pending_debounce(state: SessionState) -> None:
         state.pending_tail = pending
         return
     now = time.monotonic()
-    if speculative and now < pending.settle_at and (FAST_LIVE or _phrase_weight(ctx.source) > 32):
+    if speculative and now < pending.settle_at and (FAST_LIVE or _phrase_weight(ctx.source) > _phrase_limit()):
         target = resolve_target_lang(ctx.source, ctx.target_lang)
         if not _already_in_target_language(ctx.source, target):
             _preview_next(state, pending, target, now)
@@ -1757,13 +1869,37 @@ def _drop_interim(state):
     state.interim_work = state.interim = None
 
 
+async def _translate_live(state: SessionState, ctx: TranslationTaskContext, source: str,
+                          target: str) -> str:
+    """Only the active line can stream. Recheck identity when attaching each display frame."""
+    task = asyncio.current_task()
+
+    def progress(text):
+        if (state.input_ended or task.cancelling() or ctx.revision != _journal_revision
+                or TARGET_LANG_FULL != ctx.target_lang or len(text) < 2):
+            return
+        if SIMPLIFY_ZH and _is_zh_target(target):
+            text = to_simplified(text)
+        if not _draft_facts_match(source, text, target):
+            return
+        state.streams[task] = TailPreview(ctx, ctx.source, text)
+        state.dirty.set()
+
+    try:
+        # History uses the regular completion path. Unfinished tokens are never cache entries.
+        return await translate_one(source, target, snapshot=ctx.snapshot, on_partial=progress)
+    finally:
+        if state.streams.pop(task, None):
+            state.dirty.set()
+
+
 async def _translate_interim(state, ctx, target):
     # This result is display-only. It never populates the exact or finalized caches.
     # Do not let a stalled speculative request occupy an MT slot for
     # the full timeout and retry budget of an exportable sentence.
     deadline = asyncio.get_running_loop().call_later(2.5, asyncio.current_task().cancel)
     try:
-        result = await translate_one(ctx.source, target, snapshot=ctx.snapshot)
+        result = await _translate_live(state, ctx, ctx.source, target)
     finally:
         deadline.cancel()
     work = state.interim_work
@@ -1807,7 +1943,7 @@ def _schedule_interim(state, payload, lines, offset, snap):
         return
     if len(src) > 100:
         return
-    if _phrase_weight(src) > 32:
+    if _phrase_weight(src) > _phrase_limit():
         # A burst of queued words need not wait for a full sentence to
         # settle. Use the same term-aware boundary as the confirmed tail.
         length = _phrase_end(src, ctx, resolve_target_lang(src, ctx.target_lang))
@@ -1829,12 +1965,13 @@ def _schedule_interim(state, payload, lines, offset, snap):
 
 
 def _schedule_latest(lines: list[dict], state: SessionState, speech_offset: int,
-                     snap: GlossarySnapshot, tgt: str) -> None:
+                     snap: GlossarySnapshot, tgt: str) -> bool:
+    """Return whether the newest full line already occupies a translation slot."""
     # Always replace stale pending text, even if the GPU is currently busy.
     if not lines:
         _sync_tail(state, None)
         _cancel_debounce(state)
-        return
+        return False
 
     last_idx = len(lines) - 1
     tail_line = lines[last_idx]
@@ -1843,8 +1980,9 @@ def _schedule_latest(lines: list[dict], state: SessionState, speech_offset: int,
     _sync_tail(state, tail_ctx)
     if tail_ctx.text_key in state.text_translations or tail_ctx.text_key in state.scheduled:
         _cancel_debounce(state)
-        return
-    _schedule_tail(state, tail_ctx)
+    else:
+        _schedule_tail(state, tail_ctx)
+    return tail_ctx.text_key in state.scheduled
 
 
 def schedule_translations(payload: dict, state: SessionState, *, speech_offset: int = 0) -> None:
@@ -1855,11 +1993,14 @@ def schedule_translations(payload: dict, state: SessionState, *, speech_offset: 
     _schedule_interim(state, payload, lines, speech_offset, snap)
     live = FAST_LIVE and not state.input_ended and len(state.pending_lines) + len(lines) > 2
     if live:
-        _schedule_latest(lines, state, speech_offset, snap, tgt)
+        scheduled_latest = _schedule_latest(lines, state, speech_offset, snap, tgt)
         # Leave room for the debounce timer. The inference semaphore still
         # enforces the actual hardware limit, including a single worker.
         capacity = max(2, MT_MAX_CONCURRENCY)
-        if state.pending_tail and not state.tail_work:
+        # A slow history pass must never take both slots before new audio arrives.
+        active_live = any(w and not w.task.done() for w in (state.tail_work, state.interim_work))
+        # A punctuated tail goes straight to scheduled, bypassing tail_work.
+        if not (scheduled_latest or active_live):
             capacity -= 1
     else:
         capacity = max(MT_MAX_CONCURRENCY * 2, 4)
@@ -1898,7 +2039,12 @@ async def _translate_task(
             return
         effective_target = resolve_target_lang(effective_src, tgt)
         same = _already_in_target_language(effective_src, effective_target)
-        result = "" if same else await translate_one(effective_src, tgt, snapshot=snap)
+        if same:
+            result = ""
+        elif not ctx.is_committed and not state.input_ended:
+            result = await _translate_live(state, ctx, effective_src, effective_target)
+        else:
+            result = await translate_one(effective_src, tgt, snapshot=snap)
         if ctx.revision != _journal_revision or asyncio.current_task().cancelling():
             return
         if not same and not result:
@@ -2395,9 +2541,11 @@ async def health():
         "policy": _asr_policy,
         "asr_device": _runtime.device,
         "fast_live": FAST_LIVE,
+        "mt_stream": MT_STREAM,
         "asr_beam_size": ASR_BEAM_SIZE,
         "asr_model": wlk_config.model_size,
-        "asr_lang": ASR_LANG,
+        "asr_lang": "stream" if native_asr is not None else ASR_LANG,
+        "native_available": online_asr.available(),
         "source": SOURCE_LANG_FULL,
         "target": TARGET_LANG_FULL,
         "glossary": snap.glossary_id,
@@ -2425,7 +2573,8 @@ async def health():
 async def get_config():
     snap = _get_glossary_snapshot()
     return JSONResponse({
-        "asr_lang": ASR_LANG,
+        "asr_lang": "stream" if native_asr is not None else ASR_LANG,
+        "native_available": online_asr.available(),
         "target_lang": TARGET_LANG_FULL,
         "glossary": snap.glossary_id,
         "glossary_name": snap.name,
@@ -2455,18 +2604,31 @@ async def update_config(request: Request):
     except Exception:
         return JSONResponse({"error": "invalid json"}, status_code=400)
 
-    global ASR_LANG, TARGET_LANG_FULL, AUDIO_DENOISE, AUDIO_AGC, ASR_REFINE
+    global ASR_LANG, TARGET_LANG_FULL, AUDIO_DENOISE, AUDIO_AGC, ASR_REFINE, MT_STREAM, native_asr
     changed_mt_view = False
     if "asr_lang" in data and isinstance(data["asr_lang"], str):
         new_lang = data["asr_lang"].strip().lower()
-        if new_lang in ("auto", "zh", "en", "ja", "ko"):
-            ASR_LANG = new_lang
-            wlk_config.lan = new_lang
-            asr = getattr(engine, "asr", None) if engine else None
-            if asr is not None and hasattr(asr, "original_language"):
-                asr.original_language = None if new_lang == "auto" else new_lang
-            if asr is not None and hasattr(asr, "cfg") and hasattr(asr.cfg, "language"):
-                asr.cfg.language = new_lang
+        if new_lang in ("stream", "auto", "zh", "en", "ja", "ko"):
+            use_native = new_lang == "stream"
+            if use_native != (native_asr is not None):
+                if sessions:
+                    return JSONResponse({"error": "请先停止收音，再切换识别引擎。"}, status_code=409)
+                try:
+                    selected = await asyncio.to_thread(online_asr.load) if use_native else None
+                except (ImportError, OSError, RuntimeError, ValueError) as exc:
+                    log.warning("Native ASR unavailable (%s)", type(exc).__name__)
+                    return JSONResponse({"error": "流式中英加载失败，已保留原识别引擎。"}, status_code=503)
+                if sessions:
+                    return JSONResponse({"error": "收音已经开始，请停收后再切换。"}, status_code=409)
+                native_asr = selected
+            if not use_native:
+                ASR_LANG = new_lang
+                wlk_config.lan = new_lang
+                asr = getattr(engine, "asr", None) if engine else None
+                if asr is not None and hasattr(asr, "original_language"):
+                    asr.original_language = None if new_lang == "auto" else new_lang
+                if asr is not None and hasattr(asr, "cfg") and hasattr(asr.cfg, "language"):
+                    asr.cfg.language = new_lang
     if "target_lang" in data and isinstance(data["target_lang"], str):
         tgt = data["target_lang"].strip()
         if tgt and tgt != TARGET_LANG_FULL:
@@ -2484,6 +2646,8 @@ async def update_config(request: Request):
         AUDIO_AGC = bool(data["agc"])
     if "asr_refine" in data:
         ASR_REFINE = bool(data["asr_refine"]) and bool(REFINE_URL)
+    if isinstance(data.get("mt_stream"), bool):
+        MT_STREAM = data["mt_stream"]
     if changed_mt_view:
         _notify_active_sessions()
     log.info(
@@ -2492,7 +2656,9 @@ async def update_config(request: Request):
     )
     return JSONResponse({
         "ok": True,
-        "asr_lang": ASR_LANG,
+        "mt_stream": MT_STREAM,
+        "asr_lang": "stream" if native_asr is not None else ASR_LANG,
+        "native_available": online_asr.available(),
         "target_lang": TARGET_LANG_FULL,
         "glossary": snap.glossary_id,
         "glossary_name": snap.name,
@@ -3017,18 +3183,21 @@ async def websocket_endpoint(websocket: WebSocket):
 
     try:
         try:
-            # 注：WLK 0.2.19 的 AudioProcessor 收到 transcription_engine 实例后，
-            # 会忽略 language/mode/context 等额外 kwargs（不报错，但也不生效）。
-            # 识别语言实际取自服务端 config.lan（ASR_LANG），详见 README 已知约束。
-            processor = AudioProcessor(
-                transcription_engine=engine,
-                language=session_language,
-                mode="full",
-                context=session_context,
-            )
-            install_vac_preroll(processor)
-            install_tail_flush(processor)
-            install_live_window(processor)
+            if native_asr is not None:
+                processor = online_asr.OnlineProcessor(native_asr)
+            else:
+                # 注：WLK 0.2.19 的 AudioProcessor 收到 transcription_engine 实例后，
+                # 会忽略 language/mode/context 等额外 kwargs（不报错，但也不生效）。
+                # 识别语言实际取自服务端 config.lan（ASR_LANG），详见 README 已知约束。
+                processor = AudioProcessor(
+                    transcription_engine=engine,
+                    language=session_language,
+                    mode="full",
+                    context=session_context,
+                )
+                install_vac_preroll(processor)
+                install_tail_flush(processor)
+                install_live_window(processor)
         except ValueError as exc:
             await websocket.accept()
             await websocket.send_json({"type": "error", "error": str(exc)})

@@ -399,6 +399,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
   </div>
   <div class="toggleRow">
     <button id="denoiseBtn" class="toggle-on" aria-pressed="true">智能降噪 · 开</button>
+    <button id="streamBtn" class="toggle-on" aria-pressed="true" title="翻译生成时逐步显示，关闭后等这次翻译完成再显示">流式翻译 · 开</button>
     <button id="refineBtn" aria-pressed="false" style="display:none">润色 · 关</button>
   </div>
   <p id="deviceInfo"></p>
@@ -546,6 +547,7 @@ let stopping = false;
 const managed = !!document.querySelector('meta[name="caption-host"]');
 let hostState = null, autoPending = false, requesting = false, finishDrain = null;
 let appliedSource = sourceSel.value;
+let selectedRecognition = asrLangSel.value, restoreNative = true, engineChanging = false;
 const desktopRunning = () => managed && ['starting','recording','stopping'].includes(hostState?.audio);
 let stopTimer = null;
 let mtDegraded = false;
@@ -943,6 +945,7 @@ function setSpeaker(entry, speaker, start) {
 function clearRenderedSubtitles() {
   clearTimeout(pairTimer);
   liveDraft = liveTranslation = '';
+  relay = null;
   leadDst.textContent = '';
   leadDraft.hidden = true;
   inlineEntry = null;
@@ -1043,8 +1046,58 @@ const REVERSAL = /[不没否]|未(?!来)|非(?!常|洲)|撤回|取消|纠正|更
 const NUMBER_END = /[\d〇零一二两三四五六七八九十百千万亿年月日号点时分¥￥$€£]$/u;
 const NUMBER_CONTINUATION = /^(?:[\d〇零一二两三四五六七八九十百千万亿%％元块美金角圆年月日号点时分秒]|[.,:：/-]\s*[\d零〇一二两三四五六七八九十百千万亿]|(?:hundred|thousand|million|billion|percent)\b)/iu;
 
+// Only collapse boundaries that ASR inserts between Chinese words. Decimal dots,
+// English word boundaries, modifiers, currency and dates retain their meaning.
+function spokenKey(text) {
+  return text.trim().replace(/(?<=[\u4e00-\u9fff])[，,。！？、；;\s]+(?=[\u4e00-\u9fff])/gu, '')
+    .replace(/(?<=[\u4e00-\u9fff])[，,。！？、；;]+$/u, '');
+}
+
+function liveContext() {
+  return [targetLangSel.value, asrLangSel.value, glossarySel.value, refineEnabled, termsVersion].join('|');
+}
+
+// A completed draft is readable during the gap between ASR confirmation and MT.
+// Only the identical speech row may inherit it. Partial SSE text never enters this store.
+let relay = null, termsVersion = '';
+function relayTranslation(translation, source, streaming) {
+  liveTranslation = '';
+  const groups = transcript.groups, last = groups.at(-1);
+  const raw = last?.line.text.trim() || '';
+  const detached = !last || transcript.lines.at(-1)?.speaker === -2 || /[。！？.!?…]$/.test(raw);
+  const idx = detached ? groups.length : groups.length - 1;
+  const gap = /\w$/.test(raw) && /^\w/.test(liveDraft) ? ' ' : '';
+  const full = detached ? liveDraft : raw + gap + liveDraft;
+  const context = liveContext();
+  if (mtDegraded || targetLangSel.value === '不翻译' || relay?.context !== context) relay = null;
+  if (relay) {
+    const group = groups[relay.idx];
+    const same = relay.idx === idx && !!liveDraft;
+    const current = same ? full : group?.line.text;
+    if (!current || (relay.speaker != null && relay.speaker !== group?.speaker)
+        || !matchesPrefix(relay.pair, current)) {
+      relay = null;
+    } else if (group) {
+      relay.speaker = group.speaker;
+      if (matchesPrefix(relay.pair, group.line.text)) {
+        // Pass the confirmed prefix to paintPairs even when a new draft follows it.
+        if (!group.line.translation && !group.line.same_lang) group.handoff = relay.pair;
+        relay = null;
+      }
+    }
+  }
+  if (!liveDraft || mtDegraded || targetLangSel.value === '不翻译') return;
+  const incoming = translation && {text:source || full, translation, streaming};
+  const prior = relay?.idx === idx ? relay.pair : null;
+  const pair = choosePreview(incoming, prior, full);
+  if (!pair) return;
+  if (!pair.streaming) relay = {idx, speaker:detached ? null : last.speaker, pair, context};
+  liveTranslation = pair.translation;
+}
+
 function matchesPrefix(pair, raw) {
-  const part = pair?.text?.trim();
+  const part = pair?.text && spokenKey(pair.text);
+  raw = spokenKey(raw);
   if (!part || !pair.translation?.trim() || !raw.startsWith(part)) return false;
   const extra = raw.slice(part.length).normalize('NFKC');
   if (!extra) return true;
@@ -1079,28 +1132,36 @@ function growingVoiceRevision(entry, group, context, raw) {
 
 function choosePreview(current, previous, raw) {
   const incoming = matchesPrefix(current, raw) ? current : null;
-  if (!matchesPrefix(previous, raw)) return incoming;
+  if (!matchesPrefix(previous, raw) || previous.streaming) return incoming;
+  if (incoming?.streaming) return previous;
   // A shorter, delayed response cannot displace a longer valid pair.
   return incoming && incoming.text.length > previous.text.length ? incoming : previous;
 }
 
 let pairTimer, liveDraft = '', liveTranslation = '', ended = false;
 
-function renderLines(lines, pendingText = '', from = 0, edits = [], pendingTranslation = '') {
+function renderLines(lines, pendingText = '', from = 0, edits = [], pendingTranslation = '',
+                     source = '', streaming = false, version = '') {
   liveDraft = pendingText;
-  liveTranslation = pendingText ? pendingTranslation : '';
+  const versionChanged = termsVersion !== version;
+  termsVersion = version;
   ended = false;
   if (from === transcript.lines.length && !lines.length && !edits.length &&
-      transcript.degraded === mtDegraded && transcript.lines.length) {
+      transcript.degraded === mtDegraded && transcript.lines.length && !versionChanged) {
+    relayTranslation(pendingTranslation, source, streaming);
     showDraft(liveDraft);
     if (!scrollLocked && autoScroll) scrollToBottom();
     return;
   }
   const changed = updateTranscript(lines, from, edits);
-  if (changed !== null) paintPairs(changed);
+  if (changed !== null) {
+    relayTranslation(pendingTranslation, source, streaming);
+    paintPairs(versionChanged ? 0 : changed);
+  }
 }
 
 function finishPairs() {
+  relay = null;
   ended = true;
   liveDraft = liveTranslation = '';
   paintPairs(0);
@@ -1139,7 +1200,7 @@ function paintPairs(firstChanged) {
   }
 
   const now = performance.now();
-  const context = [targetLangSel.value, asrLangSel.value, glossarySel.value, refineEnabled].join('|');
+  const context = liveContext();
   let deadline = Infinity;
   for (let idx = startVisibleIdx; idx < totalGroups; idx++) {
     let entry = sessionNodes.get(idx);
@@ -1167,8 +1228,27 @@ function paintPairs(firstChanged) {
     }
     const same = sameUtterance(entry, groups[idx], context);
     const canPreview = waiting && !mtDegraded && !ended;
-    let preview = canPreview && choosePreview(line.preview, same ? entry.pair : null, raw);
-    if (canPreview && !preview && growingVoiceRevision(entry, groups[idx], context, raw)) {
+    const handoff = groups[idx].handoff;
+    delete groups[idx].handoff;
+    let preview = canPreview && choosePreview(line.preview, choosePreview(handoff, same ? entry.pair : null, raw), raw);
+    // When a delayed boundary moves the last few words to the next row,
+    // the newest draft may cover both rows. A slightly earlier one can still
+    // belong entirely to this row. Never use it after a correction or change of speaker.
+    if (same && canPreview && idx + 1 < totalGroups && entry.raw?.startsWith(raw)
+        && entry.raw.length > raw.length && groups[idx + 1].speaker === speaker) {
+      const joined = raw + groups[idx + 1].line.text.trim();
+      if (matchesPrefix({text:entry.raw, translation:entry.display}, joined)) {
+        for (const saved of entry.prefixes || []) preview = choosePreview(saved, preview, raw);
+      }
+    }
+    if (!same || !canPreview || idx + 1 < totalGroups || !matchesPrefix(entry.pair, raw)) {
+      entry.prefixes = null;
+    } else if (entry.pair && !entry.pair.streaming && entry.pair.text !== preview?.text) {
+      entry.prefixes = [entry.pair, ...(entry.prefixes || []).slice(0, 5)];
+    }
+    // A first token for a revised voice is not yet a replacement for a readable pair.
+    if (canPreview && (!preview || preview.streaming) && !entry.pair?.streaming
+        && growingVoiceRevision(entry, groups[idx], context, raw)) {
       entry.voiceDeadline ??= now + SPEAKER_GRACE_MS;
     } else {
       entry.voiceDeadline = null;
@@ -1427,7 +1507,8 @@ function startWatch() {
     if ('mt_degraded' in msg) setMtDegraded(msg.mt_degraded);
     if (msg.type === 'config' || msg.type === 'ready_to_stop') return;
     beginSession(msg.session_epoch);
-    renderLines(msg.lines || [], msg.buffer_transcription || '', msg.lines_from, msg.line_edits, msg.buffer_translation);
+    renderLines(msg.lines || [], msg.buffer_transcription || '', msg.lines_from, msg.line_edits,
+        msg.buffer_translation, msg.buffer_translation_source, msg.buffer_streaming, msg.terms_version);
   };
   watchWs.onclose = () => {
     if (viewer !== watchWs) return;
@@ -1650,7 +1731,8 @@ async function start() {
         return;
       }
       beginSession(msg.session_epoch);
-      renderLines(msg.lines || [], msg.buffer_transcription || '', msg.lines_from, msg.line_edits, msg.buffer_translation);
+      renderLines(msg.lines || [], msg.buffer_transcription || '', msg.lines_from, msg.line_edits,
+        msg.buffer_translation, msg.buffer_translation_source, msg.buffer_streaming, msg.terms_version);
     };
     sock.onclose = (ev) => {
       if (ws !== sock) return;
@@ -1708,11 +1790,12 @@ function capturing() {
 
 function updateControls() {
   const notReady = managed && hostState?.phase !== 'ready';
-  const locked = notReady || busy || stopping || hostState?.audio === 'stopping';
+  const locked = notReady || busy || stopping || engineChanging || hostState?.audio === 'stopping';
   btn.disabled = locked || requesting || ws?.readyState === WebSocket.CONNECTING;
   sourceSel.disabled = locked;
   byId('splitBtn').disabled = locked || requesting;
-  asrLangSel.disabled = targetLangSel.disabled = exportBtn.disabled = clearBtn.disabled = notReady;
+  asrLangSel.disabled = notReady || engineChanging;
+  targetLangSel.disabled = exportBtn.disabled = clearBtn.disabled = notReady;
 }
 
 function showError(message) {
@@ -1813,7 +1896,7 @@ sourceSel.addEventListener('change', () => {
 });
 
 btn.addEventListener('click', async () => {
-  if (busy || stopping) return;
+  if (busy || stopping || engineChanging) return;
   autoPending = false;
   if (desktopRunning()) {
     await runTransition({drain:true, run:() => {}});
@@ -1880,10 +1963,15 @@ function pushConfig(patch) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       });
-      if (!r.ok) throw new Error();
+      if (!r.ok) throw new Error((await r.json().catch(()=>({}))).error || '');
+      if (patch.asr_lang) {
+        selectedRecognition = patch.asr_lang;
+        try { localStorage.setItem('subtitleNativeASR', String(patch.asr_lang === 'stream')); } catch {}
+      }
       byId('settingsMsg').textContent = '';
-    } catch {
-      const message = '设置保存失败，请检查字幕服务或重新打开页面。';
+    } catch (err) {
+      if (patch.asr_lang) asrLangSel.value = selectedRecognition;
+      const message = patch.asr_lang && err.message ? err.message : '设置保存失败，请检查字幕服务或重新打开页面。';
       if (settingsPanel.open) byId('settingsMsg').textContent = message;
       else notice(message);
     } finally {
@@ -1894,15 +1982,31 @@ function pushConfig(patch) {
 }
 
 asrLangSel.addEventListener('change', () => {
+  const switching = (selectedRecognition === 'stream') !== (asrLangSel.value === 'stream');
+  if (switching && (capturing() || watchWs)) {
+    asrLangSel.value = selectedRecognition;
+    notice('请先停止收音，再切换识别引擎。');
+    return;
+  }
   const patch = { asr_lang: asrLangSel.value };
   if (asrLangSel.value === 'en' && targetLangSel.value === '英语') {
     targetLangSel.value = '简体中文';
     patch.target_lang = '简体中文';
-  } else if (asrLangSel.value === 'auto' && targetLangSel.value === '英语') {
+  } else if (['auto', 'stream'].includes(asrLangSel.value) && targetLangSel.value === '英语') {
     targetLangSel.value = '双语互译';
     patch.target_lang = '双语互译';
   }
+  if (switching) {
+    engineChanging = true;
+    updateControls();
+    setStatus('正在切换识别引擎…', false);
+  }
   pushConfig(patch);
+  if (switching) configQueue.then(() => {
+    engineChanging = false;
+    updateControls();
+    if (!capturing()) setStatus('已就绪', false);
+  });
 });
 
 targetLangSel.addEventListener('change', () => {
@@ -1914,6 +2018,21 @@ denoiseBtn.addEventListener('click', () => {
   denoiseBtn.textContent = denoiseEnabled ? '智能降噪 · 开' : '智能降噪 · 关';
   denoiseBtn.className = denoiseEnabled ? 'toggle-on' : 'secondary';
   pushConfig({ denoise: denoiseEnabled, agc: denoiseEnabled });
+});
+
+const streamBtn = byId('streamBtn');
+let streamPreference = null;
+try { streamPreference = localStorage.getItem('subtitleMtStream'); } catch {}
+function showStreamOption(active) {
+  streamBtn.setAttribute('aria-pressed', String(active));
+  streamBtn.textContent = active ? '流式翻译 · 开' : '流式翻译 · 关';
+  streamBtn.className = active ? 'toggle-on' : 'secondary';
+}
+streamBtn.addEventListener('click', () => {
+  const active = streamBtn.getAttribute('aria-pressed') !== 'true';
+  showStreamOption(active);
+  try { localStorage.setItem('subtitleMtStream', String(active)); } catch {}
+  pushConfig({ mt_stream: active });
 });
 
 refineBtn.addEventListener('click', () => {
@@ -2120,15 +2239,28 @@ async function pollHealth() {
     const h = await r.json();
     if (seq !== healthSequence) return;
     byId('engineState').querySelector('span').textContent = h.engine ? '服务就绪' : '引擎启动中';
-    byId('deviceInfo').textContent = '语音识别  ·  Whisper ' + h.asr_model + '  /  ' +
-      (h.asr_device || 'auto').toUpperCase() + (h.refine_tier ? '  ·  润色 ' + h.refine_tier : '');
+    const recognizer = h.asr_lang === 'stream' ? 'Paraformer 流式中英  /  CPU'
+      : 'Whisper ' + h.asr_model + '  /  ' + (h.asr_device || 'auto').toUpperCase();
+    byId('deviceInfo').textContent = '语音识别  ·  ' + recognizer + (h.refine_tier ? '  ·  润色 ' + h.refine_tier : '');
     applyJournalRevision(h.journal_revision);
     desktopAudio = h.desktop_audio;
     updateDesktopStatus();
     if (appliedConfig !== configSequence) return;
     setMtDegraded(h.mt_degraded);
-    if (h.asr_lang !== asrLangSel.value && ['auto', 'zh', 'en'].includes(h.asr_lang)) {
-      asrLangSel.value = h.asr_lang;
+    const option = asrLangSel.querySelector('option[value="stream"]');
+    if (h.native_available && !option) asrLangSel.add(new Option('流式中英（试用）', 'stream'));
+    if (!h.native_available && h.asr_lang !== 'stream') option?.remove();
+    if (['auto', 'zh', 'en', 'stream'].includes(h.asr_lang)) {
+      selectedRecognition = asrLangSel.value = h.asr_lang;
+    }
+    if (restoreNative) {
+      restoreNative = false;
+      let saved = false;
+      try { saved = localStorage.getItem('subtitleNativeASR') === 'true'; } catch {}
+      if (saved && h.native_available && !h.sessions && !capturing() && h.asr_lang !== 'stream') {
+        asrLangSel.value = 'stream';
+        pushConfig({asr_lang:'stream'});
+      }
     }
     if (h.target !== targetLangSel.value && ['英语', '简体中文', '双语互译', '不翻译'].includes(h.target)) {
       targetLangSel.value = h.target;
@@ -2138,6 +2270,12 @@ async function pollHealth() {
       denoiseEnabled = h.denoise;
       denoiseBtn.textContent = denoiseEnabled ? '智能降噪 · 开' : '智能降噪 · 关';
       denoiseBtn.className = denoiseEnabled ? 'toggle-on' : 'secondary';
+    }
+    if (typeof h.mt_stream === 'boolean') {
+      const wanted = streamPreference === null ? h.mt_stream : streamPreference === 'true';
+      streamPreference = null;
+      showStreamOption(wanted);
+      if (wanted !== h.mt_stream) pushConfig({mt_stream:wanted});
     }
     if (typeof h.refine_available === 'boolean') {
       refineAvailable = h.refine_available;
@@ -2432,7 +2570,7 @@ function acceptHost(state) {
   updateControls();
   if (newService || (ready && autoPending)) {
     if (autoPending && settingsPanel.open) settingsPanel.close();
-    pollHealth().then(tryAutostart);
+    pollHealth().then(() => configQueue).then(tryAutostart);
   }
 }
 

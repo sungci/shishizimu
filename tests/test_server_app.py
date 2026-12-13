@@ -2036,6 +2036,125 @@ class TestServerApp(unittest.TestCase):
             self.assertEqual(cuts, [2.8, 3.6])
             self.assertEqual(len(calls), 4)
 
+    def test_stream_engine_optional_and_cannot_switch_during_audio(self):
+        srv = self.srv
+
+        async def scenario():
+            request = mock.AsyncMock()
+            request.json.return_value = {"asr_lang": "stream"}
+            with mock.patch.object(srv, "write_request_ok", return_value=True), \
+                    mock.patch.object(srv, "native_asr", None), mock.patch.object(srv, "sessions", 1), \
+                    mock.patch.object(srv.online_asr, "load") as load:
+                self.assertEqual((await srv.update_config(request)).status_code, 409)
+                load.assert_not_called()
+                srv.sessions = 0
+                load.side_effect = RuntimeError("cannot load optional runtime")
+                self.assertEqual((await srv.update_config(request)).status_code, 503)
+                self.assertIsNone(srv.native_asr)
+                self.assertEqual(srv.ASR_LANG, "zh")
+                load.side_effect = None
+                self.assertEqual((await srv.update_config(request)).status_code, 200)
+                self.assertIs(srv.native_asr, load.return_value)
+                self.assertEqual(json.loads((await srv.health()).body)["asr_lang"], "stream")
+                request.json.return_value = {"asr_lang": "auto"}
+                self.assertEqual((await srv.update_config(request)).status_code, 200)
+                self.assertIsNone(srv.native_asr)
+        asyncio.run(scenario())
+
+    def test_streaming_translation_reports_partial_text_but_commits_only_a_finished_reply(self):
+        srv = self.srv
+
+        async def scenario():
+            partials = []
+            requests = []
+            chunks = ['data: {"choices":[{"delta":{"content":"Project "}}]}\n\n',
+                      'data: {"choices":[{"delta":{"content":"ready."},"finish_reason":"stop"}]}\n\n',
+                      'data: [DONE]\n\n']
+            def respond(request):
+                params = json.loads(request.content)
+                requests.append(params["stream"])
+                if params["stream"]:
+                    return srv.httpx.Response(200, text="".join(chunks), headers={"content-type": "text/event-stream"})
+                return srv.httpx.Response(200, json={"choices": [{"message": {"content": "Complete reply"}}]})
+
+            async with srv.httpx.AsyncClient(transport=srv.httpx.MockTransport(respond)) as client:
+                with mock.patch.object(srv, "_mt_client", client), mock.patch.object(srv, "MT_STREAM", True):
+                    result = await srv.translate_one("项目已准备好", on_partial=partials.append)
+                    self.assertEqual(result, "Project ready.")
+                    self.assertIn("Project", partials)
+                    chunks[:] = chunks[:1]  # EOF before stop must not become a successful result.
+                    self.assertEqual(await srv.translate_one("项目中断", on_partial=partials.append), "")
+                    chunks[:] = ['data: {"choices":[{"delta":{"content":"Half"},"finish_reason":"length"}]}\n\n',
+                                 'data: [DONE]\n\n']
+                    self.assertEqual(await srv.translate_one("输出过长", on_partial=partials.append), "")
+                    with mock.patch.object(srv, "MT_STREAM", False):
+                        self.assertEqual(await srv.translate_one("项目全部完成", on_partial=partials.append),
+                                         "Complete reply")
+                    self.assertEqual(requests, [True, True, True, False])
+        asyncio.run(scenario())
+
+    def test_stream_interim_stays_out_of_journal_and_cannot_overwrite_a_correction(self):
+        srv = self.srv
+
+        async def scenario():
+            state = srv.SessionState(epoch=105)
+            wait = asyncio.Event()
+
+            async def slow(text, *args, on_partial=None, **kwargs):
+                if on_partial:
+                    on_partial("Project status")
+                await wait.wait()
+                return "Project status confirmed"
+
+            def update(text):
+                frame = srv._prepare_frame(state, {"lines": [], "buffer_transcription": text})
+                srv._update_frame(state, frame)
+
+            with mock.patch.object(srv, "FAST_LIVE", True), mock.patch.object(srv, "MT_STREAM", True), \
+                    mock.patch.object(srv, "translate_one", side_effect=slow):
+                update("项目状态已确认")
+                srv.schedule_translations(state.active_frame(), state)
+                await asyncio.sleep(0)
+                update("项目状态已确认")
+                self.assertEqual(state.latest_payload["buffer_translation"], "Project status")
+                self.assertEqual(state.latest_payload["buffer_translation_source"], "项目状态已确认")
+                self.assertFalse(state.interim or state.text_translations or srv.journal.all_records())
+                update("项目状态没有确认")
+                self.assertFalse(state.latest_payload["buffer_translation"])
+                srv.schedule_translations(state.active_frame(), state)
+                wait.set()
+                await asyncio.gather(*state.inflight, return_exceptions=True)
+                self.assertFalse(state.text_translations or srv.journal.all_records())
+        asyncio.run(scenario())
+
+    def test_recent_speech_keeps_capacity_during_historical_backfill(self):
+        srv = self.srv
+
+        async def scenario():
+            state = srv.SessionState()
+            hold = asyncio.Event()
+            launched = []
+            async def delayed(src, *args, **kwargs):
+                launched.append(src)
+                await hold.wait()
+                return "Ready"
+            old = [{"text": f"较早的第{i}句。", "speaker": 1} for i in range(5)]
+            payload = {"lines": old + [{"text": "本周计划。", "speaker": 1}]}
+            with mock.patch.object(srv, "FAST_LIVE", True), mock.patch.object(srv, "MT_MAX_CONCURRENCY", 2), \
+                    mock.patch.object(srv, "translate_one", side_effect=delayed):
+                state.remember(srv._text_cache_key("本周计划。"), "Plan")
+                srv.schedule_translations(payload, state)
+                await asyncio.sleep(0)
+                self.assertIn(old[0]["text"], launched)
+                payload["buffer_transcription"] = "新的发言来了"
+                srv.schedule_translations(payload, state)
+                await asyncio.sleep(0)
+                self.assertIn("新的发言来了", launched)
+                self.assertLessEqual(len(launched), 2)
+                hold.set()
+                await asyncio.gather(*state.inflight)
+        asyncio.run(scenario())
+
     def test_interim_translation_survives_confirmation_but_never_enters_export(self):
         srv = self.srv
         async def scenario():
@@ -2204,13 +2323,104 @@ class TestServerApp(unittest.TestCase):
             self.assertTrue(options["word_timestamps"])
             self.assertIn("简体中文", options["initial_prompt"])
 
-    def test_fast_chinese_boundaries_are_short_stable_and_lossless(self):
+    def test_nearby_clause_wins_over_late_cut_before_a_possessive_particle(self):
+        srv = self.srv
+        first = "下午还有一个小组讨论最后请各位经理在星期五之前把参加培训的人员名单交给人事部门"
+        more = "如果还有其他问题可以在会议结束以后给我打电话谢谢大家"
+        text = first + more
+        with mock.patch.object(srv, "FAST_LIVE", True):
+            saved = []
+            for end in range(1, len(text) + 1):
+                pieces = srv._live_zh_pieces(text[:end])
+                self.assertEqual("".join(pieces), text[:end])
+                self.assertEqual(pieces[:len(saved)], saved)
+                saved = pieces[:-1]
+            self.assertEqual(pieces, [first, more])
+
+    def test_streaming_tokens_survive_matching_extension_then_disappear_on_cancellation(self):
+        srv = self.srv
+
+        async def scenario():
+            state = srv.SessionState()
+            gate = asyncio.Event()
+            async def slow(text, *args, on_partial=None, **kwargs):
+                on_partial("The customer")
+                await gate.wait()
+                return "The customer list"
+            with mock.patch.object(srv, "FAST_LIVE", True), mock.patch.object(srv, "MT_STREAM", True), \
+                    mock.patch.object(srv, "translate_one", side_effect=slow):
+                payload = {"lines": [{"speaker": 1, "text": "客户名单"}]}
+                srv.schedule_translations(payload, state)
+                await asyncio.sleep(0)
+                payload["lines"][0]["text"] += "交给人事部"
+                srv.fill_translations(payload, state)
+                self.assertEqual(payload["lines"][0]["preview"]["translation"], "The customer")
+                payload["lines"][0]["text"] = "客户名单不能发"
+                srv.fill_translations(payload, state)
+                self.assertNotIn("preview", payload["lines"][0])
+                srv._cancel_debounce(state)
+                for task in state.inflight:
+                    task.cancel()
+                await asyncio.gather(*state.inflight, return_exceptions=True)
+                self.assertFalse(state.streams or state.text_translations)
+        asyncio.run(scenario())
+
+    def test_draft_distinguishes_questions_and_quantifiers_from_rejections(self):
+        matches = self.srv._draft_facts_match
+        for src, dst in [
+            ("大家给我们提了不少意见", "People gave us many suggestions."),
+            ("看看有没有这一块的经验", "Check whether there is experience in this area."),
+            ("有没有更好的建议", "Any better suggestions?"),
+            ("请确认是否收到反馈", "Please confirm if you received feedback."),
+        ]:
+            self.assertTrue(matches(src, dst, "英语"), src)
+            self.assertTrue(matches(dst, src, "简体中文"), src)
+        for src, dst in [
+            ("大家没有提出意见", "Everyone made suggestions."),
+            ("所有没有付款的客户", "All paying customers."),
+            ("有不少意见没有采纳", "Many suggestions were adopted."),
+            ("不少于20个名额", "20 places."),
+            ("有没有人不参加", "Is everyone attending?"),
+            ("是否决议案", "The motion was passed."),
+            ("没有更好的建议", "Any better suggestions?"),
+        ]:
+            self.assertFalse(matches(src, dst, "英语"), src)
+
+    def test_polishing_does_not_invent_a_location_or_reverse_a_meeting_decision(self):
+        safe = self.srv._safe_polish
+        for src, changed in [
+            ("右边是上", "右边是其他地区"),
+            ("请各位经理在星期五前提交名单", "请各位经理在星期六前提交名单"),
+            ("需要增加三个月的预算", "需要增加两个月的预算"),
+            ("今天没有批准设备采购", "今天批准设备采购"),
+            ("本次会议计划是5.1万元", "本次会议计划是51万元"),
+        ]:
+            self.assertFalse(safe(src, changed))
+        self.assertTrue(safe("今天我们逃论发布计划", "今天我们讨论发布计划。"))
+        self.assertTrue(safe("今天我们一起开会", "今天，我们一起开会。"))
+
+    def test_longer_sentence_and_translation_window_keep_connected_details(self):
+        srv = self.srv
+        first = "今年我们要落实设备采购计划，"
+        detail = "同时把现场检查和交付时间告诉客户。"
+        text = first + detail
+        with mock.patch.object(srv, "FAST_LIVE", True):
+            self.assertEqual(srv._live_zh_pieces(text), [text])
+            before = "今天我们需要和所有部门共同确认运输时间，然后请团队给每位客户发送最新的运输安排"
+            self.assertGreater(srv._phrase_weight(before), 32)
+            self.assertEqual(srv._phrase_weight(before), len(before) - 1)
+            self.assertGreaterEqual(srv._phrase_limit(), 38)
+            self.assertEqual(srv._live_zh_pieces("甲" * 31), ["甲" * 31])
+        with mock.patch.object(srv, "FAST_LIVE", False):
+            self.assertEqual(srv._phrase_limit(), 32)
+
+    def test_fast_chinese_boundaries_are_stable_and_lossless(self):
         srv = self.srv
         phrases = ["我们先核对本周的工作进度，", "然后讨论下周的会议安排，", "最后请各位汇报进展。"]
         row = {"speaker": 1, "text": "".join(phrases), "start": "0", "end": "12"}
         with mock.patch.object(srv, "FAST_LIVE", True):
             parts = srv.split_long_lines([row])
-            self.assertEqual([p["text"] for p in parts], phrases)
+            self.assertEqual([p["text"] for p in parts], [phrases[0] + phrases[1], phrases[2]])
             self.assertEqual(parts[0]["start"], "0:00:00")
             self.assertEqual(parts[-1]["end"], "0:00:12")
             self.assertTrue(all(a["end"] == b["start"] for a, b in zip(parts, parts[1:])))
@@ -2224,9 +2434,9 @@ class TestServerApp(unittest.TestCase):
                 prior = texts[:-1]
             self.assertGreaterEqual(len(texts), 3)
             self.assertIn("请把已经完成的项目和还需要协调的事项整理成一份报告", texts)
-            self.assertLessEqual(max(map(len, texts)), 26)
+            self.assertLessEqual(max(map(len, texts)), 38)
             # A late comma/turn just past the fallback window cannot move an earlier cut.
-            for speech in ("甲" * 26 + "，我们继续补充说明", "甲" * 26 + "然后继续补充说明"):
+            for speech in ("甲" * 38 + "，我们继续补充说明", "甲" * 38 + "然后继续补充说明"):
                 prior = []
                 for i in range(1, len(speech) + 1):
                     texts = [p["text"] for p in srv.split_long_lines([dict(row, text=speech[:i])])]

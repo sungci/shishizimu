@@ -358,6 +358,11 @@ class LocalWebHost(DesktopFixture):
         finally:
             conn.close()
 
+    def test_another_trial_cannot_take_over_the_active_controller_address(self):
+        with self.assertRaises(OSError):
+            with WebHost(self.running_app(), self.host.server_port):
+                pass
+
     def test_page_bootstraps_session_and_state_contains_no_session_value(self):
         self.assertIn(b'name="caption-host"', self.page)
         self.assertEqual(self.cookie.partition("=")[0], self.cookie_name)

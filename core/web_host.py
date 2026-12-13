@@ -39,6 +39,10 @@ def local_request(port, method, path, body=None, *, cookie="", bearer="", timeou
 
 
 class WebHost(ThreadingHTTPServer):
+    # HTTPServer enables address reuse. On Windows this also lets a second
+    # installer bind a live UI port and deliver requests to the wrong instance.
+    allow_reuse_address = False
+    allow_reuse_port = False
     daemon_threads = True
     request_queue_size = 16
 

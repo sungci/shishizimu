@@ -21,13 +21,18 @@ async function run() {
   try {
     const context = await browser.newContext({serviceWorkers:'block', viewport:{width:864, height:1488}});
     const failures = [];
+    const config = {asr_lang:'auto', native_available:true, mt_stream:true};
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
+      if (url.origin === 'http://127.0.0.1:7999' && url.pathname === '/config' && route.request().method() === 'POST') {
+        Object.assign(config, route.request().postDataJSON());
+        return route.fulfill({json:{ok:true, ...config}});
+      }
       if (url.origin === 'http://127.0.0.1:7999' && route.request().method() === 'GET') {
         if (url.pathname === '/subtitle') return route.fulfill({contentType:'text/html; charset=utf-8', body:html});
         if (url.pathname === '/health') return route.fulfill({json:{
           engine:true, asr_lang:'auto', asr_device:'cpu', asr_model:'small', target:'双语互译',
-          mt_degraded:false, glossaries:[],
+          mt_degraded:false, glossaries:[], ...config,
         }});
       }
       failures.push('unexpected HTTP request ' + url.pathname);
@@ -182,6 +187,30 @@ async function run() {
     assert.equal(await page.locator('#leadDraft:visible').count(), 0);
     assert.equal(await page.locator('#stage .dst:visible').count(), 1);
 
+    // A preview belongs to the spoken prefix, even when Whisper confirms it with punctuation.
+    await reset(28);
+    const term = '第一天由技术部门介绍产品的主要功能';
+    const en = 'Technical staff introduce the main features.';
+    await render([], term, 0, [], en, term);
+    await render([tail('第一天，由技术部门')], '介绍产品的主要功能第二天');
+    assert.equal((await read()).rows[0].dst, en, 'keep detached translation when it moves inline');
+    await render([tail('第一天，由技术部门介绍产品的主要功能。'), {...tail('第二天练习'),start:'00:00:09'}]);
+    assert.equal((await read()).rows[0].dst, en, 'settling a clause must not blank its preview');
+    await render([tail('第一天，由技术部门介绍产品的主要功能。','Confirmed.')]);
+    assert.equal((await read()).rows[0].dst, 'Confirmed.');
+    await reset(29);
+    await render([], '预算为500', 0, [], 'Budget 500', '预算为500');
+    await render([], '预算为5000元');
+    assert.equal(await page.locator('#leadDraft .dst:visible').count(), 0, 'withdraw a modified amount');
+    await reset(30);
+    await render([tail('今天讨论')], '项目预算', 0, [], 'Discuss the budget', '今天讨论项目预算');
+    await render([], '项目预算和进度', 1, [], 'Discuss', '今天讨论');
+    assert.equal((await read()).rows[0].dst, 'Discuss the budget', 'short stream must not replace a complete phrase');
+    await render([], '项目预算没有通过', 1);
+    assert.ok((await read()).rows[0].waiting);
+    await reset(31);
+    assert.equal(await page.locator('#stage .dst:visible').count(), 0);
+
     await reset(7);
     const fresh = tail('一条从未翻译过的新句子');
     await render([], '第一批识别草稿');
@@ -249,6 +278,9 @@ async function run() {
     await page.clock.runFor(586);
     await expectPair('voice reclassification keeps the old pair together', red, true, opening, blue.text);
     assert.equal(await label(), '发言人 2');
+    await edit({...reassigned, preview:{text:blue.text, translation:'The', streaming:true}});
+    await expectPair('first token of a voice revision cannot replace a readable pair', red, true, opening, blue.text);
+    assert.equal(await label(), '发言人 2');
     await edit({...reassigned, translation:blue.translation});
     await expectPair('new voice and matching pair swap together', blue, false);
     assert.equal(await label(), '发言人 3');
@@ -265,6 +297,39 @@ async function run() {
     await edit({...reassigned, text:red.text + '，不，刚才说错了'});
     assert.equal(await label(), '发言人 3');
     assert.equal((await read()).rows[1].waiting, true);
+    // A deferred boundary can shorten the previous line by several words. Recover
+    // its longest safe earlier translation until the full translation arrives.
+    await reset(32);
+    const a = tail('请大家看一下屏幕上的表格左边是北京地区的数据', 'Look at the table. Beijing is on the left.');
+    const b = tail(a.text + '右边是上海地区的数据', a.translation + ' Shanghai is on the right.');
+    await render([tail(a.text, '', a)]);
+    await render([tail(b.text, '', b)]);
+    await render([tail(b.text + '从图上可以看出', '', {text:b.text + '从图上可以看出', translation:b.translation + ' The chart shows…'})]);
+    await render([tail(b.text + '从图上'), {...tail('可以看出最近三个月的订单'), start:'00:00:12'}]);
+    assert.equal((await read()).rows[0].dst, b.translation);
+    await render([tail('请大家不要看屏幕上的表格'), {...tail('可以看出最近三个月的订单'),start:'00:00:12'}]);
+    assert.ok((await read()).rows[0].waiting);
+    await reset(33);
+    const settings = await page.evaluate(async () => {
+      await pollHealth();
+      const select = document.getElementById('asrLang');
+      if (![...select.options].some(option => option.value === 'stream')) return 'missing';
+      select.value = 'stream';
+      select.dispatchEvent(new Event('change'));
+      await configQueue;
+      await pollHealth();
+      const chosen = select.value;
+      requesting = true;
+      select.value = 'auto';
+      select.dispatchEvent(new Event('change'));
+      const guarded = select.value;
+      requesting = false;
+      document.getElementById('streamBtn').click();
+      await configQueue;
+      await pollHealth();
+      return [chosen, guarded, document.getElementById('streamBtn').getAttribute('aria-pressed')];
+    });
+    assert.deepEqual(settings, ['stream','stream','false']);
     assert.deepEqual(failures, []);
     console.log('Caption tail replay passed: timing, extensions, previews, rewrites, drafts and final pairs.');
   } finally {
