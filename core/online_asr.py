@@ -119,6 +119,9 @@ def measure(recognizer, profile):
     return round((time.perf_counter() - started) / (count * step), 3) if count else 1.0
 
 
+_INCOMPLETE = re.compile(r"(?:my|your|his|her|its|our|their|the|an?|for|of|to|with|and|or|but)", re.I)
+
+
 class _Transcript:
     """Own a track's sentence boundaries separately from all other decoders."""
 
@@ -143,6 +146,10 @@ class _Transcript:
             unchanged = text == self.last
             stable = unchanged and now - self.changed >= .24
             pause = 2.5 if text.endswith(("，", ",", ";", "；", "、", ":", "：")) else 1.15
+            # Leave a lone function word editable across a hesitation. Bound the
+            # delay so a silent track cannot pin the other track's history.
+            if _INCOMPLETE.fullmatch(text):
+                pause = 8.0
             if not end and pcm and unchanged and now - self.changed < pause:
                 if stable and not self.stable:
                     self.stable = True

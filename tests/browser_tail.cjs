@@ -94,6 +94,13 @@ async function run() {
       assert.equal(new Set(palette).size,8);
       await render(labels.reverse());
       assert.deepEqual(await colors(),palette.reverse());
+      const warning = () => page.locator('#stage .seg .dst').first().getAttribute('data-warning');
+      await render([{...opening,fact_warning:'术语「自耦变压器」'}]);
+      assert.equal(await warning(),null);
+      for(const [field,value,expected] of [['date_warning',true,'日期'],['fact_warning','数字','数字'],['fact_warning','否定','否定含义']]){
+        await render([{...opening,[field]:value}]);
+        assert.equal(await warning(),'请核对'+expected);
+      }
       await render([{...opening,text:'使用 API',same_lang:true,translation:''}]);
       assert.equal((await read()).rows[0].dst,'');
     }

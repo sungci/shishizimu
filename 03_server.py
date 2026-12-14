@@ -446,6 +446,7 @@ class MTState:
     ok: int = 0
     failed: int = 0
     retries: int = 0
+    term_misses: int = 0
     refine_ok: int = 0
     refine_failed: int = 0
     latencies: deque = field(default_factory=lambda: deque(maxlen=200))
@@ -1118,6 +1119,16 @@ class SessionState:
         if self.pending_lines:
             self.ready_sources.add(key[2])
 
+    def remember_clause(self, key, translation, snapshot):
+        """Check confirmed translations once, without adding terms to subtitle frames."""
+        language, _, source = key
+        target = resolve_target_lang(source, language)
+        if _is_zh_target(target):
+            source = " ".join(_clause_spans(source, target, snapshot))
+        if missing_translation(source, translation, target, snapshot.entries):
+            mt_state.term_misses += 1
+        self.remember(key, translation)
+
     def reset_prefix(self) -> None:
         self.boundaries.clear()
         self.pending_lines.clear()
@@ -1438,7 +1449,7 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
             answer = state.early_task.result()
             state.early_task = state.early_key = None
             if answer:
-                state.remember(tkey, answer, "")
+                state.remember_clause(tkey, answer, snap)
                 _early_hits += 1
         cached, refined = state.text_translations.get(tkey, (None, ""))
         if refined:
@@ -1468,10 +1479,6 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
             if line.get("confirmed") and _is_zh_target(target):
                 src = " ".join(_clause_spans(src, target, snap))
             _mark_conflicts(line, src, target)
-            if line.get("confirmed") and not (line.get("fact_warning") or line.get("date_warning")):
-                missing = missing_translation(src, line["translation"], target, snap.entries)
-                if missing:
-                    line["fact_warning"] = f"术语「{missing}」"
         else:
             line.pop("date_warning", None)
             line.pop("fact_warning", None)
@@ -2058,7 +2065,7 @@ async def _translate_clause(state, ctx, prediction=None):
         if (not result or ctx.revision != _journal_revision or ctx.target_lang != TARGET_LANG_FULL
                 or ctx.snapshot.cache_version != _get_glossary_snapshot().cache_version):
             return
-        state.remember(key, result, "")
+        state.remember_clause(key, result, ctx.snapshot)
         state.completed += 1
         state.dirty.set()
     finally:
@@ -2794,6 +2801,7 @@ async def metrics():
         "mt_ok": mt_state.ok,
         "mt_failed": mt_state.failed,
         "mt_retries": mt_state.retries,
+        "mt_term_misses": mt_state.term_misses,
         "refine_ok": mt_state.refine_ok,
         "refine_failed": mt_state.refine_failed,
         "mt_latency_p50_ms": mt_state.pct(0.5),

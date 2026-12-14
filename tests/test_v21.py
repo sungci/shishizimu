@@ -94,6 +94,37 @@ class Streaming(unittest.IsolatedAsyncioTestCase):
                          "After the meeting, check the rail.")
         self.assertTrue(online_asr.clause_end("the line is still open " * 20))
 
+    async def test_screenshot_at_does_not_reach_mt_or_captions(self):
+        srv = self.srv
+        cases = [
+            ("because like as an example, if uh we went back and looked at uh J unit tests and reporting, "
+             "you know, if we said unlimited, that's you know, that's a tough engineering call, right?"),
+            ("we'll call them infrastruct structure or SRE stable counterparts to be involved "
+             "in vetting and looking at issues."),
+        ]
+        with patch.object(srv, "translate_one", AsyncMock(return_value="我们会查看相关问题。")):
+            for src in cases:
+                self.assertNotIn("自耦变压器", srv.build_prompt(src, "简体中文"))
+                self.publish(self.row(src, True))
+                await srv._finish_translations(self.state)
+                self.assertNotIn("fact_warning", self.state.latest_payload["lines"][0])
+        self.assertEqual(srv.mt_state.term_misses, 0)
+
+    async def test_possessive_waits_for_its_noun_without_losing_final_words(self):
+        stream = online_asr._Transcript()
+        first = stream.advance("our", bytes(16000))
+        self.assertFalse(first[-1][1]["confirmed"])
+        pause = stream.advance("our", bytes(5 * 32000))
+        self.assertFalse(any(row["confirmed"] for _, row in pause))
+        self.assertEqual(stream.advance("our product team.", b"")[-1][1]["text"], "our product team.")
+        tail = online_asr._Transcript()
+        tail.advance("our", bytes(16000))
+        self.assertTrue(tail.advance("our", b"")[-1][1]["confirmed"])
+        idle = online_asr._Transcript()
+        idle.advance("our", bytes(16000))
+        self.assertTrue(any(row["confirmed"] for _, row in idle.advance("our", bytes(10*32000))))
+        self.assertTrue(online_asr._Transcript().advance("Yes.", bytes(3200))[0][1]["confirmed"])
+
     async def test_glossary_route_validation_and_source_integrity(self):
         srv = self.srv
         snap = srv._get_glossary_snapshot()
@@ -110,7 +141,10 @@ class Streaming(unittest.IsolatedAsyncioTestCase):
             await srv._finish_translations(self.state)
             line = self.state.latest_payload["lines"][0]
             self.assertEqual(line["text"], "Please inspect the turnouts.")
-            self.assertIn("道岔", line["fact_warning"])
+            self.assertNotIn("fact_warning", line)
+            self.assertEqual(srv.mt_state.term_misses, 1)
+            self.publish(self.row("Please inspect the turnouts.", True))
+            self.assertEqual(srv.mt_state.term_misses, 1)
             self.assertEqual(mt.await_count, 1)
 
     async def test_pretranslation_private_until_confirmation(self):

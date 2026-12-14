@@ -41,6 +41,30 @@ class TestGlossaryModule(unittest.TestCase):
             self.assertEqual(items[1]["name"], "桥梁专项")
             self.assertEqual(items[1]["count"], 1)
 
+    def test_acronyms_require_case_and_context_in_both_directions(self):
+        entries = glossary.load_glossary_file(ROOT / "glossaries" / "交通工程.txt")["entries"]
+        for text in ("looked at uh J unit tests and reporting", "looking at issues.",
+                     "At the office", "MEET AT NOON", "WE LOOKED AT TRACTION POWER",
+                     "at", "AT", "A.T.", "at the substation", "Visit the station at 5 kV"):
+            with self.subTest(text=text):
+                for target in ("简体中文", "英语"):
+                    hits = glossary.match_terms_for_text(text, entries, target)
+                    self.assertNotIn("自耦变压器", [e["src"] for e in hits])
+                self.assertNotEqual(glossary.standalone_term(text, entries), "自耦变压器")
+        for text in ("autotransformer", "Autotransformers", "Autotransformer (AT)",
+                     "AT feeder", "AT traction power supply", "AT供电系统", "Check the AT substation."):
+            with self.subTest(text=text):
+                hits = glossary.match_terms_for_text(text, entries, "中文")
+                self.assertIn("自耦变压器", [e["src"] for e in hits])
+                self.assertNotIn("at 翻译成 自耦变压器", glossary.format_terms_prompt(hits, "中文"))
+        for text in ("H S R", "HSR", "H.S.R.", "OCS"):
+            self.assertTrue(glossary.standalone_term(text, entries))
+        self.assertFalse(glossary.standalone_term("hsr", entries))
+        self.assertEqual(glossary.standalone_term("TURNOUTS", entries), "道岔")
+        self.assertEqual(glossary.standalone_term("TUNNEL", entries), "隧道")
+        self.assertFalse(glossary.missing_translation("接触网", "Inspect the OCS.", "英语", entries))
+        self.assertTrue(glossary.missing_translation("自耦变压器", "Look at issues.", "英语", entries))
+
     def test_rail_variants_and_context(self):
         entries = glossary.load_glossary_file(ROOT / "glossaries" / "交通工程.txt")["entries"]
         for text, term in (("Turnouts", "道岔"), ("catenary", "接触网"),

@@ -1139,7 +1139,9 @@ function paintPairs(firstChanged) {
     entry.line = line;
     entry.index = groups[idx].index;
     const src = raw, dst = translated, pair = line;
-    const warning = pair.date_warning ? '日期' : pair.fact_warning;
+    // Older services may attach glossary suggestions to the fact-check field.
+    const warning = pair.date_warning ? '日期' :
+      (pair.fact_warning?.startsWith('术语') ? '' : pair.fact_warning);
     const cls = 'seg seg-spk-' + speakerSlot(speaker) + (originalOnly ? ' same-lang' : '')
       + (dst && !warning ? ' translated' : '');
     entry.raw = raw;

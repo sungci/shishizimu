@@ -338,12 +338,26 @@ _ALIASES = {
 _ASR_FORMS = {"无渣轨道": "无砟轨道", "无碴轨道": "无砟轨道", "有碴轨道": "有砟轨道",
               "隧道仰供": "隧道仰拱", "隧道仰弓": "隧道仰拱"}
 _GAP = re.compile(r"[\s‐‑‒–—−-]+")
-_SEPARATED = re.compile(r"(?<![a-z0-9])(?:[a-z][. ]+){1,5}[a-z](?![a-z0-9])", re.I)
+_SEPARATED = re.compile(r"(?<![A-Za-z0-9])(?:[A-Z][. ]+){1,5}[A-Z](?![A-Za-z0-9])")
+_ACRONYM = re.compile(r"[A-Z][A-Z0-9]{1,9}")
+_AT_ELECTRICAL = re.compile(
+    r"\s*(?:(?:traction power|power supply|feeder|substation|transformer|autotransformer|neutral section)\b"
+    r"|供电|馈线|变电所|变压器|所址|牵引|中性点|自耦)", re.I)
+_AT_PREPOSITION = re.compile(r"\b(?:look(?:ed|ing|s)?|meet(?:ing)?|arrive[ds]?|start(?:s|ed)?|aim(?:ed|ing)?) $", re.I)
+
+
+def _surface(text):
+    """Keep case and token boundaries until acronym disambiguation is complete."""
+    text = _GAP.sub(" ", text).strip()
+    return _SEPARATED.sub(lambda m: re.sub(r"[. ]", "", m[0]), text)
 
 
 def _normalize(text):
-    text = _GAP.sub(" ", text.lower()).strip()
-    return _SEPARATED.sub(lambda m: re.sub(r"[. ]", "", m[0]), text)
+    return _surface(text).lower()
+
+
+def _term_key(term):
+    return term if _ACRONYM.fullmatch(term) else _normalize(term)
 
 
 @lru_cache(maxsize=2048)
@@ -352,7 +366,7 @@ def _forms(src, dst):
     variants.update(_ALIASES.get((src, dst), ()))
     forms = set()
     for raw in variants:
-        key = _normalize(raw)
+        key = _term_key(raw)
         forms.add(key)
         if raw.isupper() or not key[-1:].isalpha() or key.endswith(("ss", "ics")):
             continue
@@ -386,11 +400,23 @@ def _positions(key, text, *, boundary):
         pos = text.find(key, pos + 1)
 
 
+def _term_positions(key, surface, folded):
+    text = surface if key.isupper() else folded
+    for pos in _positions(key, text, boundary=True):
+        if key == "AT":
+            # Even a fully capitalized transcript may contain the preposition.
+            if (_AT_PREPOSITION.search(surface[:pos])
+                    or not _AT_ELECTRICAL.match(surface, pos + len(key))):
+                continue
+        yield pos
+
+
 def match_terms_for_text(source_text, entries, target_lang="英语", *, max_terms=12):
     """Prefer the requested direction, then the longest non-overlapping matches."""
     if not source_text or not entries or max_terms <= 0:
         return []
-    text = _normalize(corrected_input(source_text, entries))
+    surface = _surface(corrected_input(source_text, entries))
+    text = surface.lower()
     to_zh = target_lang in _CLEAN_ZH_TGT
     candidates = []
     for i, e in enumerate(entries):
@@ -402,12 +428,14 @@ def match_terms_for_text(source_text, entries, target_lang="英语", *, max_term
             for m in re.finditer(r"\bswitch(?:es)?\b(?=\s*(?:,|and|or)\s*turnouts?\b)", text):
                 candidates.append((False, -len(m[0]), m.start(), i, m[0]))
         for key in _forms(src, dst):
-            if key and key in text and (to_zh or len(key) >= 3):
-                for pos in _positions(key, text, boundary=True):
+            if key and (to_zh or len(key) >= 3) and key in (surface if key.isupper() else text):
+                for pos in _term_positions(key, surface, text):
                     candidates.append((not to_zh, -len(key), pos, i, key))
-        key = src.lower()
-        if key in text:
-            for pos in _positions(key, text, boundary=key.isascii()):
+        key = _term_key(src) if src.isascii() else src.lower()
+        if key in (surface if key.isupper() else text):
+            positions = (_term_positions(key, surface, text) if key.isascii()
+                         else _positions(key, text, boundary=False))
+            for pos in positions:
                 candidates.append((to_zh, -len(key), pos, i, key))
     selected, occupied, seen = [], [], set()
     for secondary, neg_len, pos, idx, key in sorted(candidates):
@@ -429,19 +457,23 @@ def match_terms_for_text(source_text, entries, target_lang="英语", *, max_term
 
 def standalone_term(source, entries):
     """An isolated known railway term can bypass the general acronym filter."""
-    key = _normalize(source.strip(" \t\n.。!?！？"))
-    if not entries or not key or not key.isascii() or len(key) > 80:
+    surface = _surface(source.strip(" \t\n.。!?！？"))
+    key = _term_key(surface)
+    if not entries or not key or not key.isascii() or len(key) > 80 or key == "AT":
         return ""
-    if key in ("api", "usb", "cpu", "gpu", "sdk", "it", "ip", "ai"):
+    if key.lower() in ("api", "usb", "cpu", "gpu", "sdk", "it", "ip", "ai"):
         return ""
-    hits = {e["src"] for e in entries if key in _forms(e["src"], e["dst"])}
+    # Fold a capitalized common word, but never promote a lowercase abbreviation.
+    keys = {key, key.lower()}
+    hits = {e["src"] for e in entries if not keys.isdisjoint(_forms(e["src"], e["dst"]))}
     return hits.pop() if len(hits) == 1 else ""
 
 
 def missing_translation(source, translation, target, entries):
-    """A discrepancy is a reading hint. Never rewrite a model's complete sentence."""
+    """Check preferred terms locally without modifying the published translation."""
     to_zh = target in _CLEAN_ZH_TGT
-    output = _normalize(translation)
+    surface = _surface(translation)
+    output = surface.lower()
     for e in match_terms_for_text(source, entries, target):
         src, dst = e["src"], e["dst"]
         if to_zh:
@@ -453,7 +485,7 @@ def missing_translation(source, translation, target, entries):
                 continue
             return src
         if src in corrected_input(source, entries) and not any(
-                key in output and next(_positions(key, output, boundary=True), None) is not None
+                next(_term_positions(key, surface, output), None) is not None
                 for key in _forms(src, dst)):
             return dst
     return ""
