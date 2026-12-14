@@ -602,6 +602,37 @@ class TestServerApp(unittest.TestCase):
             self.assertEqual(res, "")
             self.assertEqual(mock_client.post.call_count, 0)
 
+    def test_stalled_desktop_releases_session_even_with_open_socket_or_full_queue(self):
+        srv = self.srv
+
+        async def attempt(block_in_queue):
+            ws = mock.AsyncMock()
+            ws.query_params = {"desktop_source":"mix"}
+            proc = _FakeAudioProcessor()
+            async def block(*args):
+                await asyncio.Event().wait()
+            if block_in_queue:
+                ws.receive_bytes.return_value = bytes(1024)
+                proc.process_audio = block
+            else:
+                ws.receive_bytes.side_effect = block
+            with mock.patch.object(srv, "AudioProcessor", return_value=proc), \
+                 mock.patch.object(srv, "origin_ok", return_value=True), \
+                 mock.patch.object(srv, "DESKTOP_TIMEOUT", .04, create=True):
+                try:
+                    await asyncio.wait_for(srv.websocket_endpoint(ws), 1)
+                except asyncio.TimeoutError:
+                    self.fail("stalled capture held the recording slot")
+            self.assertTrue(proc.cleaned)
+            self.assertEqual(srv.sessions, 0)
+            self.assertIsNone(srv._desktop_audio())
+            ws.close.assert_awaited_once()
+            self.assertNotIn("ready_to_stop", str(ws.send_json.await_args_list))
+
+        for blocked in (True, False):
+            with self.subTest(queue=blocked):
+                asyncio.run(attempt(blocked))
+
     def test_desktop_audio_reports_live_stalled_then_disconnected(self):
         srv = self.srv
         state = srv.SessionState(desktop_source="system")

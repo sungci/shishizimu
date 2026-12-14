@@ -26,6 +26,7 @@ Web 端会议可优先用 subtitle.html 的 getDisplayMedia，无需本代理。
 import argparse
 from contextlib import ExitStack, contextmanager, suppress
 import asyncio
+import hashlib
 import json
 import os
 import signal
@@ -162,6 +163,7 @@ class _Input:
             rec = self.device.recorder(samplerate=self.rate, blocksize=self.frames)
             self.recorder = self.stack.enter_context(rec)
             self.last_signal = float("-inf")
+            self.opened_at = monotonic()
         except Exception:
             self.disconnect()
 
@@ -198,6 +200,9 @@ class _Input:
             return None
         # 与服务端信号指示采用同一幅度阈值。短暂停顿保留亮灯，零采样值始终是有效帧。
         now = monotonic()
+        # Count consecutive faults, not unrelated interruptions over an entire meeting.
+        if self.retries and now - self.opened_at >= 10:
+            self.retries = 0
         if peak > 100 / 32767:
             self.last_signal = now
         self.state = "active" if now - self.last_signal < 2 else "quiet"
@@ -226,6 +231,21 @@ def build_recorders(args):
             print(f"[设备] {label}={device.name}", flush=True)
         gain = args.gain_system if label == "system" else args.gain_mic
         out.append((label, _Input(device, args), gain))
+    if managed:
+        # Only a match on the original endpoint IDs permits unattended recovery.
+        try:
+            ids = [(label, track.device.id if track.device is not None else None)
+                   for label, track, _ in out]
+        except Exception:
+            ids = []
+        fingerprint = ""
+        if ids and all(isinstance(uid, str) and uid for _, uid in ids):
+            fingerprint = hashlib.sha256(json.dumps(ids).encode()).hexdigest()
+        expected = os.environ.get("CAPTION_RESUME_INPUTS")
+        if expected and expected != fingerprint:
+            raise RuntimeError("音频设备已改变，请确认后重新开始收音。")
+        if fingerprint:
+            print("=== AUDIO DEVICES === " + fingerprint, flush=True)
     return out
 
 
@@ -312,6 +332,9 @@ async def _send_audio(ws, args, recorders, stop, done):
                     if state != last_states.get(key) and state in ("recovering", "unavailable"):
                         print(f"[警告] {key} 设备{'正在恢复' if state == 'recovering' else '不可用'}", flush=True)
             last_states, last_report = states, now
+        elif args.managed and now - last_report >= 2:
+            print("=== AUDIO ALIVE ===", flush=True)
+            last_report = now
         if lost:
             return False
         if not chunk:
@@ -413,9 +436,13 @@ async def run(args):
 
     if args.managed:
         def wait_for_parent():
-            # EOF arrives both on Stop and on unexpected launcher exit.
-            sys.stdin.buffer.read(1)
-            if not loop.is_closed():
+            # A daemon blocked inside stdin.buffer holds its lock during interpreter
+            # shutdown if the socket fails before the parent closes its pipe.
+            try:
+                os.read(sys.stdin.fileno(), 1)
+            except OSError:
+                pass
+            with suppress(RuntimeError):
                 loop.call_soon_threadsafe(stop.set)
         threading.Thread(target=wait_for_parent, daemon=True).start()
 

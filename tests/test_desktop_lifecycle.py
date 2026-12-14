@@ -238,6 +238,69 @@ class DesktopLifecycle(DesktopFixture):
         self.assertEqual(app.state()["audio_inputs"], {})
         self.spawn.assert_not_called()
 
+    def test_stopped_heartbeats_release_only_our_stalled_recorder(self):
+        app = self.running_app()
+        old = mock.Mock()
+        proc = app._agent_proc = mock.Mock()
+        app._audio_state = "recording"
+        app._last_input_report = 10
+        finished = mock.Mock()
+        with mock.patch.object(desktop_app.time, "monotonic", return_value=60):
+            for candidate in (old, proc):
+                finished.wait.side_effect = [False, True]
+                app._monitor_agent(candidate, finished)
+        old.terminate.assert_not_called()
+        proc.terminate.assert_called_once()
+        app._server_proc.terminate.assert_not_called()
+
+    def test_crash_retries_only_current_recording_on_original_inputs_once(self):
+        for state, allow, count in (("recording", True, 1), ("stopping", True, 0),
+                                    ("recording", False, 0), ("starting", True, 0)):
+            with self.subTest(state=state, allow=allow):
+                app = self.running_app()
+                proc = mock.Mock()
+                app._audio_state, app._agent_proc = state, proc
+                fingerprint = "a" * 64
+                proc.stdout = [("=== AUDIO DEVICES === " + fingerprint).encode()]
+                proc.wait.return_value = 0 if not allow else 0xC0000005
+                self.request.return_value = (200, b'{"sessions":0}', "")
+                with mock.patch.object(app, "_start_agent_if_needed") as start:
+                    if allow:
+                        app._read_agent(proc, app._audio_finished)
+                    else:
+                        app._read_agent(proc, app._audio_finished, retry=False)
+                    self.assertEqual(start.call_count, count)
+                    if count:
+                        start.assert_called_once_with(resume=fingerprint)
+                    self.assertNotIn(fingerprint, str(app.state()))
+
+    def test_clean_socket_exit_without_final_ack_retries_after_old_slot_is_free(self):
+        app = self.running_app()
+        proc = app._agent_proc = mock.Mock()
+        app._audio_state = "recording"
+        proc.stdout = [("=== AUDIO DEVICES === " + "b" * 64).encode()]
+        proc.wait.return_value = 0
+        self.request.side_effect = [(200, b'{"sessions":1}', ""), (200, b'{"sessions":0}', "")]
+        with mock.patch.object(app, "_start_agent_if_needed") as start:
+            app._read_agent(proc, app._audio_finished)
+            start.assert_called_once_with(resume="b"*64)
+        self.assertEqual(self.request.call_count, 2)
+
+    def test_retry_waits_for_previous_session_and_respects_user_stop(self):
+        app = self.running_app()
+        proc = app._agent_proc = mock.Mock()
+        app._audio_state = "recording"
+        proc.stdout = [("=== AUDIO DEVICES === " + "a" * 64).encode()]
+        proc.wait.return_value = 1
+        def stopping(*args, **kwargs):
+            app._audio_state = "stopping"
+            return 200, b'{"sessions":0}', ""
+        self.request.side_effect = stopping
+        app._read_agent(proc, app._audio_finished)
+        self.request.assert_called_once()
+        self.spawn.assert_not_called()
+        self.assertEqual(app._audio_state, "error")
+
     def test_capture_failure_after_drain_is_visible_and_does_not_restart(self):
         app = self.running_app()
         app._audio_state, app._agent_proc = "recording", mock.Mock()
@@ -430,6 +493,14 @@ class LocalWebHost(DesktopFixture):
         for call in self.request.call_args_list[2:]:
             self.assertEqual(call.args, (18002, "POST", "/config", payload))
             self.assertTrue(call.kwargs["cookie"] == "engine=synthetic")
+
+    def test_authorized_poll_keeps_app_alive_during_presence_interruption(self):
+        self.host.deadline = 0
+        self.assertEqual(self.exchange("GET", "/app/state", headers=self.headers)[0], 200)
+        self.assertFalse(self.host.should_close())
+        self.host.deadline = 0
+        self.assertEqual(self.exchange("GET", "/app/state")[0], 403)
+        self.assertTrue(self.host.should_close())
 
     def test_disconnected_window_can_expire_only_when_not_installing(self):
         self.host.deadline = 0

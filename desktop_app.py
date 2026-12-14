@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -10,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from collections import deque
 from pathlib import Path
@@ -372,44 +374,110 @@ class DesktopApp:
             if code != 200 or json.loads(data).get("sessions", 0):
                 raise AppError("仍有收音会话，请先停止收音并等待收尾。")
 
-    def _start_agent_if_needed(self):
+    def _start_agent_if_needed(self, *, resume=""):
         if self._audio_source != "agent_mix" or self._agent_proc is not None:
             return
+        env = self._service_env()
+        env.pop("CAPTION_RESUME_INPUTS", None)
+        if resume:
+            env["CAPTION_RESUME_INPUTS"] = resume
         cmd = [self._resolve_target_python(), "-B", "-u", str(self.install_dir / "audio_agent.py"),
                "--url", f"ws://127.0.0.1:{self._sub_port}/asr?mode=full", "--managed"]
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, cwd=str(self.install_dir),
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                env=self._service_env(), creationflags=_NO_WINDOW)
+                                env=env, creationflags=_NO_WINDOW)
         self._agent_proc = proc
         self._audio_state, self._audio_message = "starting", "正在连接电脑声音和麦克风…"
         self._audio_inputs = {}
         self._audio_result = None
+        self._last_input_report = time.monotonic()
         self._audio_finished = threading.Event()
         threading.Thread(target=DesktopApp._read_agent, args=(self, proc, self._audio_finished),
+                         kwargs={"retry": not resume}, daemon=True).start()
+        threading.Thread(target=DesktopApp._monitor_agent, args=(self, proc, self._audio_finished),
                          daemon=True).start()
 
-    def _read_agent(self, proc, finished):
+    def _monitor_agent(self, proc, finished):
+        # A native recorder can block forever without raising or returning PCM.
+        # Monitor progress, not signal level. Leave time for the 30s final drain.
+        while not finished.wait(2):
+            with self._lock:
+                if self._agent_proc is not proc:
+                    return
+                limit = 16 if self._audio_state == "recording" else 40
+                if time.monotonic() - self._last_input_report < limit:
+                    continue
+                self._logs.append("采集进程长时间无响应，正在释放音频设备。")
+                try:
+                    proc.terminate()
+                except OSError:
+                    pass
+                return
+
+    def _recover_agent(self, proc, fingerprint):
+        # Reserve the old slot while its socket drains. Stop/exit can still
+        # cancel recovery, including while the health check is in progress.
+        with self._lock:
+            if (self._agent_proc is not proc or self._audio_state != "recording"
+                    or self._closing or self._phase != "ready"):
+                return False
+            self._audio_state = "starting"
+            self._audio_inputs = {}
+            self._audio_message = "收音中断，正在重新连接原设备…"
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            try:
+                code, data = self.forward("GET", "/health")
+                if code != 200:
+                    return False
+                health = json.loads(data)
+            except (OSError, ValueError, AppError, http.client.HTTPException):
+                return False
+            with self._lock:
+                if (self._agent_proc is not proc or self._audio_state != "starting"
+                        or self._closing or self._phase != "ready"):
+                    return False
+                if health.get("sessions") == 0 and not health.get("desktop_audio"):
+                    self._agent_proc = None
+                    try:
+                        self._start_agent_if_needed(resume=fingerprint)
+                    except (OSError, RuntimeError):
+                        self._agent_proc = proc
+                        return False
+                    self._logs.append("收音意外中断，已尝试重连原设备，请检查中断处的字幕。")
+                    return True
+            time.sleep(.25)
+        return False
+
+    def _read_agent(self, proc, finished, retry=True):
         confirmed = False
-        last_warning = ""
+        last_warning = fingerprint = ""
         try:
             for raw in proc.stdout:
                 line = raw.decode("utf-8", errors="replace").strip()
-                if line == "=== AUDIO DRAINED ===":
+                if re.fullmatch(r"=== AUDIO DEVICES === [a-f0-9]{64}", line):
+                    fingerprint = line[-64:]
+                elif line == "=== AUDIO DRAINED ===":
                     confirmed = True
                 elif line.startswith("[警告] 仍有"):
                     last_warning = line[:80]
-                elif line.startswith(_INPUT_PREFIX):
-                    states = _input_status(line)
+                elif line.startswith(_INPUT_PREFIX) or line == "=== AUDIO ALIVE ===":
+                    states = _input_status(line) if line.startswith(_INPUT_PREFIX) else None
                     with self._lock:
-                        if states and self._agent_proc is proc and self._audio_state == "recording":
-                            self._audio_inputs = states
-                            self._audio_message = _input_warning(states)
+                        if self._agent_proc is proc and self._audio_state == "recording":
+                            self._last_input_report = time.monotonic()
+                            if states:
+                                self._audio_inputs = states
+                                self._audio_message = _input_warning(states)
                 elif line.startswith("[采集]"):
                     with self._lock:
                         if self._agent_proc is proc and self._audio_state == "starting":
                             self._audio_state = "recording"
+                            self._last_input_report = time.monotonic()
                             self._audio_message = ("麦克风不可用，仅采集电脑声音。" if "source=system" in line else "")
             code = proc.wait()
+            if retry and fingerprint and not confirmed and self._recover_agent(proc, fingerprint):
+                return
             with self._lock:
                 if self._agent_proc is proc:
                     ok = code == 0 and confirmed
@@ -417,7 +485,9 @@ class DesktopApp:
                     self._agent_proc = None
                     self._audio_state = "idle" if ok else "error"
                     self._audio_inputs = {}
-                    self._audio_message = last_warning if ok else "收音中断或未收到末句确认，请检查音频设备和最后几条字幕。"
+                    self._audio_message = last_warning if ok else "收音中断，请检查设备并点击「开始字幕」重试。末句可能不完整。"
+                    if not ok:
+                        self._logs.append(f"采集异常退出（{code}），请检查音频设备及最后几句字幕。")
         finally:
             finished.set()
 
@@ -430,6 +500,7 @@ class DesktopApp:
                 return
             finished = self._audio_finished
             self._audio_state = "stopping"
+            self._last_input_report = time.monotonic()
             self._audio_inputs = {}
             self._audio_message = ""
             try:

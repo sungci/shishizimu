@@ -123,6 +123,7 @@ CACHE_MAX = max(1, int(os.getenv("CACHE_MAX", "300")))
 FINALIZED_CACHE_MAX = max(1, int(os.getenv("FINALIZED_CACHE_MAX", "20000")))
 GLOSSARY_WATCH_INTERVAL = float(os.getenv("GLOSSARY_WATCH_INTERVAL", "2.0"))
 MAX_SESSIONS = int(os.getenv("MAX_SESSIONS", "2"))
+DESKTOP_TIMEOUT = 12.0  # A quiet desktop still sends PCM every 32 ms.
 FRAME_THRESHOLD = int(os.getenv("FRAME_THRESHOLD", "18"))
 PAUSE_SEG = float(os.getenv("PAUSE_SEGMENTATION_SECONDS", "1.2"))
 BUFFER_TRIMMING_SEC = float(os.getenv("BUFFER_TRIMMING_SEC", "11.0"))
@@ -3338,7 +3339,9 @@ async def websocket_endpoint(websocket: WebSocket):
         result_task = asyncio.create_task(_stream_results(websocket, results_generator, state))
 
         while True:
-            message = await websocket.receive_bytes()
+            receive = websocket.receive_bytes()
+            message = (await asyncio.wait_for(receive, DESKTOP_TIMEOUT)
+                       if state.desktop_source else await receive)
             mic = b""
             if stereo and len(message) % 4:
                 await websocket.close(code=1003, reason="incomplete stereo PCM")
@@ -3372,7 +3375,11 @@ async def websocket_endpoint(websocket: WebSocket):
                     state.preview = None
                     state.preview_base = None
                     state.dirty.set()
-            await processor.process_audio((message, mic) if dual else message)
+            ingest = processor.process_audio((message, mic) if dual else message)
+            if state.desktop_source:
+                await asyncio.wait_for(ingest, DESKTOP_TIMEOUT)
+            else:
+                await ingest
             if isinstance(getattr(processor, "queue", None), asyncio.Queue):
                 state.congested = processor.queue.qsize() > 8
             if not message:
@@ -3394,6 +3401,12 @@ async def websocket_endpoint(websocket: WebSocket):
                 await websocket.send_json({"type": "ready_to_stop", "untranslated": incomplete})
             except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
                 pass
+    except asyncio.TimeoutError:
+        log.warning("Audio input or recognition stalled, releasing session %s", state.epoch)
+        try:
+            await asyncio.wait_for(websocket.close(code=1011, reason="audio stalled"), 2)
+        except (RuntimeError, OSError, asyncio.TimeoutError, WebSocketDisconnect, StarletteWebSocketDisconnect):
+            pass
     except (WebSocketDisconnect, StarletteWebSocketDisconnect):
         if (state.preview or state.interim) and state.latest_payload and _latest_broadcast.get("session_epoch") == state.epoch:
             state.input_ended = True
@@ -3422,10 +3435,12 @@ async def websocket_endpoint(websocket: WebSocket):
             if task and not task.done():
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
-        if processor:
-            await processor.cleanup()
-        sessions -= 1
-        _recent_context_tail = ""
+        try:
+            if processor:
+                await processor.cleanup()
+        finally:
+            sessions -= 1
+            _recent_context_tail = ""
 
 
 async def _stream_results(websocket, results_generator, state: SessionState):

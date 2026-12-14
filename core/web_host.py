@@ -126,7 +126,7 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             with host.lock:
                 host.clients -= 1
-                host.deadline = time.monotonic() + 4
+                host.deadline = time.monotonic() + 10
 
     def _route(self):
         server, method = self.server, self.command
@@ -144,6 +144,10 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/app/presence":
             return self._presence()
         if method == "GET" and path == "/app/state":
+            # A verified page polling the controls is still open even if its
+            # EventSource was interrupted. Never extend the lease on public GETs.
+            with server.lock:
+                server.deadline = time.monotonic() + 10
             return self._reply(app.state())
         body = None
         if method == "POST":

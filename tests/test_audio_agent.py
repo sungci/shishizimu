@@ -115,6 +115,32 @@ class TestManagedCapture(unittest.IsolatedAsyncioTestCase):
         broken.__exit__.assert_called_once()
         replaced.__exit__.assert_called_once()
 
+    async def test_continuous_silence_still_reports_liveness(self):
+        self.args.source = "mic"
+        ok, states = await self.drive(None, _Device(_recorder(self.silent)), count=7)
+        self.assertTrue(ok)
+        self.assertGreaterEqual(self.output.getvalue().count("=== AUDIO ALIVE ==="), 2)
+        self.assertEqual(states, [{"mic": "quiet"}])
+
+    async def test_healthy_period_restores_device_retry_budget(self):
+        recorders = [_recorder(self.loud, self.loud, OSError("reset")) for _ in range(4)]
+        mic = _Device(*recorders, _recorder(self.loud))
+        ok, states = await self.drive(_Device(_recorder(self.silent)), mic, count=14, step=15)
+        self.assertTrue(ok)
+        self.assertEqual(states[-1]["mic"], "active")
+        self.assertEqual(mic.recorder.call_count, 5)
+
+    async def test_recovery_refuses_changed_devices_before_opening_microphone(self):
+        device = _Device(_recorder(self.loud))
+        device.id = "new-private-id"
+        with mock.patch.dict(audio_agent.os.environ, {"CAPTION_RESUME_INPUTS": "a"*64}), \
+             mock.patch.object(audio_agent, "resolve_mic", return_value=device), \
+             mock.patch.object(audio_agent, "resolve_loopback", return_value=device), \
+             mock.patch.object(audio_agent, "resolve_speaker"):
+            with self.assertRaisesRegex(RuntimeError, "设备已改变"):
+                audio_agent.build_recorders(self.args)
+        device.recorder.assert_not_called()
+
     async def test_repeated_failed_reads_have_a_finite_budget_even_if_open_succeeds(self):
         unavailable = _Device(*[_recorder(OSError("private")) for _ in range(6)])
         ok, states = await self.drive(_Device(_recorder(self.silent)), unavailable, count=15)

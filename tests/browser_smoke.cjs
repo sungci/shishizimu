@@ -572,6 +572,43 @@ async function run() {
     await page.waitForFunction(()=>watchWs?.readyState===1 && !settingsPanel.open);
     assert.equal(starts,2);
     assert.equal(posted,1);
+    // Drive state changes explicitly so the auto-poll cannot race a manual reconnect.
+    await page.evaluate(()=>clearTimeout(pollTimer));
+    // A delayed health response after a failed agent used to turn Start into Watch.
+    state.audio = 'error';
+    state.audio_message = '收音中断，请重新开始。';
+    data.desktop_audio = {source:'mix',receiving:false,signal:false};
+    await page.evaluate(async()=>{await refreshHost(); await pollHealth();});
+    assert.doesNotMatch(await page.textContent('#agentNote'),/Ctrl\+C/);
+    assert.equal(await page.textContent('#btn'),'开始字幕');
+    data.desktop_audio = null;
+    await page.click('#btn');
+    await page.waitForFunction(()=>watchWs?.readyState===1 && !busy);
+    assert.equal(starts,3);
+    assert.equal(await page.textContent('#btn'),'停止收音');
+
+    // A live external producer remains read-only. Once it exits, refresh before starting.
+    state.audio = 'idle';
+    data.desktop_audio = {source:'system',receiving:true,signal:false};
+    await page.evaluate(async()=>{await refreshHost(); await pollHealth();});
+    await page.click('#btn');
+    await page.waitForFunction(()=>watchWs?.readyState===1);
+    assert.equal(starts,3);
+    await page.click('#btn');
+    data.desktop_audio = null;
+    await page.click('#btn');
+    await page.waitForFunction(()=>watchWs?.readyState===1 && !busy);
+    assert.equal(starts,4);
+
+    // Losing the local controller must not leave an apparently usable start/stop button.
+    await page.route('**/app/state', r=>r.abort());
+    await page.evaluate(()=>refreshHost());
+    assert.equal(await page.textContent('#btn'),'重新连接');
+    await page.unroute('**/app/state');
+    await page.click('#btn');
+    await page.waitForFunction(()=>btn.textContent==='停止收音' && !btn.disabled);
+    assert.equal(starts,4);
+    assert.equal(stops,2);
     assert.deepEqual(errors, []);
     console.log('onboarding, defaults, managed WS, source warning, delayed/failed drain and relaunch passed');
   } finally {

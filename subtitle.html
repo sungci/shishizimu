@@ -556,6 +556,7 @@ let scrollLocked = false;
 let stopping = false;
 const managed = !!document.querySelector('meta[name="caption-host"]');
 let hostState = null, autoPending = false, requesting = false, finishDrain = null;
+let hostOffline = false;
 let appliedSource = sourceSel.value;
 let currentHealth = null;
 const desktopRunning = () => managed && ['starting','recording','stopping'].includes(hostState?.audio);
@@ -614,6 +615,7 @@ function showIdleButton() {
 }
 
 function updateDesktopStatus() {
+  if (hostOffline) return;
   const viewing = watchWs?.readyState === WebSocket.OPEN;
   const receiving = desktopAudio?.receiving;
   const note = byId('agentNote');
@@ -626,9 +628,11 @@ function updateDesktopStatus() {
     setStatus(!viewing ? '正在连接字幕' : !receiving ? '等待电脑声音' : silent ? '暂未检测到声音' : '电脑收音中',
       !!receiving, !!silent);
     showInputs(hostState.audio_inputs);
-    if (hostState.audio === 'recording') message = hostState.audio_message;
+    message = hostState.audio_message;
   } else {
-    if (desktopAudio) message = '外部程序正在采集电脑声音。请在采集终端按 Ctrl+C 停止收音。';
+    if (managed && appliedSource === 'agent' && !viewing && !watchWs && !ws)
+      btn.textContent = desktopAudio?.receiving ? '查看字幕' : '开始字幕';
+    if (desktopAudio?.receiving) message = '外部程序正在采集电脑声音。请在采集终端按 Ctrl+C 停止收音。';
     if (viewing) {
       setStatus(receiving ? '正在观看' : '等待桌面收音', !!receiving, !receiving);
       if (!viewCleared && !receiving) hint.textContent = '收音后，字幕会显示在这里。';
@@ -1376,10 +1380,11 @@ function startWatch() {
   watchWs.onclose = () => {
     if (viewer !== watchWs) return;
     watchWs = null;
+    if (hostOffline) return;
     if (desktopRunning()) {
       updateDesktopStatus();
       setTimeout(() => {
-        if (!watchWs && desktopRunning() && !busy) startWatch();
+        if (!hostOffline && !watchWs && desktopRunning() && !busy) startWatch();
       }, 1800);
       return;
     }
@@ -1397,8 +1402,13 @@ async function start() {
   const mode = sourceSel.value;
   notice();
   if (mode === 'agent') {
-    if (managed && !desktopAudio && !desktopRunning()) {
+    if (managed && !desktopRunning()) {
       await runTransition({run:async () => {
+        // Never turn Start into a passive viewer using an old health snapshot.
+        if (desktopAudio) {
+          await pollHealth();
+          if (desktopAudio?.receiving) return startWatch();
+        }
         setStatus('正在连接电脑收音…', false);
         const state = await hostCommand('audio/start');
         acceptHost(state);
@@ -1668,8 +1678,10 @@ function capturing() {
 function updateControls() {
   const notReady = managed && hostState?.phase !== 'ready';
   const locked = notReady || busy || stopping || hostState?.audio === 'stopping';
-  btn.disabled = locked || requesting || ws?.readyState === WebSocket.CONNECTING;
-  sourceSel.disabled = locked;
+  const reconnect = hostOffline && !ws && !requesting && !streams.length;
+  btn.disabled = reconnect ? busy || checkingHost : locked || requesting || ws?.readyState === WebSocket.CONNECTING;
+  if (reconnect) btn.textContent = '重新连接';
+  sourceSel.disabled = locked || hostOffline;
   byId('splitBtn').disabled = locked || requesting;
   byId('channelMode').disabled = capturing() || !!watchWs || stopping;
   targetLangSel.disabled = exportBtn.disabled = clearBtn.disabled = notReady;
@@ -1775,6 +1787,7 @@ sourceSel.addEventListener('change', () => {
 btn.addEventListener('click', async () => {
   if (busy || stopping) return;
   autoPending = false;
+  if (hostOffline && !ws) return refreshHost();
   if (desktopRunning()) {
     await runTransition({drain:true, run:() => {}});
   } else if (watchWs) {
@@ -2052,7 +2065,7 @@ glossarySel.addEventListener('change', () => {
 });
 
 async function pollHealth() {
-  if (managed && hostState?.phase !== 'ready') return;
+  if (hostOffline || (managed && hostState?.phase !== 'ready')) return;
   const seq = ++healthSequence;
   try {
     const r = await fetch('/health');
@@ -2067,7 +2080,8 @@ async function pollHealth() {
       + speed + (h.channel_mode ? ' · ' + channels : '')
       + (h.mt_acceleration ? ' · 翻译 ' + h.mt_acceleration : '');
     applyJournalRevision(h.journal_revision);
-    desktopAudio = h.desktop_audio;
+    // Receiving measures frames, not volume. A quiet live producer still owns its session.
+    desktopAudio = managed && !desktopRunning() && !h.desktop_audio?.receiving ? null : h.desktop_audio;
     updateDesktopStatus();
     if (appliedConfig !== configSequence) return;
     if (!managed && h.channel_mode) byId('channelMode').value = h.channel_mode;
@@ -2100,7 +2114,8 @@ let pane = 'reading', presence, pollTimer, hostSequence = 0, probeSequence = 0;
 let exited = false, checkingHost = false;
 
 async function appRequest(action, data) {
-  const response = await fetch('/app/' + action, data === undefined ? {cache:'no-store'} : {
+  const response = await fetch('/app/' + action, data === undefined ? {cache:'no-store',
+    signal:action === 'state' ? AbortSignal.timeout(5000) : undefined} : {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data),
   });
   const result = await response.json();
@@ -2343,8 +2358,16 @@ function bindSettings() {
 function acceptHost(state) {
   if (exited) return;
   const prev = hostState;
-  const wasRunning = desktopRunning();
+  const wasRunning = desktopRunning(), reconnecting = hostOffline;
+  hostOffline = false;
   hostState = state;
+  if (reconnecting) {
+    byId('agentNote').hidden = true;
+    if (!ws && !watchWs && !desktopRunning()) {
+      showIdleButton();
+      setStatus('已重新连接',false);
+    }
+  }
   const ready = state.phase === 'ready';
   const newService = ready && (prev?.port !== state.port || prev?.phase !== 'ready');
   if (!prev || state.revision !== prev.revision || newService) {
@@ -2370,6 +2393,7 @@ function acceptHost(state) {
       if (!settingsPanel.open || pane === 'reading') showSettings('setup');
     }
   } else if (state.audio === 'error' && prev?.audio !== 'error') {
+    healthSequence++;
     stopWatch();
     finishPairs();
     desktopAudio = null;
@@ -2408,6 +2432,17 @@ function tryAutostart() {
   else btn.click();
 }
 
+function hostUnavailable() {
+  hostOffline = true;
+  healthSequence++;
+  desktopAudio = null;
+  setStatus('本地连接中断', false, true);
+  const note = byId('agentNote');
+  note.hidden = false;
+  note.textContent = note.title = '正在重连本地应用。如持续失败，请重新打开实时字幕程序。';
+  updateControls();
+}
+
 async function refreshHost() {
   if (exited || checkingHost) return;
   checkingHost = true;
@@ -2416,8 +2451,11 @@ async function refreshHost() {
     const state = await appRequest('state');
     if (seq === hostSequence) acceptHost(state);
   } catch {
-    if (seq === hostSequence && !exited) setStatus('本地应用连接中断', false, true);
-  } finally { checkingHost = false; }
+    if (seq === hostSequence && !exited) hostUnavailable();
+  } finally {
+    checkingHost = false;
+    if (!exited) updateControls();
+  }
 }
 
 async function pollApp() {
@@ -2442,9 +2480,8 @@ async function launch() {
         autoPending = false;
         showSettings('setup');
       }
-    } catch (e) {
-      setStatus('无法连接',false,true);
-      notice('本地应用未连接，请重新打开实时字幕。');
+    } catch {
+      hostUnavailable();
     }
   } else {
     document.querySelectorAll('.hosted').forEach(el => el.hidden = true);
