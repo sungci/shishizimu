@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>实时字幕 2.0.0 · 双语会议</title>
+<title>实时字幕 2.1.0 · 双语会议</title>
 <style>
 :root {
   --bg: #101419; --panel: #1b222b; --edge: #303944; --text: #f2f5f8;
@@ -303,7 +303,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
 <header>
   <div class="brand">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4.5-9v14M12 2v20m4.5-15v10M21 9v6"/></svg>
-    <h1>实时字幕</h1><span class="version">2.0.0</span>
+    <h1>实时字幕</h1><span class="version">2.1.0</span>
   </div>
   <div class="statusLine" role="status"><span id="dot"></span><span id="status">待开始</span><span id="meter" hidden aria-hidden="true"><i></i></span>
     <span id="signals" hidden><i id="systemInput">电脑</i><i id="micInput">麦克风</i></span>
@@ -392,7 +392,13 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
   <label>术语表<select id="glossarySel">
     <option value="交通工程">交通工程</option><option value="none">不使用术语表</option>
   </select></label>
+  <label class="wide">电脑声音与麦克风<select id="channelMode" aria-describedby="tracksHint">
+    <option value="auto">自动 · 按启动测速选择</option>
+    <option value="dual">独立识别 · 适合同时发言</option>
+    <option value="mix">合并识别 · 节省算力</option>
+  </select></label>
   </div>
+  <p id="tracksHint" class="help">停止收音后可切换，适用于网页和客户端会议。本次服务有效。</p>
   <div class="toggleRow">
     <button id="denoiseBtn" class="toggle-on" aria-pressed="true">智能降噪 · 开</button>
   </div>
@@ -411,6 +417,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
         <p id="sourceInfo" class="help wide"></p>
         <input type="hidden" name="asr_lang" value="auto">
         <label>中英流式识别<select name="custom_asr">
+          <option value="auto">自动 · 优先 160 ms</option>
           <option value="x-asr-160">X-ASR · 160 ms 低延迟</option><option value="x-asr-480">X-ASR · 480 ms 低功耗</option>
         </select></label>
         <label>翻译模式<select name="target_lang"></select></label>
@@ -917,11 +924,12 @@ hideBtn.addEventListener('click', () => {
   scrollBtn.click();
 });
 
-function setSpeaker(entry, speaker, start) {
+function setSpeaker(entry, speaker, start, track) {
+  entry.track = track;
   entry.card.style.setProperty('--speaker', SPEAKER_COLORS[speakerSlot(speaker)-1]);
   entry.spkEl.className = speakerClass(speaker);
   const name = document.createElement('span');
-  name.textContent = '发言人 ' + speaker;
+  name.textContent = track === 'mic' ? '本机麦克风' : '发言人 ' + speaker;
   entry.spkEl.replaceChildren(name);
   if (start != null && start !== '') {
     const time = document.createElement('time');
@@ -1111,7 +1119,8 @@ function paintPairs(firstChanged) {
       entry = { card, spkEl, s, d };
       sessionNodes.set(idx, entry);
     }
-    if (entry.speaker !== speaker || entry.start !== line.start) setSpeaker(entry, speaker, line.start);
+    if (entry.speaker !== speaker || entry.start !== line.start || entry.track !== line.track)
+      setSpeaker(entry, speaker, line.start, line.track);
     entry.line = line;
     entry.index = groups[idx].index;
     const src = raw, dst = translated, pair = line;
@@ -1305,6 +1314,7 @@ function finalizeWsClose(ack = false) {
     } catch (e) {}
   }
   showIdleButton();
+  updateControls();
   finishPairs();
   if (finishDrain) {
     const done = finishDrain;
@@ -1385,6 +1395,7 @@ async function start() {
   }
   stopWatch();
   requesting = true;
+  updateControls();
   setStatus('等待音频授权…', false);
   const token = (globalThis.__captureToken || 0) + 1;
   const shareEnded = () => {
@@ -1394,7 +1405,7 @@ async function start() {
   };
   const inputs = mode === 'mix' ? {system: 'quiet', mic: 'pending'} : {mic: 'quiet'};
   const monitors = new Map();
-  let inputTail = null;
+  let inputTail = null, stereo = false;
   function inputState(key, value) {
     if (_isCaptureStale(token) || inputs[key] === value) return;
     inputs[key] = value;
@@ -1403,11 +1414,12 @@ async function start() {
   function attachStream(stream, key) {
     const track = stream.getAudioTracks()[0];
     const src = audioCtx.createMediaStreamSource(stream);
-    src.connect(inputTail);
+    if (stereo) src.connect(inputTail, 0, key === 'mic' ? 1 : 0);
+    else src.connect(inputTail);
     sources.push(src);
     inputState(key, 'quiet');
     if (mode === 'mix' && audioCtx.createAnalyser) {
-      // Side taps only. Both tracks keep their original path into the same mix.
+      // Meter each source independently before routing.
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = 1024;
       src.connect(analyser);
@@ -1475,13 +1487,17 @@ async function start() {
       if (_isCaptureStale(token)) return;
     }
     // 64 ms at 16 kHz. Keep the larger block on higher-rate fallback devices.
-    processor = audioCtx.createScriptProcessor(audioCtx.sampleRate === 16000 ? 1024 : 2048, 1, 1);
+    stereo = mode === 'mix' && typeof audioCtx.createChannelMerger === 'function';
+    processor = audioCtx.createScriptProcessor(audioCtx.sampleRate === 16000 ? 1024 : 2048, stereo ? 2 : 1, 1);
     silentGain = audioCtx.createGain();
     silentGain.gain.value = 0;
 
     // 浏览器侧前置高通滤波 (85Hz) + 柔和动态压缩，削减风噪/电流低频并稳定音量
     inputTail = processor;
-    if (denoiseEnabled && audioCtx.createBiquadFilter) {
+    if (stereo) {
+      inputTail = audioCtx.createChannelMerger(2);
+      inputTail.connect(processor);
+    } else if (denoiseEnabled && audioCtx.createBiquadFilter) {
       const hp = audioCtx.createBiquadFilter();
       hp.type = 'highpass';
       hp.frequency.value = 85;
@@ -1500,12 +1516,13 @@ async function start() {
     silentGain.connect(audioCtx.destination);
     for (const s of streams) attachStream(s, mode === 'mix' && s === acquired[0] ? 'system' : 'mic');
 
-    const sock = new WebSocket(buildWsUrl('/asr'));
+    const sock = new WebSocket(buildWsUrl('/asr') + (stereo ? '&channels=2' : ''));
     ws = sock;
     requesting = false;
     sock.binaryType = 'arraybuffer';
     sock.onopen = () => {
       if (ws !== sock) return;
+      updateControls();
       setStatus(mode === 'mic' ? '麦克风采集中' : '标签页采集中', true);
       btn.classList.add('running');
       const meter = byId('meter');
@@ -1513,16 +1530,23 @@ async function start() {
       if (mode === 'mix') showInputs(inputs, '网页');
       let lastSignal = performance.now(), nextCheck = 0;
       const resample = createResampler(audioCtx.sampleRate);
+      const resampleMic = stereo ? createResampler(audioCtx.sampleRate) : null;
       processor.onaudioprocess = (e) => {
         if (ws !== sock || sock.readyState !== WebSocket.OPEN || stopping) return;
         const f = resample(e.inputBuffer.getChannelData(0));
         if (!f.length) return; // An empty packet would end recognition.
-        const pcm = new Int16Array(f.length);
+        const mic = stereo ? resampleMic(e.inputBuffer.getChannelData(1)) : null;
+        const pcm = new Int16Array(stereo ? f.length * 2 : f.length);
         let peak = 0;
         for (let i = 0; i < f.length; i++) {
           const v = Math.max(-1, Math.min(1, f[i]));
           peak = Math.max(peak, Math.abs(v));
-          pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+          pcm[stereo ? 2*i : i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+          if (stereo) {
+            const local = Math.max(-1, Math.min(1, mic[i]));
+            peak = Math.max(peak, Math.abs(local));
+            pcm[2*i+1] = local < 0 ? local * 0x8000 : local * 0x7fff;
+          }
         }
         sock.send(pcm.buffer);
         const now = performance.now();
@@ -1631,6 +1655,7 @@ function updateControls() {
   sourceSel.disabled = locked;
   byId('splitBtn').disabled = locked || requesting;
   asrLangSel.disabled = notReady || engineChanging;
+  byId('channelMode').disabled = notReady || engineChanging || capturing() || !!watchWs || stopping;
   targetLangSel.disabled = exportBtn.disabled = clearBtn.disabled = notReady;
 }
 
@@ -1804,7 +1829,7 @@ function pushConfig(patch) {
       byId('settingsMsg').textContent = '';
     } catch (err) {
       if (patch.asr_model) asrLangSel.value = selectedRecognition;
-      const message = patch.asr_model && err.message ? err.message : '设置保存失败，请检查字幕服务或重新打开页面。';
+      const message = (patch.asr_model || patch.channel_mode) && err.message ? err.message : '设置保存失败，请检查字幕服务或重新打开页面。';
       if (settingsPanel.open) byId('settingsMsg').textContent = message;
       else notice(message);
     } finally {
@@ -1813,6 +1838,8 @@ function pushConfig(patch) {
     }
   });
 }
+
+byId('channelMode').addEventListener('change', e => pushConfig({channel_mode: e.target.value}));
 
 asrLangSel.addEventListener('change', () => {
   if (capturing() || watchWs || stopping) {
@@ -2039,11 +2066,16 @@ async function pollHealth() {
     const h = await r.json();
     if (seq !== healthSequence) return;
     byId('engineState').querySelector('span').textContent = h.engine ? '服务就绪' : '引擎启动中';
-    byId('deviceInfo').textContent = '中英识别  ·  X-ASR ' + (h.asr_model === 'x-asr-480' ? '480' : '160') + ' ms  /  CPU';
+    const speed = h.asr_rtf ? ' · 识别 1 秒音频耗时约 ' + h.asr_rtf.toFixed(2) + ' 秒' : '';
+    const channels = h.dual_enabled ? '双路独立' : '双路合并';
+    byId('deviceInfo').textContent = 'X-ASR ' + (h.asr_model === 'x-asr-480' ? '480' : '160')
+      + ' ms / CPU' + speed + (h.channel_mode ? ' · ' + channels : '')
+      + (h.mt_acceleration ? ' · 翻译 ' + h.mt_acceleration : '');
     applyJournalRevision(h.journal_revision);
     desktopAudio = h.desktop_audio;
     updateDesktopStatus();
     if (appliedConfig !== configSequence) return;
+    if (h.channel_mode) byId('channelMode').value = h.channel_mode;
     setMtDegraded(h.mt_degraded);
     if (!engineChanging && [...asrLangSel.options].some(o => o.value === h.asr_model)) {
       asrLangSel.value = selectedRecognition = h.asr_model;

@@ -55,7 +55,7 @@ class TestShortcutCreation(unittest.TestCase):
             def _fake_run(cmd, **kwargs):
                 self.assertEqual(cmd[0], "powershell")
                 self.assertIn("-EncodedCommand", cmd)
-                (desk / "实时字幕 2.0.0.lnk").write_bytes(b"lnk")
+                (desk / "实时字幕 2.1.0.lnk").write_bytes(b"lnk")
                 res = mock.Mock()
                 res.returncode = 0
                 res.stdout = ""
@@ -65,7 +65,7 @@ class TestShortcutCreation(unittest.TestCase):
             with mock.patch("core.shortcut.is_windows", return_value=True), \
                  mock.patch("core.shortcut.subprocess.run", side_effect=_fake_run):
                 lnk = shortcut.create_shortcut(target, directory=desk)
-                self.assertEqual(lnk, desk.resolve() / "实时字幕 2.0.0.lnk")
+                self.assertEqual(lnk, desk.resolve() / "实时字幕 2.1.0.lnk")
                 self.assertTrue(lnk.exists())
 
 
@@ -181,7 +181,8 @@ class TestDesktopAppHelpers(unittest.TestCase):
              mock.patch.object(desktop_app.threading, "Thread"):
             desktop_app.DesktopApp._start_agent_if_needed(app)
         command = launch.call_args.args[0]
-        with mock.patch.object(sys, "argv", command[2:]):
+        script = next(i for i, item in enumerate(command) if Path(item).name == "audio_agent.py")
+        with mock.patch.object(sys, "argv", command[script:]):
             args = parse_args()
         self.assertEqual(args.url.split("?")[0], "ws://127.0.0.1:18000/asr")
         self.assertEqual(args.source, "mix")

@@ -265,6 +265,24 @@ def capture_chunk(recorders, frames):
     return (mixed * 32767.0).astype("<i2").tobytes()
 
 
+def capture_stereo(recorders, frames):
+    """Left = loopback, right = mic. A reconnect cannot swap or shift lanes."""
+    parts = {}
+    for label, rec, gain in recorders:
+        data = rec.record(numframes=frames)
+        if data is None:
+            continue
+        arr = np.asarray(data, dtype=np.float32)
+        parts[label] = (arr.mean(axis=1) if arr.ndim > 1 else arr) * gain
+    length = max(map(len, parts.values()), default=0)
+    output = np.zeros((length, 2), dtype="<i2")
+    for i, key in enumerate(("system", "mic")):
+        if key in parts:
+            arr = parts[key]
+            output[:len(arr), i] = np.clip(arr, -1., 1.) * 32767.
+    return output.tobytes()
+
+
 async def _send_audio(ws, args, recorders, stop, done):
     """每路独立退避，不用空帧填补恢复期（空帧是会话结束信号）。"""
     loop = asyncio.get_running_loop()
@@ -275,7 +293,8 @@ async def _send_audio(ws, args, recorders, stop, done):
             track.retry_if_due(now)
         chunk = None
         if any(track.recorder is not None for _, track, _ in recorders):
-            chunk = await loop.run_in_executor(None, capture_chunk, recorders, args.frames)
+            capture = capture_stereo if getattr(args, "stereo", False) else capture_chunk
+            chunk = await loop.run_in_executor(None, capture, recorders, args.frames)
             if stop.is_set() or done.is_set() or ws_is_closed(ws):
                 break
             for _, track, _ in recorders:
@@ -415,6 +434,9 @@ async def run(args):
             raise RuntimeError("未找到所选音频设备。")
         active_source = "mix" if len(selected) > 1 else selected[0]
         params["desktop_source"] = active_source
+        args.stereo = args.managed and active_source == "mix"
+        if args.stereo:
+            params["channels"] = "2"
         sep = "&" if "?" in args.url else "?"
         uri = f"{args.url}{sep}{urlencode(params)}"
         try:

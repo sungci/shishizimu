@@ -286,7 +286,15 @@ async function run() {
     await page.click('#btn');
     assert.match(await page.locator('#agentNote').textContent(),/停止收音/);
     // Exercise the real capture graph with an in-memory track and no physical device.
+    let stereoSignal = false;
     await page.routeWebSocket('**/asr*', socket => socket.onMessage(msg => {
+      if (msg.length && new URL(socket.url()).searchParams.get('channels') === '2') {
+        const samples = new Int16Array(Uint8Array.from(msg).buffer);
+        if (samples.some((v,i) => !(i%2) && Math.abs(v) > 80)) {
+          assert.ok(!samples.some((v,i) => i%2 && v), 'system audio leaked to mic');
+          stereoSignal = true;
+        }
+      }
       if (msg.length === 0) socket.send(JSON.stringify({type:'ready_to_stop', untranslated:0}));
     }));
     await page.evaluate(() => {
@@ -329,7 +337,10 @@ async function run() {
     await page.click('#btn');
     await page.waitForFunction(()=>byId('systemInput').dataset.state==='active' && byId('micInput').dataset.state==='quiet');
     assert.equal(await page.evaluate(()=>processor.bufferSize === (audioCtx.sampleRate===16000 ? 1024 : 2048)),true);
-    await page.evaluate(()=>renderLines([{speaker:1,text:'保存本场',translation:'Save this meeting.'}]));
+    assert.equal(stereoSignal,true,'stereo PCM did not arrive');
+    assert.equal(await page.locator('#channelMode').isDisabled(),true);
+    await page.evaluate(()=>renderLines([{speaker:8,track:'mic',text:'保存本场',translation:'Save this meeting.'}]));
+    await page.getByText('本机麦克风',{exact:true}).waitFor({timeout:2500});
     await page.click('#splitBtn');
     await page.getByRole('button',{name:'停止收音并分场'}).waitFor();
     await shot('08-split');

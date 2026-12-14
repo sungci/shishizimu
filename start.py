@@ -714,6 +714,23 @@ def cleanup_stale_managed_pids(pid_file: Path | None = None) -> int:
     return killed
 
 
+def gpu_layers(listing, tier):
+    # llama.cpp defaults to the first Vulkan device. Never pool reported memory.
+    match = re.search(r"(?m)^\s*Vulkan0: .*?([0-9]+) MiB free\)", listing)
+    return 99 if match and int(match[1]) >= (6000 if tier == "7b" else 2400) else 0
+
+
+def probe_layers(server, tier, flags):
+    try:
+        probe = subprocess.run([server, "--list-devices"], stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, creationflags=flags, timeout=6)
+        if probe.returncode == 0:
+            return gpu_layers(probe.stdout.decode("utf8", errors="replace"), tier)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return 0
+
+
 def main():
     n = load_env()
     prepend_bin_to_path()
@@ -793,19 +810,31 @@ def main():
     try:
         if not args.no_mt:
             mt_model_arg, mt_cwd = llama_model_launch_args(gguf)
+            layers = probe_layers(server, rec["tier"], flags)
+            env["MT_ACCELERATION"] = "Vulkan" if layers else "CPU"
             cmd = [server, "-m", mt_model_arg, "--host", "127.0.0.1", "--port", str(mt_port),
-                   "-ngl", str(rec["ngl"]), "-c", "1024", "-np", "2",
+                   "-ngl", str(layers), "-c", "1024", "-np", "2",
                    "-ctk", "q8_0", "-ctv", "q8_0", "--jinja",
                    "--temp", "0.7", "--top-p", "0.6"]
-            mt = subprocess.Popen(cmd, cwd=str(mt_cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                  env=env, creationflags=flags)
-            children.append(mt)
-            record_managed_pids([os.getpid(), *(c.pid for c in children)])
-            threading.Thread(target=stream, args=(mt, "mt"), daemon=True).start()
-            print(f"[wait] MT engine on :{mt_port} ...", flush=True)
-            if not wait_health(f"http://127.0.0.1:{mt_port}/health", mt, args.wait):
-                print("[error] MT engine failed to become healthy.", flush=True)
-                raise SystemExit(3)
+            for attempt in range(2):
+                mt = subprocess.Popen(cmd, cwd=str(mt_cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                      env=env, creationflags=flags)
+                children.append(mt)
+                record_managed_pids([os.getpid(), *(c.pid for c in children)])
+                threading.Thread(target=stream, args=(mt, "mt"), daemon=True).start()
+                print(f"[wait] MT engine on :{mt_port} ...", flush=True)
+                if wait_health(f"http://127.0.0.1:{mt_port}/health", mt, args.wait):
+                    break
+                if not layers or attempt:
+                    print("[error] MT engine failed to become healthy.", flush=True)
+                    raise SystemExit(3)
+                if mt.poll() is None:
+                    mt.kill()
+                    mt.wait(timeout=5)
+                children.remove(mt)
+                cmd[cmd.index("-ngl") + 1] = "0"
+                env["MT_ACCELERATION"] = "CPU"
+                print("[mt] Vulkan startup failed, retrying on CPU", flush=True)
             print("[ok]   MT engine ready", flush=True)
 
         if not args.only_mt:
@@ -814,7 +843,7 @@ def main():
             sub_timeout = args.wait
             print(f"[asr] X-ASR {asr_model} · CPU · 中英流式识别", flush=True)
             tracker = StageTracker()
-            sub = subprocess.Popen([sys.executable, "-u", "03_server.py"], cwd=APP_DIR,
+            sub = subprocess.Popen([sys.executable, "-B", "-u", "03_server.py"], cwd=APP_DIR,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    env=env, creationflags=flags)
             children.append(sub)

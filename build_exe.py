@@ -1,4 +1,4 @@
-"""将「实时字幕 2.0.0」打包为可移植 Windows 桌面端 exe（PyInstaller 单文件 + 便携目录）。
+"""将「实时字幕 2.1.0」打包为可移植 Windows 桌面端 exe（PyInstaller 单文件 + 便携目录）。
 
 用法：
     python build_exe.py                         # 生成单文件 exe 与轻量便携目录
@@ -263,7 +263,7 @@ def build_exe(
     # 组装开箱即用的便携发布文件夹
     PORTABLE_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copy2(built_exe, PORTABLE_DIR / APP_EXE_NAME)
-    for extra in ("使用说明.md", "REVIEW_2.0.0.md", ".env.example"):
+    for extra in ("使用说明.md", "REVIEW_2.1.0.md", ".env.example"):
         p = ROOT / extra
         if p.is_file():
             shutil.copy2(p, PORTABLE_DIR / extra)
@@ -288,14 +288,14 @@ def build_exe(
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Build portable desktop exe for 实时字幕 2.0.0")
+    ap = argparse.ArgumentParser(description="Build portable desktop exe for 实时字幕 2.1.0")
     ap.add_argument("--icon-only", action="store_true", help="only regenerate app_icon.ico")
     ap.add_argument("--prepare-bin", action="store_true", help="prepare and verify portable bin/ (ffmpeg + llama-server) without building exe")
     ap.add_argument("--include-models", action="store_true", help="bundle local models/ & verified bin/ into portable folder")
     ap.add_argument("--include-bin", action="store_true", help="auto-prepare verified bin/ (ffmpeg + llama-server) into portable folder")
     ap.add_argument("--bin-mode", choices=("vulkan", "cpu", "cuda"), default="vulkan", help="llama-server flavor for --include-bin/--prepare-bin (default: vulkan)")
     ap.add_argument("--refresh-bin", action="store_true", help="re-download/rebuild portable bin/ cache instead of reusing")
-    ap.add_argument("--zip", dest="zip_flag", action="store_true", default=None, help="also pack dist/实时字幕2.0.0-便携版.zip")
+    ap.add_argument("--zip", dest="zip_flag", action="store_true", default=None, help="also pack dist/实时字幕2.1.0-便携版.zip")
     ap.add_argument("--no-zip", dest="zip_flag", action="store_false", help="skip generating .zip archive")
     args = ap.parse_args()
 

@@ -272,6 +272,12 @@ class DesktopApp:
                 env[field.upper()] = str(cfg[field])
         env.update(ASR_LANG="auto", ASR_REFINE="0", REFINE_TIER="none", REFINE_URL="")
         profile = cfg.get("custom_asr")
+        env["ASR_AUTO"] = "1" if profile == "auto" else "0"
+        env["ASR_TWO_INPUTS"] = "0" if cfg.get("audio_source") == "mic" else "1"
+        env["PYTHONNOUSERSITE"] = "1"
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env.pop("PYTHONPATH", None)
+        env.pop("PYTHONHOME", None)
         if profile not in web_setup.xasr.MODELS:
             profile = cfg.get("asr_model")
         env["ASR_MODEL"] = profile if profile in web_setup.xasr.MODELS else web_setup.xasr.DEFAULT
@@ -332,7 +338,7 @@ class DesktopApp:
                 env = self._service_env()
                 env.update(HOST="127.0.0.1", SHISHIZIMU_WEB_ORIGIN=self.origin,
                            SHISHIZIMU_WEB_SESSION=self.session)
-                args = [self._resolve_target_python(), "-u", str(self.install_dir / "start.py")]
+                args = [self._resolve_target_python(), "-B", "-u", str(self.install_dir / "start.py")]
                 tier = self.existing_cfg.get("tier")
                 if tier in ("1.8b", "7b"):
                     args.extend(["--tier", tier])
@@ -368,7 +374,7 @@ class DesktopApp:
     def _start_agent_if_needed(self):
         if self._audio_source != "agent_mix" or self._agent_proc is not None:
             return
-        cmd = [self._resolve_target_python(), "-u", str(self.install_dir / "audio_agent.py"),
+        cmd = [self._resolve_target_python(), "-B", "-u", str(self.install_dir / "audio_agent.py"),
                "--url", f"ws://127.0.0.1:{self._sub_port}/asr?mode=full", "--managed"]
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, cwd=str(self.install_dir),
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

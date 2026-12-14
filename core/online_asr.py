@@ -3,6 +3,7 @@
 import asyncio
 import re
 import sys
+import time
 from dataclasses import dataclass
 from threading import Lock
 
@@ -99,8 +100,83 @@ class _Frame:
         return {"lines": self.lines.copy(), "buffer_transcription": ""}
 
 
+def dual_fits(rtf: float) -> bool:
+    """Two sequential decodes plus 25% headroom for signal processing and MT."""
+    return 0 < rtf <= .375
+
+
+def recommend(rtf: float, eco_available: bool, *, two_inputs=False):
+    """Try larger chunks before combining overlapping voices into one signal."""
+    limited = rtf > .70 or (two_inputs and not dual_fits(rtf))
+    return (xasr.ECO if limited and eco_available else xasr.DEFAULT, dual_fits(rtf))
+
+
+def measure(recognizer, profile):
+    """Wall time divided by decoded audio time. Do not feed a real session."""
+    if not hasattr(recognizer, "create_stream"):
+        return 1.0
+    step = .48 if profile == xasr.ECO else .16
+    stream = recognizer.create_stream()
+    wave = np.sin(np.arange(_RATE * 2, dtype=np.float32) * .09) * .1
+    stream.accept_waveform(_RATE, wave)
+    started = time.perf_counter()
+    count = 0
+    while recognizer.is_ready(stream) and count < round(1.44 / step):
+        recognizer.decode_stream(stream)
+        count += 1
+    return round((time.perf_counter() - started) / (count * step), 3) if count else 1.0
+
+
+class _Transcript:
+    """Own a track's sentence boundaries separately from all other decoders."""
+
+    def __init__(self):
+        self.rows = []
+        self.offset = self.samples = 0
+        self.start = self.changed = 0.0
+        self.last = ""
+        self.stable = False
+
+    def advance(self, full, pcm):
+        self.samples += len(pcm) // 2
+        now = self.samples / _RATE
+        text = full[self.offset:].strip()
+        updates = []
+        while text:
+            end = clause_end(text)
+            if end and not re.search(r"\w", text[:end]):
+                text = text[end:].strip()
+                self.offset = len(full.rstrip()) - len(text)
+                continue
+            unchanged = text == self.last
+            stable = unchanged and now - self.changed >= .24
+            if not end and pcm and unchanged and now - self.changed < 1.15:
+                if stable and not self.stable:
+                    self.stable = True
+                    updates.append((len(self.rows), dict(self.pending, stable=True)))
+                break
+            done = bool(end or not pcm or unchanged)
+            phrase = text[:end].strip() if end else text
+            tail = text[end:].strip() if end else ""
+            finish = max(self.start + .1, (self.changed if unchanged else now) - .18 - min(.45, len(tail) * .04))
+            row = dict(text=phrase, speaker=1, start=_clock(self.start), end=_clock(finish), confirmed=done)
+            updates.append((len(self.rows), row))
+            if not done:
+                self.changed, self.last, self.pending, self.stable = now, text, row, False
+                break
+            self.rows.append(row)
+            self.start, self.last, self.stable = finish, "", False
+            self.offset = len(full.rstrip()) - len(tail) if tail else len(full)
+            text = tail
+        if not self.last:
+            self.start = max(self.start, now - 1.5)
+        return updates
+
+
 class OnlineProcessor:
     """A separate decoder stream per session. Backpressure never discards PCM."""
+
+    track_count = 1
 
     def __init__(self, recognizer):
         self.recognizer = recognizer
@@ -120,63 +196,59 @@ class OnlineProcessor:
         self.failed = True
 
     def _decode(self, pcm: bytes) -> str:
+        return self._decode_one(self.stream, pcm)
+
+    def _decode_one(self, stream, pcm):
         # Final padding flushes the encoder. It must not advance the meeting clock.
         data = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768 if pcm else np.zeros(_RATE, np.float32)
         with _lock:
-            self.stream.accept_waveform(_RATE, data)
+            stream.accept_waveform(_RATE, data)
             if not pcm:
-                self.stream.input_finished()
-            while self.recognizer.is_ready(self.stream):
-                self.recognizer.decode_stream(self.stream)
-            return self.recognizer.get_result(self.stream)
+                stream.input_finished()
+            while self.recognizer.is_ready(stream):
+                self.recognizer.decode_stream(stream)
+            return self.recognizer.get_result(stream)
 
     async def _frames(self):
-        history = []
-        offset = samples = 0
-        changed = start = 0.0
-        last = ""
+        tracks = [_Transcript() for _ in range(self.track_count)]
+        order = {}
+        rows = []
         try:
             while True:
                 pcm = await self.queue.get()
-                samples += len(pcm) // 2
-                now = samples / _RATE
-                full = await asyncio.to_thread(self._decode, pcm)
-                text = full[offset:].strip()
-                while text:
-                    end = clause_end(text)
-                    # Silence may already have sealed this sentence. A delayed
-                    # period must not create a phantom row or invalidate its MT.
-                    if end and not re.search(r"\w", text[:end]):
-                        text = text[end:].strip()
-                        offset = len(full.rstrip()) - len(text)
-                        continue
-                    if not end and pcm and text == last and now - changed < 1.15:
-                        break
-                    done = bool(end or not pcm or text == last)
-                    phrase = text[:end].strip() if end else text
-                    # A boundary inside one decoder chunk can be followed immediately by new words.
-                    tail = text[end:].strip() if end else ""
-                    finish = max(start + .1, (changed if text == last else now) - .18 - min(.45, len(tail) * .04))
-                    row = dict(text=phrase, speaker=1, start=_clock(start), end=_clock(finish), confirmed=done)
-                    if not done:
-                        changed, last = now, text
-                        yield _Frame([*history, row])
-                        break
-                    history.append(row)
-                    if text == last and pcm:
-                        history.append(dict(speaker=-2, text="", start=_clock(changed), end=_clock(now)))
-                    start, offset, last = finish, len(full.rstrip()) - len(tail), ""
-                    if not tail:
-                        offset = len(full)
-                        yield _Frame(history.copy())
-                    text = tail
-                if not pcm:
+                chunks = (pcm,) if self.track_count == 1 else pcm
+                output = await asyncio.to_thread(self._decode, pcm)
+                results = (output,) if self.track_count == 1 else output
+                changed = False
+                for lane, (track, full, data) in enumerate(zip(tracks, results, chunks, strict=True)):
+                    for index, row in track.advance(full, data):
+                        if self.track_count == 2:
+                            row = dict(row, track=("system", "mic")[lane], speaker=8 if lane else 1)
+                        # Keep first-appearance order. A late local correction never
+                        # moves an already visible remote row to a different index.
+                        pos = order.setdefault((lane, index), len(rows))
+                        if pos == len(rows):
+                            rows.append(row)
+                        else:
+                            rows[pos] = row
+                        changed = True
+                if changed:
+                    yield _Frame(rows.copy())
+                if not any(chunks):
                     return
-                if not last:
-                    start = max(start, now - 1.5)
-
         finally:
-            self.failed = True
-            # A transport blocked on a full queue must observe decoder failure.
+            await self.cleanup()
             while not self.queue.empty():
                 self.queue.get_nowait()
+
+
+class DualProcessor(OnlineProcessor):
+    """Share weights, but never PCM, decoder state, punctuation or sentence clocks."""
+    track_count = 2
+
+    def __init__(self, recognizer):
+        super().__init__(recognizer)
+        self.mic_stream = recognizer.create_stream()
+
+    def _decode(self, pair):
+        return (self._decode_one(self.stream, pair[0]), self._decode_one(self.mic_stream, pair[1]))

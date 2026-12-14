@@ -1,18 +1,18 @@
-# 实时字幕 2.0.0
+# 实时字幕 2.1.0
 
-面向中英文会议的本地字幕、翻译和记录工具。操作方法见[使用说明](使用说明.md)，本机验证范围见[2.0 评审](REVIEW_2.0.0.md)。旧版部署和模型说明保留在 `codex/v1.2.0`。
+面向中英文会议的本地字幕、翻译和记录工具。操作方法见[使用说明](使用说明.md)，本机验证范围见[2.1 评审](REVIEW_2.1.0.md)。旧版部署和模型说明保留在 `codex/v1.2.0`。
 
 ## 运行链路
 
-1. 浏览器或 `audio_agent.py` 输出 16 kHz 单声道 PCM16。网页会议只分享所选标签页，客户端会议收集系统播放声音，两者均可混入麦克风。音轨状态在混音前独立检测。
-2. `core/online_asr.py` 用一个 CPU X-ASR 中英文转导器处理所有音频，每个连接拥有独立解码流。默认档位为 `x-asr-160`，可选 `x-asr-480`。数字是分块毫秒数，不能用作用户可见延迟。档位切换要求当前没有收音会话。
-3. `03_server.py` 直接读取增量原文，无需在首次收音时导入旧识别引擎。按标点、停顿和连续发言长度断句。声纹使用 CAMP++ 或轻量声学特征，配色由发言人编号决定。混音后无法可靠分离重叠说话。
+1. 浏览器或 `audio_agent.py` 输出 16 kHz PCM16。网页会议只分享所选标签页，客户端会议收集系统播放声音，网页和托管客户端的两路音频按系统声在左、麦克风在右交错传输。未声明 `channels=2` 的单声道接口保持兼容。
+2. `core/online_asr.py` 用一个 CPU X-ASR 中英文转导器处理所有音频，独立模式下每路有单独的解码流、断句时钟和降噪状态。自动模式启动时实测 160 ms 档，仅麦克风时处理耗时超过音频时长 70% 就尝试 480 ms。默认音源有两路时，超过 37.5% 就先测速 480 ms，争取保留双路独立识别。选定档位的耗时占比不超过 37.5% 才默认双路独立，否则合并。数字是分块毫秒数，不能用作用户可见延迟。档位切换要求当前没有收音会话。
+3. `03_server.py` 直接读取增量原文，无需在首次收音时导入旧识别引擎。按标点、停顿和连续发言长度断句。声纹使用 CAMP++ 或轻量声学特征，配色由发言人编号决定。独立模式保留编号 8 给麦克风。同一音轨中重叠的多人仍难区分。
 4. `core/translation_route.py` 按方向分派已确认的句子。默认英译中，中文夹杂常见缩写不翻译，混说时译文栏只翻译提取的英文短语。中译英和双语互译均可选。语言判断使用文本规则，专名、短语、缩写存在歧义。
-5. HY-MT 通过本机 llama-server 接收术语提示并流式生成。服务端收集完整回复，按原文、翻译方向和术语版本缓存。浏览器只接收完整译文。补译按稀疏行更新，前端保留最近 120 段，完整会议由本地记录提供。分场要用户确认。
+5. HY-MT 优先用本机 llama-server 的 Vulkan 后端，启动失败退回 CPU。模型接收术语提示并流式生成。服务端收集完整回复，按原文、翻译方向和术语版本缓存。识别文字短暂稳定时，若没有待处理的正式翻译，后台可提前计算一条。仅当原文匹配（允许末尾句号变化）、译向、词表和记录版本不变时复用。浏览器只接收完整译文。补译按稀疏行更新，前端保留最近 120 段，完整会议由本地记录提供。分场要用户确认。
 
 ## 本机使用
 
-解压或打开 `dist/实时字幕2.0.0-X-ASR`，运行目录内的 `实时字幕2.0.0.exe`。保留模型、运行库和脚本。此本机包复用已安装的 Python 和依赖。其他电脑首次运行可能进入安装向导。使用 `--setup` 直接进入配置，`--check` 只检查组件，`--no-browser` 禁止自动打开浏览器。
+解压或打开 `dist/实时字幕2.1.0-离线版`，运行目录内的 `实时字幕2.1.0.exe`。保留模型、运行库和脚本。Windows x64 离线包带有隔离的 Python 运行时，模型齐全时可直接启动。使用 `--setup` 直接进入配置，`--check` 只检查组件，`--no-browser` 禁止自动打开浏览器。
 
 源码入口为 `python desktop_app.py --setup`。如果本机已经准备好运行环境、音频组件、llama-server 和 HY-MT GGUF，可以用 `python start.py` 启动本机服务。默认网页为 `http://127.0.0.1:8000/subtitle`，端口占用时以启动输出为准。手动收音设备清单用 `python audio_agent.py --list-devices` 查看。Windows 启动器采用按版本隔离的配置索引。
 
@@ -21,7 +21,7 @@
 - [X-ASR-zh-en 模型说明](https://huggingface.co/GilgameshWind/X-ASR-zh-en) 和 [sherpa-onnx 接入说明](https://k2-fsa.github.io/sherpa/onnx/x-asr/index.html)。`core/xasr.py` 固定下载版本、校验压缩包和解压文件。启动前检查模型哈希，安装和运行使用同一目录约定。
 - `models/x-asr-160/` 和 `models/x-asr-480/` 各包含 encoder.int8.onnx、decoder.onnx、joiner.int8.onnx、tokens.txt。两档都可随包分发，内存中只使用所选识别器。CPU 使用双线程贪心解码。
 - 本机包默认使用 `models/Hy-MT3-1.8B-Q4_K_M.gguf`。安装向导可选 7B，需额外下载。低功耗选择控制识别分块，翻译模型单独选择。
-- 启动配置、术语表、模型和记录与 1.2.0 分开。更换电脑时优先经向导检查依赖，避免直接沿用旧的绝对路径。请妥善保管导出目录和本地会议记录。
+- 启动配置、术语表、模型和记录与 1.2.0 和 2.0.0 分开。更换电脑时优先经向导检查依赖，避免直接沿用旧的绝对路径。请妥善保管导出目录和本地会议记录。
 
 ## 开发验证
 
@@ -34,15 +34,15 @@ node tests/browser_tail.cjs
 node tests/browser_smoke.cjs
 ```
 
-Windows 使用 `python build_exe.py --no-zip` 生成启动器。可按需附加 `--include-bin` 或 `--include-models`。常规构建产物与本机试用包的区别是后者已预置两档模型、翻译模型、本机解释器路径和 Windows x64 运行库。分发时不要打包本地会议记录或私有设置。
+Windows 使用 `python build_exe.py --no-zip` 生成启动器。在已有完整依赖的 Windows x64 Python 环境中运行 `python build_offline.py <模型及运行库种子目录>` 构建新的离线目录及 ZIP。种子目录提供 `models`、`bin` 和 `native-runtime`。输出目录必须尚未存在。脚本执行启动检查、依赖诊断、CRC 校验，并写出 SHA-256。
 
 ## 本机接口
 
 | 端点 | 用途 |
 |------|------|
-| `GET /health` | 含 `mt_degraded`、`mt_ok/mt_failed`、`asr_model`、`target`、`denoise` |
+| `GET /health` | 含 `mt_degraded`、`mt_ok/mt_failed`、`asr_model`、`asr_rtf`、`dual_enabled`、`early_hits`、`target`、`denoise` |
 | `GET /metrics` | MT 请求数、成功率、P50/P95 延迟、熔断状态 |
-| `GET /config` / `POST /config` | 读取或运行时热切换 `asr_model`、`target_lang`、`denoise`、`agc` |
+| `GET /config` / `POST /config` | 读取或运行时热切换 `asr_model`、`channel_mode`（`auto` / `dual` / `mix`）、`target_lang`、`denoise`、`agc` |
 | `GET /terms` / `POST /terms` / `DELETE /terms` | 查看、运行时追加或删除术语 |
 | `POST /journal/split` | 收音结束后保存本场，返回场次标识和当前记录版本。空场、仍在收音、保存失败时保留原场次 |
 | `GET /export/defaults` / `POST /export` | 获取默认文件名、目录和授权会话可见的场次列表。导出时用 `part` 指定一个历史场次，省略或空串表示当前场次。支持 `.docx` / `.txt` / `.md` |

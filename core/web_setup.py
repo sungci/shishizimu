@@ -143,7 +143,7 @@ def defaults(cfg: dict | None, default_dir: Path) -> dict:
     }
     preferences = {
         **cfg,
-        "custom_asr": cfg.get("custom_asr") if cfg.get("custom_asr") in _ASR_MODELS else cfg.get("asr_model"),
+        "custom_asr": cfg.get("custom_asr") if cfg.get("custom_asr") in ("auto", *_ASR_MODELS) else cfg.get("asr_model"),
         "asr_lang": "auto",
         "target_lang": cfg.get("target_lang") or env.get("TARGET_LANG"),
         "audio_source": portable.normalize_audio_source(cfg.get("audio_source")),
@@ -186,7 +186,7 @@ def ready(cfg: dict | None) -> tuple[bool, list[str]]:
         if asr not in _ASR_MODELS:
             asr = cfg.get("asr_model") or xasr.DEFAULT
         if asr not in _ASR_MODELS:
-            return False, ["请为 2.0 选择 X-ASR 识别档位"]
+            return False, ["请为 2.1 选择 X-ASR 识别档位"]
         tier = cfg.get("custom_tier")
         if tier not in _TIERS:
             tier = cfg.get("tier")

@@ -145,6 +145,20 @@ log = logging.getLogger("hy-mt3-subtitle")
 
 _mt_client: httpx.AsyncClient | None = None
 engine = None
+ASR_AUTO = os.getenv("ASR_AUTO", "0") == "1"
+CHANNEL_MODE = "auto"
+_asr_rtf = 1.0
+_early_hits = 0
+
+
+def _dual_enabled():
+    return CHANNEL_MODE == "dual" or (CHANNEL_MODE == "auto" and online_asr.dual_fits(_asr_rtf))
+
+
+def _load_profile(profile):
+    recognizer = TranscriptionEngine(profile)
+    return recognizer, online_asr.measure(recognizer, profile)
+
 _engine_lock = asyncio.Lock()
 _asr_policy = "streaming"
 _asr_backend = "x-asr"
@@ -1050,6 +1064,10 @@ class SessionState:
     finalized_results: OrderedDict = field(default_factory=OrderedDict)
     scheduled: set = field(default_factory=set)
     inflight: set = field(default_factory=set)
+    early_task: asyncio.Task | None = None
+    early_key: tuple | None = None
+    early_last: float = 0.
+    congested: bool = False
     completed: int = 0
     latest_payload: dict = field(default_factory=dict)
     # 合并、切分和静音会使原始行、展示行和语音句序不同。只在安全的分段边界回退。
@@ -1127,7 +1145,7 @@ class SessionState:
 def _stable_line_id(line: dict, speech_idx: int) -> str:
     start = line.get("start")
     if start not in (None, ""):
-        return f"s:{start}"
+        return f"{line['track']}:s:{start}" if line.get("track") else f"s:{start}"
     return f"i:{speech_idx}"
 
 
@@ -1247,13 +1265,14 @@ def postprocess_payload(payload: dict, *, diarizer: Any = None) -> None:
             diarizer.assign_speakers(cleaned_lines)
         cleaned_lines = merge_incomplete_lines(cleaned_lines)
     cleaned_lines = split_long_lines(cleaned_lines)
-    # A term-aware fallback split also seals every piece before the live tail.
-    for line in cleaned_lines[:-1]:
-        if "confirmed" in line:
+    # Only seal earlier pieces of the same split. Both tracks can have a live tail.
+    for line, following in zip(cleaned_lines, cleaned_lines[1:]):
+        if ("confirmed" in line and "_raw_end" in line and line["_raw_end"] == following["_raw_end"]):
             line["confirmed"] = True
     if diarizer is not None and cleaned_lines:
-        # 若长连续段被 split_long_lines 切出多个时段，对各切分片段重新做独立声纹归属
-        diarizer.assign_speakers(cleaned_lines, recheck_splits=True)
+        remote = [line for line in cleaned_lines if line.get("track") != "mic"]
+        if remote:
+            diarizer.assign_speakers(remote, recheck_splits=True)
     payload["lines"] = cleaned_lines
     for line in reversed(cleaned_lines):
         if line.get("speaker") != -2:
@@ -1413,6 +1432,14 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
             line["translation"] = ""
             continue
         tkey = _text_cache_key(src, target_lang=tgt, version=ver)
+        if (line.get("confirmed") and state.early_task and state.early_task.done()
+                and state.early_key == _prediction_key(src, tgt, snap)):
+            global _early_hits
+            answer = state.early_task.result()
+            state.early_task = state.early_key = None
+            if answer:
+                state.remember(tkey, answer, "")
+                _early_hits += 1
         cached, refined = state.text_translations.get(tkey, (None, ""))
         if refined:
             line["refined_text"] = refined
@@ -1953,23 +1980,69 @@ def _schedule_latest(lines: list[dict], state: SessionState, speech_offset: int,
     return tail_ctx.text_key in state.scheduled
 
 
-async def _translate_clause(state, ctx):
+def _prediction_key(src, target, snapshot):
+    # Only a final declarative stop may differ. Keep decimals, case and questions.
+    return (_journal_revision, target, snapshot.cache_version, re.sub(r"(?<![.。])[.。]$", "", src))
+
+
+async def _render_clause(source, language, snapshot):
+    target = resolve_target_lang(source, language)
+    parts = []
+    for span in translation_route.plan(source, target):
+        answer = await translate_one(span, target, snapshot=snapshot, stream=True)
+        if not answer:
+            return ""
+        parts.append(answer.strip())
+    return " ".join(parts)
+
+
+async def _predict(source, target, snapshot):
+    try:
+        return await _render_clause(source, target, snapshot)
+    except Exception:
+        log.warning("提前翻译失败，等断句后重试", exc_info=True)
+        return ""
+
+
+def _prefetch(state, lines, snapshot, language):
+    task = state.early_task
+    if task:
+        if any(_prediction_key(line["text"].strip(), language, snapshot) == state.early_key
+               for line in lines):
+            return
+        task.cancel()
+        state.early_task = state.early_key = None
+    if (state.input_ended or state.congested or state.inflight or state.pending_lines
+            or mt_sem.locked() or (mt_state.latencies and mt_state.latencies[-1] > 3.5)
+            or time.monotonic() - state.early_last < .6):
+        return
+    for line in reversed(lines):
+        if not line.get("stable") or line.get("confirmed"):
+            continue
+        src = line["text"].strip()
+        if len(re.findall(r"[A-Za-z]+", src)) < 3 and len(re.findall(r"[一-鿿]", src)) < 6:
+            continue
+        if not translation_route.plan(src, resolve_target_lang(src, language)):
+            continue
+        state.early_last = time.monotonic()
+        state.early_key = _prediction_key(src, language, snapshot)
+        state.early_task = asyncio.create_task(_predict(src, language, snapshot))
+        break
+
+
+async def _translate_clause(state, ctx, prediction=None):
     """Keep unfinished tokens local to this task. Publish a single exact result."""
     key = ctx.text_key
     try:
-        target = resolve_target_lang(ctx.source, ctx.target_lang)
-        spans = translation_route.plan(ctx.source, target)
-        parts = []
-        for span in spans:
-            # translate_one collects SSE fragments in memory and retries incomplete responses.
-            answer = await translate_one(span, target, snapshot=ctx.snapshot, stream=True)
-            if not answer:
-                return
-            parts.append(answer.strip())
-        if (ctx.revision != _journal_revision or ctx.target_lang != TARGET_LANG_FULL
+        result = await prediction if prediction is not None else ""
+        if result:
+            global _early_hits
+            _early_hits += 1
+        else:
+            result = await _render_clause(ctx.source, ctx.target_lang, ctx.snapshot)
+        if (not result or ctx.revision != _journal_revision or ctx.target_lang != TARGET_LANG_FULL
                 or ctx.snapshot.cache_version != _get_glossary_snapshot().cache_version):
             return
-        result = " ".join(parts)
         state.remember(key, result, "")
         state.completed += 1
         state.dirty.set()
@@ -1988,7 +2061,11 @@ def _schedule_clauses(state, lines, offset, snap, target):
         if ctx.text_key in state.scheduled or ctx.text_key in state.text_translations:
             return
         state.scheduled.add(ctx.text_key)
-        task = asyncio.create_task(_translate_clause(state, ctx))
+        prediction = None
+        if state.early_task and state.early_key == _prediction_key(ctx.source, target, snap):
+            prediction = state.early_task
+            state.early_task = state.early_key = None
+        task = asyncio.create_task(_translate_clause(state, ctx, prediction))
         state.inflight.add(task)
         task.add_done_callback(state.inflight.discard)
 
@@ -2001,6 +2078,7 @@ def _schedule_clauses(state, lines, offset, snap, target):
         if len(state.inflight) >= capacity:
             break
         queue(i, line)
+    _prefetch(state, lines, snap, target)
 
 
 def schedule_translations(payload: dict, state: SessionState, *, speech_offset: int = 0) -> None:
@@ -2367,8 +2445,20 @@ def _is_loopback_url(url: str) -> bool:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global engine, _mt_client
-    engine = await asyncio.to_thread(TranscriptionEngine, ASR_MODEL)
+    global engine, _mt_client, ASR_MODEL, _asr_rtf
+    engine, _asr_rtf = await asyncio.to_thread(_load_profile, ASR_MODEL)
+    if ASR_AUTO and ASR_MODEL == xasr.DEFAULT:
+        preferred, _ = online_asr.recommend(
+            _asr_rtf, online_asr.available(xasr.ECO), two_inputs=os.getenv("ASR_TWO_INPUTS") == "1",
+        )
+        if preferred != ASR_MODEL:
+            engine = None
+            try:
+                engine, _asr_rtf = await asyncio.to_thread(_load_profile, preferred)
+                ASR_MODEL = preferred
+            except (ImportError, OSError, RuntimeError, ValueError):
+                log.exception("低功耗档不可用，恢复 160 ms")
+                engine, _asr_rtf = await asyncio.to_thread(_load_profile, ASR_MODEL)
     # 关键：本地环回端口强制禁用系统/环境变量代理，防止断网或代理失效时拦截 127.0.0.1:8080 翻译请求
     _mt_client = httpx.AsyncClient(
         timeout=httpx.Timeout(MT_TIMEOUT + 2),
@@ -2551,6 +2641,9 @@ async def health():
         "fast_live": FAST_LIVE,
         "mt_stream": MT_STREAM,
         "asr_model": ASR_MODEL,
+        "asr_auto": ASR_AUTO, "asr_rtf": _asr_rtf,
+        "channel_mode": CHANNEL_MODE, "dual_enabled": _dual_enabled(),
+        "early_hits": _early_hits, "mt_acceleration": os.getenv("MT_ACCELERATION", ""),
         "asr_lang": ASR_LANG,
         "asr_profiles": [m for m in xasr.MODELS if online_asr.available(m)],
         "source": SOURCE_LANG_FULL,
@@ -2587,6 +2680,7 @@ async def get_config():
         "glossary_count": len(snap.entries),
         "glossaries": list(_cached_glossaries_list),
         "asr_model": ASR_MODEL,
+        "channel_mode": CHANNEL_MODE,
         "policy": _asr_policy,
         "asr_device": "cpu",
         "denoise": AUDIO_DENOISE,
@@ -2610,10 +2704,15 @@ async def update_config(request: Request):
     except Exception:
         return JSONResponse({"error": "invalid json"}, status_code=400)
 
-    global TARGET_LANG_FULL, AUDIO_DENOISE, AUDIO_AGC, ASR_MODEL, engine
+    global TARGET_LANG_FULL, AUDIO_DENOISE, AUDIO_AGC, ASR_MODEL, engine, CHANNEL_MODE, _asr_rtf, ASR_AUTO
     changed_mt_view = False
     if not isinstance(data, dict):
         return JSONResponse({"error": "设置格式无效。"}, status_code=400)
+    mode = data.get("channel_mode", CHANNEL_MODE)
+    if mode not in ("auto", "mix", "dual"):
+        return JSONResponse({"error": "双路识别设置无效。"}, status_code=400)
+    if mode != CHANNEL_MODE and (sessions or _engine_lock.locked()):
+        return JSONResponse({"error": "请先停止收音，再切换双路识别。"}, status_code=409)
     if "asr_model" in data and data["asr_model"] != ASR_MODEL:
         model = data["asr_model"]
         if model not in xasr.MODELS:
@@ -2625,12 +2724,15 @@ async def update_config(request: Request):
                 return JSONResponse({"error": "请在启动配置中下载所选识别档位。"}, status_code=409)
             engine = None
             try:
-                engine = await asyncio.to_thread(TranscriptionEngine, model)
+                engine, _asr_rtf = await asyncio.to_thread(_load_profile, model)
             except (ImportError, OSError, RuntimeError, ValueError):
                 log.exception("Unable to switch X-ASR profile")
-                engine = await asyncio.to_thread(TranscriptionEngine, ASR_MODEL)
+                engine, _asr_rtf = await asyncio.to_thread(_load_profile, ASR_MODEL)
                 return JSONResponse({"error": "切换失败，已恢复原档位。"}, status_code=503)
             ASR_MODEL = model
+            ASR_AUTO = False
+    if "channel_mode" in data:
+        CHANNEL_MODE = mode
     if "target_lang" in data and isinstance(data["target_lang"], str):
         tgt = data["target_lang"].strip()
         if tgt and tgt != TARGET_LANG_FULL:
@@ -2657,6 +2759,7 @@ async def update_config(request: Request):
         "mt_stream": MT_STREAM,
         "asr_lang": ASR_LANG,
         "asr_model": ASR_MODEL,
+        "channel_mode": CHANNEL_MODE,
         "target_lang": TARGET_LANG_FULL,
         "glossary": snap.glossary_id,
         "glossary_name": snap.name,
@@ -2804,6 +2907,9 @@ async def clear_live_journal(request: Request):
         _cancel_debounce(state)
         _sync_tail(state, None)
         _drop_interim(state)
+        if state.early_task:
+            state.early_task.cancel()
+            state.early_task = state.early_key = None
         state.finalized_results.clear()
         state.text_translations.clear()
         state.journal_count = 0
@@ -2967,13 +3073,16 @@ def _advance_prefix(state: SessionState, frame: dict) -> None:
     holes = {}
     for i in range(last):
         line = lines[i]
+        if line.get("confirmed") is False:
+            break
         required = state.raw_ends[i]
         if line.get("speaker") != -2:
             src = line["text"].strip()
             if not (line.get("translation") or line.get("same_lang")):
                 holes[i] = speech
             speech += 1
-            speaker = line.get("speaker")
+            if line.get("track") != "mic":
+                speaker = line.get("speaker")
             if not src.endswith(_SENTENCE_END_CHARS) and ASR_MERGE_GAP_SEC > 0:
                 required = state.raw_ends[i + 1]
         if state.raw_ends[i] != state.raw_ends[i + 1]:
@@ -3170,7 +3279,9 @@ async def websocket_endpoint(websocket: WebSocket):
     # Never prime a new recording with the previous meeting's last sentence.
     _recent_context_tail = ""
 
-    diarizer = SpeakerDiarizer(enable=SPEAKER_DIARIZATION)
+    stereo = websocket.query_params.get("channels") == "2"
+    dual = stereo and _dual_enabled()
+    diarizer = SpeakerDiarizer(enable=SPEAKER_DIARIZATION, max_speakers=7 if dual else 8)
     log.info("[说话人] 分辨模式：%s", diarizer.mode)
     state = SessionState(epoch=journal.start_recording(), diarizer=diarizer)
     source = websocket.query_params.get("desktop_source")
@@ -3182,7 +3293,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
     try:
         try:
-            processor = AudioProcessor(recognizer=engine)
+            processor = (online_asr.DualProcessor if dual else AudioProcessor)(recognizer=engine)
         except ValueError as exc:
             await websocket.accept()
             await websocket.send_json({"type": "error", "error": str(exc)})
@@ -3192,24 +3303,39 @@ async def websocket_endpoint(websocket: WebSocket):
         await websocket.accept()
         await websocket.send_json({
             "type": "config", "useAudioWorklet": True,
-            "mode": "full",
+            "mode": "full", "independent_tracks": dual,
             "context": {"supported": False, "maxCharacters": 0, "backend": _asr_backend},
         })
         stop = asyncio.Event()
         preprocessor = AudioPreprocessor(denoise=AUDIO_DENOISE, agc=AUDIO_AGC)
+        if dual:
+            local = AudioPreprocessor(denoise=AUDIO_DENOISE, agc=AUDIO_AGC)
         flush_task = asyncio.create_task(flusher(state, websocket, stop))
         results_generator = await processor.create_tasks()
         result_task = asyncio.create_task(_stream_results(websocket, results_generator, state))
 
         while True:
             message = await websocket.receive_bytes()
+            mic = b""
+            if stereo and len(message) % 4:
+                await websocket.close(code=1003, reason="incomplete stereo PCM")
+                return
             if message:
                 if state.desktop_source:
                     state.last_audio = time.monotonic()
                     # Sample only a few PCM values for the input indicator. Never alter transmitted audio.
                     sample = memoryview(message)[:min(len(message) & ~1, 1024)].cast("h")
-                    if any(abs(x) > 100 for x in sample[::8]):
+                    if any(abs(x) > 100 for x in sample[::7]):
                         state.last_signal = state.last_audio
+                if stereo:
+                    pair = np.frombuffer(message, dtype="<i2").reshape(-1, 2)
+                    if dual:
+                        message = pair[:, 0].tobytes()
+                        local.denoise, local.agc = AUDIO_DENOISE, AUDIO_AGC
+                        mic = local.process_pcm_bytes(pair[:, 1].tobytes())
+                    else:
+                        combined = pair[:, 0].astype(np.int32) + pair[:, 1]
+                        message = combined.clip(-32768, 32767).astype("<i2").tobytes()
                 diarizer.feed_pcm16_bytes(message)
                 preprocessor.denoise = AUDIO_DENOISE
                 preprocessor.agc = AUDIO_AGC
@@ -3223,7 +3349,9 @@ async def websocket_endpoint(websocket: WebSocket):
                     state.preview = None
                     state.preview_base = None
                     state.dirty.set()
-            await processor.process_audio(message)
+            await processor.process_audio((message, mic) if dual else message)
+            if isinstance(getattr(processor, "queue", None), asyncio.Queue):
+                state.congested = processor.queue.qsize() > 8
             if not message:
                 break
         if result_task:
@@ -3259,6 +3387,9 @@ async def websocket_endpoint(websocket: WebSocket):
             stop.set()
         _cancel_debounce(state)
         _drop_interim(state)
+        if state.early_task:
+            state.early_task.cancel()
+            await asyncio.gather(state.early_task, return_exceptions=True)
         for task in list(state.inflight):
             if not task.done():
                 task.cancel()
