@@ -183,6 +183,7 @@ class OnlineProcessor:
         self.stream = recognizer.create_stream()
         self.queue = asyncio.Queue(maxsize=24)
         self.failed = False
+        self._decoded_text = {}
 
     async def process_audio(self, data: bytes):
         if self.failed:
@@ -205,9 +206,20 @@ class OnlineProcessor:
             stream.accept_waveform(_RATE, data)
             if not pcm:
                 stream.input_finished()
+            # A 480 ms model receives ~15 PCM packets per decoder step. Asking
+            # sherpa for the whole transcript between steps copies the entire
+            # meeting repeatedly. Keep advancing the waveform and silence clock.
+            advanced = False
             while self.recognizer.is_ready(stream):
                 self.recognizer.decode_stream(stream)
-            return self.recognizer.get_result(stream)
+                advanced = True
+            lane = id(stream)
+            if pcm and not advanced and lane in self._decoded_text:
+                return self._decoded_text[lane]
+            text = self.recognizer.get_result(stream)
+            if advanced:
+                self._decoded_text[lane] = text
+            return text
 
     async def _frames(self):
         tracks = [_Transcript() for _ in range(self.track_count)]

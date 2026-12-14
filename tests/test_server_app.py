@@ -602,6 +602,49 @@ class TestServerApp(unittest.TestCase):
             self.assertEqual(res, "")
             self.assertEqual(mock_client.post.call_count, 0)
 
+    def test_slow_viewer_does_not_hold_the_recognition_stream(self):
+        srv = self.srv
+        fast, stalled = mock.AsyncMock(), mock.AsyncMock()
+        for ws in (fast, stalled):
+            ws.query_params = {}
+        async def never_send(*args):
+            await asyncio.Event().wait()
+        stalled.send_json.side_effect = never_send
+
+        async def check():
+            payload = {"lines": [], "journal_revision": srv._journal_revision}
+            with mock.patch.object(srv, "_watchers", {fast, stalled}), \
+                 mock.patch.object(srv, "WATCH_SEND_TIMEOUT", .02, create=True):
+                await asyncio.wait_for(srv._broadcast_watchers(payload), 1)
+                self.assertEqual(srv._watchers, {fast})
+                fast.send_json.assert_awaited_once()
+                stalled.close.assert_awaited_once()
+        asyncio.run(check())
+
+    def test_decoder_failure_cannot_generate_false_drain_confirmation(self):
+        from core.audio_diag import AudioDiagnostics
+        srv = self.srv
+        ws = mock.AsyncMock()
+        ws.query_params = {"desktop_source":"mix"}
+        ws.receive_bytes.return_value = b""
+        async def broken():
+            yield _FakeResponse({"lines":[]})
+            raise RuntimeError("sensitive meeting material")
+        proc = _FakeAudioProcessor()
+        proc.create_tasks = mock.AsyncMock(return_value=broken())
+        diag = AudioDiagnostics("engine", self.tmp_dir)
+        with mock.patch.object(srv, "AudioProcessor", return_value=proc), \
+             mock.patch.object(srv, "origin_ok", return_value=True), \
+             mock.patch.object(srv, "_diag", diag, create=True):
+            asyncio.run(srv.websocket_endpoint(ws))
+        self.assertNotIn("ready_to_stop", str(ws.send_json.await_args_list))
+        self.assertEqual(srv.sessions, 0)
+        self.assertTrue(proc.cleaned)
+        ws.close.assert_awaited_once()
+        logs = diag.path.read_text("utf8")
+        self.assertIn("result_error", logs)
+        self.assertNotIn("sensitive", logs)
+
     def test_stalled_desktop_releases_session_even_with_open_socket_or_full_queue(self):
         srv = self.srv
 

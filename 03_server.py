@@ -38,6 +38,7 @@ from core import __version__
 from core.asr_post import clean_asr_text
 from core import xasr, translation_route
 from core.audio_prep import AudioPreprocessor
+from core.audio_diag import AudioDiagnostics
 from core.env import load_env
 from core.exporter import (
     VALID_FORMATS, default_export_dir, default_filename,
@@ -124,6 +125,8 @@ FINALIZED_CACHE_MAX = max(1, int(os.getenv("FINALIZED_CACHE_MAX", "20000")))
 GLOSSARY_WATCH_INTERVAL = float(os.getenv("GLOSSARY_WATCH_INTERVAL", "2.0"))
 MAX_SESSIONS = int(os.getenv("MAX_SESSIONS", "2"))
 DESKTOP_TIMEOUT = 12.0  # A quiet desktop still sends PCM every 32 ms.
+WATCH_SEND_TIMEOUT = 1.0
+_diag = AudioDiagnostics("engine")
 FRAME_THRESHOLD = int(os.getenv("FRAME_THRESHOLD", "18"))
 PAUSE_SEG = float(os.getenv("PAUSE_SEGMENTATION_SECONDS", "1.2"))
 BUFFER_TRIMMING_SEC = float(os.getenv("BUFFER_TRIMMING_SEC", "11.0"))
@@ -2573,7 +2576,15 @@ async def _broadcast_watchers(payload: dict, offset: int = 0, *,
         if not desktop and ws.query_params.get("desktop") == "1":
             continue
         try:
-            await ws.send_json(_wire_frame(ws, payload, offset, edits=edits, tail_from=tail_from))
+            frame = _wire_frame(ws, payload, offset, edits=edits, tail_from=tail_from)
+            await asyncio.wait_for(ws.send_json(frame), WATCH_SEND_TIMEOUT)
+        except asyncio.TimeoutError:
+            _diag("watcher_timeout", session=payload.get("session_epoch"))
+            dead.append(ws)
+            try:
+                await asyncio.wait_for(ws.close(code=1013), .25)
+            except (RuntimeError, OSError, asyncio.TimeoutError, WebSocketDisconnect, StarletteWebSocketDisconnect):
+                pass
         except Exception:
             dead.append(ws)
     for ws in dead:
@@ -3314,6 +3325,11 @@ async def websocket_endpoint(websocket: WebSocket):
     _active_sessions[state.epoch] = state
     processor = None
     result_task = stop = flush_task = None
+    started = time.monotonic()
+    report_at = started + 30.
+    packets = audio_bytes = max_gap = max_wait = high_water = 0
+    stage = "session_start"
+    _diag(stage, session=state.epoch, stereo=stereo, dual=dual)
 
     try:
         try:
@@ -3339,16 +3355,23 @@ async def websocket_endpoint(websocket: WebSocket):
         result_task = asyncio.create_task(_stream_results(websocket, results_generator, state))
 
         while True:
+            stage = "input_timeout"
             receive = websocket.receive_bytes()
             message = (await asyncio.wait_for(receive, DESKTOP_TIMEOUT)
                        if state.desktop_source else await receive)
+            if result_task.done() and result_task.result() is False:
+                break
             mic = b""
             if stereo and len(message) % 4:
                 await websocket.close(code=1003, reason="incomplete stereo PCM")
                 return
             if message:
                 if state.desktop_source:
-                    state.last_audio = time.monotonic()
+                    now = time.monotonic()
+                    max_gap = max(max_gap, int((now - (state.last_audio or started)) * 1000))
+                    state.last_audio = now
+                    packets += 1
+                    audio_bytes += len(message)
                     # Sample only a few PCM values for the input indicator. Never alter transmitted audio.
                     sample = memoryview(message)[:min(len(message) & ~1, 1024)].cast("h")
                     if any(abs(x) > 100 for x in sample[::7]):
@@ -3377,15 +3400,29 @@ async def websocket_endpoint(websocket: WebSocket):
                     state.dirty.set()
             ingest = processor.process_audio((message, mic) if dual else message)
             if state.desktop_source:
+                stage = "queue_timeout"
+                before = time.monotonic()
                 await asyncio.wait_for(ingest, DESKTOP_TIMEOUT)
+                now = time.monotonic()
+                max_wait = max(max_wait, int((now-before)*1000))
             else:
                 await ingest
             if isinstance(getattr(processor, "queue", None), asyncio.Queue):
-                state.congested = processor.queue.qsize() > 8
+                queued = processor.queue.qsize()
+                high_water = max(high_water, queued)
+                state.congested = queued > 8
+            if state.desktop_source and now >= report_at:
+                _diag("progress", session=state.epoch, packets=packets, bytes=audio_bytes,
+                      elapsed_ms=int((now-started)*1000), queue=high_water, rows=state.raw_line_count,
+                      gap_ms=max_gap, wait_ms=max_wait, inflight=len(state.inflight))
+                report_at = now + 30.
+                max_wait = max_gap = high_water = 0
             if not message:
                 break
-        if result_task:
-            await result_task
+        stage = "drain_timeout"
+        if result_task and await result_task is False:
+            await websocket.close(code=1011, reason="recognition failed")
+            return
         await _finish_translations(state)
         async with state.send_lock:
             if state.latest_payload:
@@ -3399,15 +3436,18 @@ async def websocket_endpoint(websocket: WebSocket):
                 incomplete = sum(1 for ln in payload["lines"] if ln.get("speaker") != -2
                                  and ln.get("text") and not ln.get("translation") and not ln.get("same_lang"))
                 await websocket.send_json({"type": "ready_to_stop", "untranslated": incomplete})
+                _diag("drained", session=state.epoch, pending=incomplete)
             except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
                 pass
     except asyncio.TimeoutError:
+        _diag(stage, session=state.epoch, packets=packets, wait_ms=max_wait, gap_ms=max_gap)
         log.warning("Audio input or recognition stalled, releasing session %s", state.epoch)
         try:
             await asyncio.wait_for(websocket.close(code=1011, reason="audio stalled"), 2)
         except (RuntimeError, OSError, asyncio.TimeoutError, WebSocketDisconnect, StarletteWebSocketDisconnect):
             pass
-    except (WebSocketDisconnect, StarletteWebSocketDisconnect):
+    except (WebSocketDisconnect, StarletteWebSocketDisconnect) as exc:
+        _diag("socket_closed", error=exc, session=state.epoch, packets=packets)
         if (state.preview or state.interim) and state.latest_payload and _latest_broadcast.get("session_epoch") == state.epoch:
             state.input_ended = True
             async with state.send_lock:
@@ -3415,8 +3455,11 @@ async def websocket_endpoint(websocket: WebSocket):
                     await _broadcast_watchers(state.latest_payload)
         log.info("Client disconnected")
     except Exception as exc:
+        _diag("server_error", error=exc, session=state.epoch)
         log.exception("WebSocket error: %s", exc)
     finally:
+        _diag("session_exit", session=state.epoch, elapsed_ms=int((time.monotonic()-started)*1000),
+              rows=state.raw_line_count, packets=packets, bytes=audio_bytes, close_requested=state.input_ended)
         _active_sessions.pop(state.epoch, None)
         journal.end_recording()
         if stop:
@@ -3465,11 +3508,15 @@ async def _stream_results(websocket, results_generator, state: SessionState):
                     else:
                         state.cleared_buffer = ""
                 await _publish_frame(state, websocket, payload, from_asr=True)
-        # ready_to_stop is sent by the endpoint after the final translated snapshot
-    except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
-        pass
+        # Only the endpoint acknowledges the stop, after successful recognition.
+    except (WebSocketDisconnect, StarletteWebSocketDisconnect) as exc:
+        _diag("socket_closed", error=exc, session=state.epoch)
+        return False
     except Exception as exc:
-        log.exception("Result stream error: %s", exc)
+        _diag("result_error", error=exc, session=state.epoch, rows=state.raw_line_count)
+        log.error("Result stream stopped (%s)", type(exc).__name__)
+        return False
+    return True
 
 
 if __name__ == "__main__":

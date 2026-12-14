@@ -34,6 +34,9 @@ import threading
 import sys
 from time import monotonic
 
+from core.audio_diag import AudioDiagnostics
+
+_diag = AudioDiagnostics("capture")
 np = None
 sc = None
 websockets = None
@@ -139,8 +142,9 @@ class _Input:
     """始终重开最初选定的设备。采集线程只读帧，打开和释放设备留在主线程。"""
     RETRY_DELAYS = (1, 2, 4)
 
-    def __init__(self, device, args):
+    def __init__(self, device, args, label=""):
         self.device = device
+        self.label = label
         self.rate, self.frames = args.rate, args.frames
         self.stack = ExitStack()
         self.recorder = None
@@ -164,7 +168,8 @@ class _Input:
             self.recorder = self.stack.enter_context(rec)
             self.last_signal = float("-inf")
             self.opened_at = monotonic()
-        except Exception:
+        except Exception as exc:
+            _diag("device_open_error", error=exc, system=self.label == "system", retry=self.retries)
             self.disconnect()
 
     def _close(self):
@@ -195,13 +200,15 @@ class _Input:
             peak = np.max(np.abs(samples))
             if samples.ndim not in (1, 2) or not np.isfinite(peak):
                 raise ValueError("音频帧无效")
-        except Exception:
+        except Exception as exc:
+            _diag("device_read_error", error=exc, system=self.label == "system", retry=self.retries)
             self.failed = True
             return None
         # 与服务端信号指示采用同一幅度阈值。短暂停顿保留亮灯，零采样值始终是有效帧。
         now = monotonic()
         # Count consecutive faults, not unrelated interruptions over an entire meeting.
         if self.retries and now - self.opened_at >= 10:
+            _diag("input_restored", system=self.label == "system", retry=self.retries)
             self.retries = 0
         if peak > 100 / 32767:
             self.last_signal = now
@@ -220,6 +227,7 @@ def build_recorders(args):
             device = (resolve_loopback(resolve_speaker(args.speaker)) if label == "system"
                       else resolve_mic(args.mic))
         except Exception as exc:
+            _diag("device_missing", error=exc, system=label == "system")
             if args.source != "mix":
                 if managed:
                     raise RuntimeError("未找到所选音频设备。") from None
@@ -230,7 +238,7 @@ def build_recorders(args):
         if device is not None and not managed:
             print(f"[设备] {label}={device.name}", flush=True)
         gain = args.gain_system if label == "system" else args.gain_mic
-        out.append((label, _Input(device, args), gain))
+        out.append((label, _Input(device, args, label), gain))
     if managed:
         # Only a match on the original endpoint IDs permits unattended recovery.
         try:
@@ -243,6 +251,7 @@ def build_recorders(args):
             fingerprint = hashlib.sha256(json.dumps(ids).encode()).hexdigest()
         expected = os.environ.get("CAPTION_RESUME_INPUTS")
         if expected and expected != fingerprint:
+            _diag("device_changed")
             raise RuntimeError("音频设备已改变，请确认后重新开始收音。")
         if fingerprint:
             print("=== AUDIO DEVICES === " + fingerprint, flush=True)
@@ -303,12 +312,64 @@ def capture_stereo(recorders, frames):
     return output.tobytes()
 
 
+class _DesktopPacer:
+    """Keep reading the device while a slow local reader works through queued packets."""
+    def __init__(self, ws, args):
+        self.ws = ws
+        self.ping = getattr(ws, "ping", None) if args.managed else None
+        self.pong = None
+        self.next_ping = self.sent_at = 0.
+        self.slow_until = 0.
+        self.slow = False
+        self.pending = bytearray()
+        self.limit = int(args.rate * .16) * (4 if getattr(args, "stereo", False) else 2)
+        self.packets = 0
+
+    async def send(self, chunk, now):
+        # Never wait for the pong on the capture path. A delayed control frame
+        # means the local WS reader is falling behind, even if send() is fast.
+        if self.ping:
+            if self.pong is not None:
+                if self.pong.done():
+                    self.pong.result()
+                    self.pong = None
+                elif now - self.sent_at >= .16:
+                    self.slow_until = now + 2.
+            if self.pong is None and now >= self.next_ping:
+                self.pong = await self.ping()
+                self.sent_at = now
+                self.next_ping = now + .5
+            slow = now < self.slow_until
+            if self.slow != slow:
+                _diag("pressure_on" if slow else "pressure_off", packets=self.packets)
+                self.slow = slow
+        if self.slow or self.pending:
+            self.pending.extend(chunk)
+            if self.slow and len(self.pending) < self.limit:
+                return
+            await self.flush()
+        else:
+            await self.ws.send(chunk)
+            self.packets += 1
+
+    async def flush(self):
+        if self.pending:
+            await self.ws.send(bytes(self.pending))
+            self.packets += 1
+            self.pending.clear()
+
+
 async def _send_audio(ws, args, recorders, stop, done):
     """每路独立退避，不用空帧填补恢复期（空帧是会话结束信号）。"""
     loop = asyncio.get_running_loop()
     last_states, last_report = {}, float("-inf")
+    pacer = _DesktopPacer(ws, args)
+    started = monotonic()
+    report_at = started + 30.
+    frames = sent_bytes = read_ms = send_ms = 0
+    healthy = True
     while not stop.is_set() and not done.is_set() and not ws_is_closed(ws):
-        now = monotonic()
+        now = now_before_capture = monotonic()
         for _, track, _ in recorders:
             track.retry_if_due(now)
         chunk = None
@@ -324,6 +385,12 @@ async def _send_audio(ws, args, recorders, stop, done):
         states = {label: track.state for label, track, _ in recorders}
         lost = all(state == "unavailable" for state in states.values())
         now = monotonic()
+        read_ms = max(read_ms, int((now - now_before_capture) * 1000))
+        if now >= report_at:
+            _diag("progress", frames=frames, packets=pacer.packets, bytes=sent_bytes,
+                  elapsed_ms=int((now-started)*1000), read_ms=read_ms, send_ms=send_ms, pressure=pacer.slow)
+            read_ms = send_ms = 0
+            report_at = now + 30.
         if states != last_states and (lost or now - last_report >= .5):
             if args.managed:
                 print("=== AUDIO INPUTS === " + json.dumps(states), flush=True)
@@ -336,15 +403,29 @@ async def _send_audio(ws, args, recorders, stop, done):
             print("=== AUDIO ALIVE ===", flush=True)
             last_report = now
         if lost:
-            return False
+            _diag("all_lost", frames=frames)
+            healthy = False
+            break
         if not chunk:
-            await asyncio.sleep(.1)  # 仅在所有输入都中断时等待，停止后不再重试。
+            await asyncio.sleep(.1)  # No input available yet. Empty WS frames end a session.
             continue
         try:
-            await ws.send(chunk)
-        except Exception:
+            await pacer.send(chunk, now)
+            send_ms = max(send_ms, int((monotonic()-now)*1000))
+            frames += 1
+            sent_bytes += len(chunk)
+        except Exception as exc:
+            _diag("socket_error", error=exc, frames=frames, pending=len(pacer.pending))
             return False
-    return True
+    try:
+        if not done.is_set() and not ws_is_closed(ws):
+            await pacer.flush()
+    except Exception as exc:
+        _diag("socket_error", error=exc, frames=frames, pending=len(pacer.pending))
+        return False
+    _diag("drain_start", frames=frames, packets=pacer.packets, pending=len(pacer.pending),
+          close_requested=stop.is_set(), elapsed_ms=int((monotonic()-started)*1000))
+    return healthy
 
 
 def ws_is_closed(ws) -> bool:
@@ -360,6 +441,7 @@ async def receiver(ws, args, done: asyncio.Event):
     managed = getattr(args, "managed", False)
     shown_src: set[str] = set()
     shown_trans: set[str] = set()
+    confirmed = False
     try:
         async for raw in ws:
             if done.is_set():
@@ -370,12 +452,16 @@ async def receiver(ws, args, done: asyncio.Event):
                 continue
             kind = msg.get("type")
             if kind == "ready_to_stop":
+                confirmed = True
+                _diag("drained")
                 if managed:
                     print("=== AUDIO DRAINED ===", flush=True)
                 remaining = msg.get("untranslated")
                 if isinstance(remaining, int) and remaining > 0:
                     print(f"[警告] 仍有 {remaining} 句没有译文，原文已保留。", flush=True)
                 break
+            if kind == "error":
+                _diag("server_error")
             if managed:
                 continue
             if kind == "error":
@@ -412,13 +498,16 @@ async def receiver(ws, args, done: asyncio.Event):
             if pending and args.show_buffer:
                 print(f"  ... {pending}", flush=True)
     except Exception as exc:
+        _diag("socket_error", error=exc)
         if not managed:
             print(f"[接收异常] {exc}", flush=True)
     finally:
+        _diag("socket_closed", code=getattr(ws, "close_code", None), confirmed=confirmed)
         done.set()
 
 
 async def run(args):
+    _diag("capture_start", sample_rate=args.rate, frame_size=args.frames)
     recorders = build_recorders(args)
 
     loop = asyncio.get_running_loop()
@@ -468,6 +557,7 @@ async def run(args):
         uri = f"{args.url}{sep}{urlencode(params)}"
         try:
             async with websockets.connect(uri, max_size=None, ping_interval=20) as ws:
+                _diag("socket_open", stereo=args.stereo)
                 if args.managed:
                     print(f"[采集] source={active_source}", flush=True)
                 else:
@@ -488,11 +578,13 @@ async def run(args):
                 try:
                     await asyncio.wait_for(recv_task, timeout=30)
                 except asyncio.TimeoutError:
+                    _diag("drain_timeout")
                     recv_task.cancel()
                     raise RuntimeError("未收到末句翻译确认，请检查最后几条记录。")
                 if not captured:
                     raise RuntimeError("收音中断，请检查音频设备和字幕服务。")
         except OSError as exc:
+            _diag("socket_error", error=exc)
             if args.managed:
                 raise RuntimeError("无法连接字幕服务。") from None
             raise RuntimeError(

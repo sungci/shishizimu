@@ -238,6 +238,28 @@ class DesktopLifecycle(DesktopFixture):
         self.assertEqual(app.state()["audio_inputs"], {})
         self.spawn.assert_not_called()
 
+    def test_fault_log_records_real_exit_before_retry_without_raw_output(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            self.base = Path(temp)
+            self.cfg.update(data_dir=temp, install_dir=temp)
+            app = self.running_app()
+            logs = Path(temp) / "logs"
+            self.assertEqual(Path(app._service_env()["CAPTION_DIAG_DIR"]), logs)
+            proc = app._agent_proc = mock.Mock()
+            app._audio_state = "recording"
+            proc.stdout = [b"=== AUDIO DEVICES === " + b"a"*64, b"secret device and transcript"]
+            proc.wait.return_value = 0xC0000005
+            self.request.return_value = (200, b'{"sessions":0}', "")
+            with mock.patch.object(app, "_start_agent_if_needed"):
+                app._read_agent(proc, app._audio_finished)
+            raw = (logs/"controller.jsonl").read_text("utf8")
+            self.assertNotIn("secret", raw)
+            self.assertNotIn("aaaa", raw)
+            rows = [json.loads(line) for line in raw.splitlines()]
+            self.assertEqual(rows[0]["exit_code"], 0xC0000005)
+            self.assertEqual([r["event"] for r in rows][:2], ["process_exit", "retry_start"])
+
     def test_stopped_heartbeats_release_only_our_stalled_recorder(self):
         app = self.running_app()
         old = mock.Mock()

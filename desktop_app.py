@@ -17,6 +17,7 @@ from collections import deque
 from pathlib import Path
 
 from core import APP_DISPLAY_NAME, EXE_NAME
+from core.audio_diag import AudioDiagnostics
 from core import web_setup
 from core.exporter import open_directory
 from core.paths import BUNDLE_DIR, is_windows
@@ -203,6 +204,7 @@ class DesktopApp:
         self.form = web_setup.defaults(cfg, self.default_dir)
         self.install_dir = Path(self.form["install_dir"]).resolve()
         self.data_dir = Path(self.form["data_dir"] or self.install_dir).resolve()
+        self._diag = AudioDiagnostics("controller", self.data_dir / "logs" if self.data_dir.is_dir() else "")
 
     def page(self):
         source = (BUNDLE_DIR / "subtitle.html").read_text(encoding="utf-8")
@@ -260,6 +262,7 @@ class DesktopApp:
         env["FAST_LIVE"] = "1" if cfg.get("quality_preset") == "fast" else "0"
         env["SHISHIZIMU_HOME"] = str(self.install_dir)
         env["PYTHONIOENCODING"] = "utf-8"
+        env["CAPTION_DIAG_DIR"] = str(self.data_dir / "logs")
         if cfg.get("portable_mode") or not env.get("MODELS_DIR"):
             env["MODELS_DIR"] = str(self.data_dir / "models")
         if cfg.get("portable_mode") or not env.get("EXPORT_DIR"):
@@ -316,7 +319,8 @@ class DesktopApp:
                     self._report("字幕服务已就绪", "ready")
                 elif line.startswith("[error]"):
                     self._logs.append("引擎启动失败，请检查模型和运行环境。")
-        proc.wait()
+        code = proc.wait()
+        self._diag("service_exit", exit_code=code, close_requested=self._closing)
         with self._lock:
             if self._server_proc is not proc:
                 return
@@ -407,6 +411,7 @@ class DesktopApp:
                 limit = 16 if self._audio_state == "recording" else 40
                 if time.monotonic() - self._last_input_report < limit:
                     continue
+                self._diag("monitor_timeout", threshold_ms=limit * 1000)
                 self._logs.append("采集进程长时间无响应，正在释放音频设备。")
                 try:
                     proc.terminate()
@@ -439,10 +444,12 @@ class DesktopApp:
                     return False
                 if health.get("sessions") == 0 and not health.get("desktop_audio"):
                     self._agent_proc = None
+                    self._diag("retry_start")
                     try:
                         self._start_agent_if_needed(resume=fingerprint)
                     except (OSError, RuntimeError):
                         self._agent_proc = proc
+                        self._diag("retry_failed")
                         return False
                     self._logs.append("收音意外中断，已尝试重连原设备，请检查中断处的字幕。")
                     return True
@@ -473,9 +480,12 @@ class DesktopApp:
                     with self._lock:
                         if self._agent_proc is proc and self._audio_state == "starting":
                             self._audio_state = "recording"
+                            self._diag("process_start", resumed=not retry)
                             self._last_input_report = time.monotonic()
                             self._audio_message = ("麦克风不可用，仅采集电脑声音。" if "source=system" in line else "")
             code = proc.wait()
+            self._diag("process_exit", exit_code=code, confirmed=confirmed, resumed=not retry,
+                       close_requested=self._audio_state == "stopping")
             if retry and fingerprint and not confirmed and self._recover_agent(proc, fingerprint):
                 return
             with self._lock:
@@ -500,6 +510,7 @@ class DesktopApp:
                 return
             finished = self._audio_finished
             self._audio_state = "stopping"
+            self._diag("user_stop", close_requested=self._closing)
             self._last_input_report = time.monotonic()
             self._audio_inputs = {}
             self._audio_message = ""
@@ -509,6 +520,7 @@ class DesktopApp:
             except OSError:
                 pass
         if not finished.wait(35):
+            self._diag("drain_timeout")
             raise AppError("收音仍在收尾。请稍后重试，未切换音源。")
         if not self._audio_result:
             raise AppError(self._audio_message or "收音未正常结束，未切换音源。")
@@ -637,6 +649,7 @@ class DesktopApp:
             while not host.should_close():
                 host.handle_request()
         finally:
+            self._diag("app_exit", close_requested=host.ending.is_set())
             host.ending.set()
             host.server_close()
             self.close()
