@@ -129,7 +129,7 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 #scrollBtn.show { display: flex; }
 .notice { margin: 0 auto; width: calc(100% - 2 * var(--pad)); font-size: 13px; text-align: center; color: var(--warn); overflow-wrap: anywhere; }
 #agentNote { font-size: 12px; line-height: 22px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-.dock { min-width: 0; width: 100%; max-width: 930px; justify-self: center; gap: clamp(10px,1vw,18px); }
+.dock { min-width: 0; width: 100%; max-width: 780px; justify-self: center; gap: clamp(10px,1vw,18px); }
 .dock label { min-width: 0; flex: 1 1 0; display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .dock label:first-child { flex-grow: 1.74; }
 .dock select { padding: 0 7px; height: 36px; min-height: 36px; background: #202934; border: 1px solid #3a4755;
@@ -168,14 +168,25 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
 .settingTabs button:hover { color: white; }
 .settingBody { padding: 14px 22px 20px; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #526070 transparent; }
 .settingBody:focus { outline: none; }
-.checkSummary { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--edge); margin-top: 14px; padding-top: 12px; }
-#settingsPanel .checkSummary #checkResult { margin: 0; flex: 1; min-width: 0; }
-#checkBtn { padding-inline: 12px; min-height: 34px; font-size: 13px; }
+.typeSample { margin: 20px 0 10px; border-left: 3px solid var(--accent); padding: 12px 16px; background: #131c25; line-height: 1.55; font-size: var(--dst-size); }
+.typeSample strong,.serviceLine .identity,.readyStatus { color: var(--accent); }
+.typeSample strong { display: block; font-size: 13px; margin-bottom: 7px; }
+.typeSample time { font-weight: 400; color: var(--muted); padding-left: 10px; }
+#sampleSource { color: var(--soft); font-size: var(--src-size); }
+.serviceLine,.modelRow { display: flex; align-items: baseline; gap: 12px; font-size: 14px; flex-wrap: wrap; }
+.serviceLine { color: var(--muted); margin-bottom: 8px; }
+.modelRow { padding: 8px 0; border-bottom: 1px solid var(--edge); color: var(--soft); }
+.modelRow span:nth-child(2) { flex: 1; color: var(--text); min-width: 90px; }
+#checkResult h3 { color: var(--text); }
+.pendingStatus { color: var(--warn); }
+#checkBtn { padding-inline: 12px; min-height: 34px; font-size: 13px; margin-top: 12px; }
+#runtimePane .help { margin-top: 10px; }
+#runtimePane #deviceInfo:empty { display: none; }
+#settingsPanel .actions > div { display:flex; gap: 6px; flex-wrap: wrap; }
+#settingsPanel #clearBtn { background: none; border-color: transparent; }
+#setupFields .tick { align-self: center; }
 #settingsPanel .settingBody details { margin-top: 12px; }
 #settingsPanel .settingBody summary { font-size: 14px; }
-@media(max-width:540px) {
-  .checkSummary { flex-direction: column; align-items: start; }
-}
 @media(min-width:541px) and (max-height:760px) {
   #settingsPanel select,#settingsPanel input:not([type=checkbox]) { min-height: 36px; }
   #settingsPanel .formGrid { gap: 11px 16px; }
@@ -196,7 +207,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
 .pathField { display: flex; gap: 8px; }
 #settingsPanel details { margin-top: 16px; border-top: 1px solid var(--edge); }
 #settingsPanel summary { color: var(--text); cursor: pointer; font-weight: 600; padding: 12px 0; }
-#checkResult,#modelInfo,#logs { white-space: pre-line; margin-top: 8px; overflow-wrap: anywhere; line-height: 1.75; }
+#checkResult,#logs { white-space: pre-line; margin-top: 8px; overflow-wrap: anywhere; line-height: 1.75; }
 #logs { font: 13px/1.7 Consolas,"Microsoft YaHei UI",monospace; color: var(--soft); max-height: 26vh; overflow: auto; background: #121920; border-radius: 8px; padding: 12px; }
 #progress { padding: 0 22px 10px; }
 #progressText { color: var(--accent); }
@@ -270,9 +281,9 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
   #hint { font-size: 14px; }
 }
 @media(max-width:609px) {
-  .dock { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px 7px; }
-  .dock label:first-child { grid-area: 1 / 1 / 2 / -1; margin-right: 105px; }
-  #btn { grid-area: 1 / 2; justify-self: end; min-width: 98px; height: 32px; min-height: 32px; }
+  .dock { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 8px; }
+  .dock label:first-child { grid-column: 1 / -1; }
+  #btn { min-width: 102px; height: 32px; min-height: 32px; }
   .dock select { height: 32px; min-height: 32px; }
 }
 @media(max-width:510px) {
@@ -313,9 +324,6 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
       <option value="mic">麦克风（现场会议）</option>
       <option value="mix">标签页 + 麦克风（网页会议）</option>
       <option value="agent">电脑声音 + 麦克风（客户端会议）</option>
-    </select></label>
-    <label><span>识别</span><select id="asrLang" aria-label="中英识别档位" title="中英自动识别，停止收音后可切换">
-      <option value="x-asr-160">快速 160 ms</option><option value="x-asr-480">节能 480 ms</option>
     </select></label>
     <label><span>翻译</span><select id="targetLang" aria-label="翻译模式" title="翻译模式">
       <option value="简体中文">英译中</option><option value="英语">中译英</option>
@@ -385,78 +393,84 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
   </div>
   <div class="settingBody" tabindex="-1">
   <section id="readingPane">
-  <div class="formGrid">
-  <label>字号与排版<select id="fontSize">
-    <option value="sm">紧凑</option><option value="md" selected>标准</option><option value="lg">大号</option>
-  </select></label>
-  <label>术语表<select id="glossarySel">
-    <option value="交通工程">交通工程</option><option value="none">不使用术语表</option>
-  </select></label>
-  <label class="wide">电脑声音与麦克风<select id="channelMode" aria-describedby="tracksHint">
-    <option value="auto">自动 · 按启动测速选择</option>
-    <option value="dual">独立识别 · 适合同时发言</option>
-    <option value="mix">合并识别 · 节省算力</option>
-  </select></label>
-  </div>
-  <p id="tracksHint" class="help">停止收音后可切换，适用于网页和客户端会议。本次服务有效。</p>
-  <div class="toggleRow">
-    <button id="denoiseBtn" class="toggle-on" aria-pressed="true">智能降噪 · 开</button>
-  </div>
-  <p id="deviceInfo"></p>
-  <footer>
-  <span class="identity" id="engineState"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H4zM8 20h8m-4-4v4"/></svg><span>连接服务中</span></span>
-  <span id="metaInfo"></span>
-  <span class="keys"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 开始或停止　<kbd>Esc</kbd> 关闭面板</span>
-</footer>
+    <div class="formGrid">
+      <label>字号与排版<select id="fontSize">
+        <option value="sm">紧凑</option><option value="md" selected>标准</option><option value="lg">大号</option>
+      </select></label>
+      <label>阅读方式<select id="readingStyle">
+        <option value="both">双语对照</option><option value="translated">译文优先</option>
+      </select></label>
+    </div>
+    <div class="typeSample" aria-label="字幕预览">
+      <strong>发言人 1 <time>09:30</time></strong>
+      <div id="sampleSource">Please check the turnouts before the test.</div>
+      <div>请在测试前检查道岔。</div>
+    </div>
+    <p class="help">译文优先时，待译或需要核对的句子仍会显示原文。</p>
+    <footer><span class="keys"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 开始或停止　<kbd>Esc</kbd> 关闭面板</span></footer>
   </section>
   <section id="setupPane" hidden>
     <p id="setupIntro"></p>
     <fieldset id="setupFields">
       <div class="formGrid">
-        <label class="wide">默认音频来源<select name="audio_source"></select></label>
-        <p id="sourceInfo" class="help wide"></p>
+        <label class="wide hosted">默认音频来源<select name="audio_source"></select></label>
+        <p id="sourceInfo" class="help wide hosted"></p>
+        <label>电脑声音与麦克风<select name="channel_mode" id="channelMode">
+          <option value="auto">自动 · 按启动测速选择</option>
+          <option value="dual">独立识别 · 适合同声发言</option>
+          <option value="mix">合并识别 · 节省算力</option>
+        </select></label>
+        <label class="tick" style="align-self:end;min-height:36px"><input type="checkbox" name="denoise">智能降噪</label>
         <input type="hidden" name="asr_lang" value="auto">
-        <label>中英流式识别<select name="custom_asr">
+        <label class="hosted">中英流式识别<select name="custom_asr">
           <option value="auto">自动 · 优先 160 ms</option>
           <option value="x-asr-160">X-ASR · 160 ms 低延迟</option><option value="x-asr-480">X-ASR · 480 ms 低功耗</option>
         </select></label>
-        <label>翻译模式<select name="target_lang"></select></label>
-        <label>性能偏好<select name="quality_preset">
+        <label class="hosted">默认翻译方向<select name="target_lang"></select></label>
+        <label class="hosted">性能偏好<select name="quality_preset">
           <option value="fast">快速 · 低延迟</option><option value="balanced">均衡 · 推荐</option><option value="accurate">高精度 · 适合独显</option>
         </select></label>
+        <label id="termsField">术语表 · 本次服务生效<select id="glossarySel">
+          <option value="交通工程">交通工程</option><option value="none">不使用术语表</option>
+        </select></label>
         <input type="hidden" name="refine_tier" value="none">
-        <label class="tick wide"><input type="checkbox" name="denoise">智能降噪</label>
       </div>
-      <div class="checkSummary">
-        <p id="checkResult" role="status"></p>
-        <button id="checkBtn">检查设备与模型</button>
-      </div>
-      <details id="advancedSetup">
+      <details id="advancedSetup" class="hosted">
         <summary>模型、下载与存储位置</summary>
         <div class="formGrid">
           <label>离线翻译 · Hy-MT<select name="custom_tier">
             <option value="auto">根据设备自动选择</option><option value="1.8b">1.8B · 低延迟</option><option value="7b">7B · 高精度</option>
           </select></label>
-          <label class="wide">下载通道<select name="download_source">
+          <label>下载通道<select name="download_source">
             <option value="auto">自动测速</option><option value="mirror">国内镜像优先</option><option value="official">官方直连优先</option>
           </select></label>
-        <label class="wide">程序目录<span class="pathField"><input name="install_dir" spellcheck="false" aria-label="程序目录"><button data-pick="install_dir" aria-label="选择程序目录">浏览</button></span></label>
-        <label class="tick wide"><input type="checkbox" name="portable_mode">模型和会议记录保存在程序目录</label>
-        <label class="wide" id="dataRow">数据目录<span class="pathField"><input name="data_dir" spellcheck="false" aria-label="数据目录"><button data-pick="data_dir" aria-label="选择数据目录">浏览</button></span></label>
+          <label class="wide">程序目录<span class="pathField"><input name="install_dir" spellcheck="false" aria-label="程序目录"><button data-pick="install_dir" aria-label="选择程序目录">浏览</button></span></label>
+          <label class="tick wide"><input type="checkbox" name="portable_mode">模型和会议记录保存在程序目录</label>
+          <label class="wide" id="dataRow">数据目录<span class="pathField"><input name="data_dir" spellcheck="false" aria-label="数据目录"><button data-pick="data_dir" aria-label="选择数据目录">浏览</button></span></label>
+        </div>
+        <div class="toggleRow" id="folderActions">
+          <button data-folder="app">打开程序目录</button><button data-folder="exports">打开导出目录</button>
+          <button id="shortcutBtn">创建快捷方式</button>
         </div>
       </details>
     </fieldset>
+    <div id="setupCheck"></div>
   </section>
   <section id="runtimePane" hidden>
-    <p id="runtimeState"></p>
-    <p id="modelInfo" class="help"></p>
-    <div class="toggleRow">
-      <button data-folder="exports">导出目录</button><button data-folder="app">程序目录</button>
-      <button id="shortcutBtn">创建快捷方式</button>
+    <div class="serviceLine">
+      <span class="identity" id="engineState"><span>连接服务中</span></span>
+      <span id="metaInfo"></span>
     </div>
-    <h3>运行详情</h3>
-    <pre id="logs"></pre>
-    <p class="help">关闭最后一个字幕窗口会停止收音并退出。修复会检查并补齐本地运行环境。</p>
+    <p id="runtimeState"></p>
+    <div id="runtimeCheck">
+      <div id="diagnostics">
+        <div id="checkResult" role="status"></div>
+        <p id="deviceInfo" class="help"></p>
+        <button id="checkBtn" class="hosted">重新检查</button>
+      </div>
+    </div>
+    <details class="hosted"><summary>运行详情</summary><pre id="logs"></pre></details>
+    <p class="help hosted">关闭最后一个字幕窗口将停止收音并退出。修复会检查并补齐本地运行环境。</p>
   </section>
   </div>
   <div id="progress" role="status" hidden><p id="progressText"></p><progress id="progressBar" max="100"></progress></div>
@@ -502,10 +516,8 @@ const btn = document.getElementById('btn');
 const dot = document.getElementById('dot');
 const statusEl = document.getElementById('status');
 const sourceSel = document.getElementById('source');
-const asrLangSel = document.getElementById('asrLang');
 const targetLangSel = document.getElementById('targetLang');
 const fontSel = document.getElementById('fontSize');
-const denoiseBtn = document.getElementById('denoiseBtn');
 const scrollLockBtn = document.getElementById('scrollLockBtn');
 const liveBar = document.getElementById('liveBar');
 const liveBarText = document.getElementById('liveBarText');
@@ -545,7 +557,7 @@ let stopping = false;
 const managed = !!document.querySelector('meta[name="caption-host"]');
 let hostState = null, autoPending = false, requesting = false, finishDrain = null;
 let appliedSource = sourceSel.value;
-let selectedRecognition = asrLangSel.value, engineChanging = false;
+let currentHealth = null;
 const desktopRunning = () => managed && ['starting','recording','stopping'].includes(hostState?.audio);
 let stopTimer = null;
 let mtDegraded = false;
@@ -820,10 +832,13 @@ function changeReadingLayout(fn) {
 
 const translationBtn = byId('translationBtn');
 function preferTranslation(on) {
+  byId('readingStyle').value = on ? 'translated' : 'both';
+  byId('sampleSource').hidden = on;
   translationBtn.setAttribute('aria-pressed', String(on));
   translationBtn.classList.toggle('toggle-on', on);
   stage.classList.toggle('translation-first', on);
 }
+byId('readingStyle').onchange = e => changeReadingLayout(() => preferTranslation(e.target.value === 'translated'));
 preferTranslation(false);
 translationBtn.addEventListener('click', () => {
   const on = translationBtn.getAttribute('aria-pressed') !== 'true';
@@ -1650,12 +1665,11 @@ function capturing() {
 
 function updateControls() {
   const notReady = managed && hostState?.phase !== 'ready';
-  const locked = notReady || busy || stopping || engineChanging || hostState?.audio === 'stopping';
+  const locked = notReady || busy || stopping || hostState?.audio === 'stopping';
   btn.disabled = locked || requesting || ws?.readyState === WebSocket.CONNECTING;
   sourceSel.disabled = locked;
   byId('splitBtn').disabled = locked || requesting;
-  asrLangSel.disabled = notReady || engineChanging;
-  byId('channelMode').disabled = notReady || engineChanging || capturing() || !!watchWs || stopping;
+  byId('channelMode').disabled = capturing() || !!watchWs || stopping;
   targetLangSel.disabled = exportBtn.disabled = clearBtn.disabled = notReady;
 }
 
@@ -1757,7 +1771,7 @@ sourceSel.addEventListener('change', () => {
 });
 
 btn.addEventListener('click', async () => {
-  if (busy || stopping || engineChanging) return;
+  if (busy || stopping) return;
   autoPending = false;
   if (desktopRunning()) {
     await runTransition({drain:true, run:() => {}});
@@ -1825,11 +1839,9 @@ function pushConfig(patch) {
         body: JSON.stringify(patch),
       });
       if (!r.ok) throw new Error((await r.json().catch(()=>({}))).error || '');
-      if (patch.asr_model) selectedRecognition = patch.asr_model;
       byId('settingsMsg').textContent = '';
     } catch (err) {
-      if (patch.asr_model) asrLangSel.value = selectedRecognition;
-      const message = (patch.asr_model || patch.channel_mode) && err.message ? err.message : '设置保存失败，请检查字幕服务或重新打开页面。';
+      const message = err.message || '设置保存失败，请检查字幕服务或重新打开页面。';
       if (settingsPanel.open) byId('settingsMsg').textContent = message;
       else notice(message);
     } finally {
@@ -1839,35 +1851,15 @@ function pushConfig(patch) {
   });
 }
 
-byId('channelMode').addEventListener('change', e => pushConfig({channel_mode: e.target.value}));
-
-asrLangSel.addEventListener('change', () => {
-  if (capturing() || watchWs || stopping) {
-    asrLangSel.value = selectedRecognition;
-    notice('请先停止收音，再切换识别引擎。');
-    return;
-  }
-  engineChanging = true;
-  updateControls();
-  setStatus('正在切换识别档位…', false);
-  pushConfig({asr_model: asrLangSel.value});
-  configQueue.then(() => {
-    engineChanging = false;
-    updateControls();
-    if (!capturing()) setStatus('已就绪', false);
-  });
-});
+if (!managed) {
+  byId('channelMode').onchange = e => pushConfig({channel_mode:e.target.value});
+  document.querySelector('[name=denoise]').onchange = e => pushConfig({denoise:e.target.checked,agc:e.target.checked});
+}
 
 targetLangSel.addEventListener('change', () => {
   pushConfig({ target_lang: targetLangSel.value });
 });
 
-denoiseBtn.addEventListener('click', () => {
-  denoiseEnabled = !denoiseEnabled;
-  denoiseBtn.textContent = denoiseEnabled ? '智能降噪 · 开' : '智能降噪 · 关';
-  denoiseBtn.className = denoiseEnabled ? 'toggle-on' : 'secondary';
-  pushConfig({ denoise: denoiseEnabled, agc: denoiseEnabled });
-});
 
 
 let exportFilenameDirty = false;
@@ -2065,31 +2057,27 @@ async function pollHealth() {
     if (!r.ok) throw new Error();
     const h = await r.json();
     if (seq !== healthSequence) return;
+    currentHealth = h;
     byId('engineState').querySelector('span').textContent = h.engine ? '服务就绪' : '引擎启动中';
     const speed = h.asr_rtf ? ' · 识别 1 秒音频耗时约 ' + h.asr_rtf.toFixed(2) + ' 秒' : '';
     const channels = h.dual_enabled ? '双路独立' : '双路合并';
-    byId('deviceInfo').textContent = 'X-ASR ' + (h.asr_model === 'x-asr-480' ? '480' : '160')
-      + ' ms / CPU' + speed + (h.channel_mode ? ' · ' + channels : '')
+    byId('deviceInfo').textContent = (managed ? '识别 CPU' : 'X-ASR ' + (h.asr_model === 'x-asr-480' ? '480' : '160') + ' ms / CPU')
+      + speed + (h.channel_mode ? ' · ' + channels : '')
       + (h.mt_acceleration ? ' · 翻译 ' + h.mt_acceleration : '');
     applyJournalRevision(h.journal_revision);
     desktopAudio = h.desktop_audio;
     updateDesktopStatus();
     if (appliedConfig !== configSequence) return;
-    if (h.channel_mode) byId('channelMode').value = h.channel_mode;
+    if (!managed && h.channel_mode) byId('channelMode').value = h.channel_mode;
     setMtDegraded(h.mt_degraded);
-    if (!engineChanging && [...asrLangSel.options].some(o => o.value === h.asr_model)) {
-      asrLangSel.value = selectedRecognition = h.asr_model;
-    }
     if (h.target !== targetLangSel.value && ['英语', '简体中文', '双语互译', '不翻译'].includes(h.target)) {
       targetLangSel.value = h.target;
     }
     syncGlossaryOptions(h.glossaries, h.glossary);
     if (typeof h.denoise === 'boolean') {
       denoiseEnabled = h.denoise;
-      denoiseBtn.textContent = denoiseEnabled ? '智能降噪 · 开' : '智能降噪 · 关';
-      denoiseBtn.className = denoiseEnabled ? 'toggle-on' : 'secondary';
+      if (!managed) setup.denoise.checked = denoiseEnabled;
     }
-    denoiseBtn.setAttribute('aria-pressed', String(denoiseEnabled));
     const tags = [h.glossary && h.glossary !== 'none' ? h.glossary_name || h.glossary : '',
                   denoiseEnabled ? '智能降噪' : ''];
     metaInfo.textContent = tags.filter(Boolean).join('  ·  ');
@@ -2165,23 +2153,55 @@ function fillForm() {
   updateForm();
 }
 
-function describeModels(models, target) {
-  const mt = target === '不翻译' ? '翻译关闭' : 'Hy-MT3 ' + models.tier.toUpperCase() + ' Q4_K_M';
-  return ['X-ASR ' + (models.asr_model === 'x-asr-480' ? '480' : '160') + ' ms', mt].join(' · ');
+function showProbe(p, target) {
+  const output = byId('checkResult');
+  function heading(title) {
+    const h = document.createElement('h3');
+    h.textContent = title;
+    output.appendChild(h);
+  }
+  function row(label, name, status) {
+    const item = document.createElement('div');
+    item.className = 'modelRow';
+    for (const text of [label,name,status]) {
+      const span = document.createElement('span');
+      span.textContent = text;
+      item.appendChild(span);
+    }
+    item.lastChild.className = status === '已就绪' ? 'readyStatus' : 'pendingStatus';
+    output.appendChild(item);
+  }
+  const live = managed && hostState?.phase === 'ready' && pane === 'runtime' ? currentHealth : null;
+  const model = live?.asr_model || p.asr_model;
+  const missing = p.missing || [];
+  const available = (ok,part) => (ok ?? (p.ready || !missing.includes(part))) ? '已就绪' : '待补齐';
+  output.replaceChildren();
+  heading('模型');
+  row('语音识别','X-ASR ' + (model === 'x-asr-480' ? '480' : '160') + ' ms',
+      live ? (live.engine ? '已就绪' : '启动中') : available(p.asr_ready,'语音模型'));
+  row('离线翻译','Hy-MT3 ' + p.tier.toUpperCase() + ' Q4_K_M',
+      (live?.target || target) === '不翻译' ? '已关闭' : live?.mt_degraded ? '暂不可用'
+      : available(p.mt_ready && !missing.includes('翻译引擎') || (p.mt_ready == null && p.ready),'翻译模型'));
+  heading('电脑配置');
+  const hw = document.createElement('p');
+  hw.textContent = p.hardware + (p.free_gb == null ? '' : ' · 可用空间 ' + Math.floor(p.free_gb) + ' GB');
+  output.appendChild(hw);
+  if (missing.length) {
+    const note = document.createElement('p');
+    note.textContent = '待补齐　' + missing.join('、');
+    output.appendChild(note);
+  }
 }
 
 async function probeSetup() {
   const seq = ++probeSequence;
   const output = byId('checkResult');
+  const prefs = pane === 'runtime' ? hostState.form : getForm();
   byId('checkBtn').disabled = true;
   output.textContent = '正在检测本机设备和离线模型…';
   try {
-    const p = await appRequest('probe',getForm());
-    if (probeSequence !== seq) return;
-    const storage = p.free_gb == null ? '' : ' · 可用空间 ' + Math.floor(p.free_gb) + ' GB';
-    output.textContent = describeModels(p, setup.target_lang.value)
-      + (p.ready ? ' · 已就绪' : '\n将补齐' + p.missing.join('、'))
-      + '\n' + p.hardware + storage;
+    const p = await appRequest('probe',prefs);
+    if (probeSequence === seq) showProbe(p,prefs.target_lang);
   } catch (e) {
     if (probeSequence === seq) output.textContent = e.message;
   } finally {
@@ -2195,31 +2215,33 @@ function refreshSettings() {
   const canRead = !managed || hostState?.phase === 'ready';
   byId('settingsTitle').textContent = initial ? '首次使用 · 配置实时字幕' : '字幕设置';
   byId('settingsClose').hidden = !canRead;
-  byId('settingTabs').hidden = !managed || initial;
+  byId('settingTabs').hidden = initial;
   for (const tab of byId('settingTabs').children) {
     const key = tab.dataset.pane;
     tab.setAttribute('aria-pressed', String(key === pane));
     tab.disabled = key === 'reading' && !canRead;
     byId(key + 'Pane').hidden = key !== pane;
   }
-  byId('clearBtn').hidden = pane !== 'reading';
-  byId('exitBtn').hidden = !managed || pane === 'reading';
-  byId('applyBtn').hidden = pane !== 'setup';
-  byId('settingsDone').hidden = pane === 'setup' || !canRead;
-  byId('repairBtn').hidden = pane !== 'runtime' && !(pane === 'setup' && hostState?.phase === 'failed');
+  byId('clearBtn').hidden = pane !== 'runtime' || !canRead;
+  byId('exitBtn').hidden = !managed || (pane !== 'runtime' && canRead);
+  byId('applyBtn').hidden = !managed || pane !== 'setup';
+  byId('settingsDone').hidden = (managed && pane === 'setup') || !canRead;
+  byId('repairBtn').hidden = !managed || (pane !== 'runtime' && !(pane === 'setup' && hostState?.phase === 'failed'));
   if (!managed || !hostState) return;
+  const checkParent = byId(initial ? 'setupCheck' : 'runtimeCheck');
+  if (byId('diagnostics').parentElement !== checkParent) checkParent.appendChild(byId('diagnostics'));
+  byId('termsField').hidden = !canRead;
+  byId('folderActions').hidden = initial;
   byId('setupIntro').textContent = initial
-    ? '选择会议音源和语言，保存后会检查本地模型并启动字幕。下次打开直接进入会议。'
-    : '这里设置启动默认值。本场临时切换音源、识别档位或翻译方向，请用顶部菜单。';
+    ? '选择音源和翻译方向，保存后自动启动字幕。'
+    : '保存后重启字幕。更改双路识别前请先停止收音。';
   byId('exitBtn').disabled = hostState.phase === 'installing';
   byId('setupFields').disabled = byId('applyBtn').disabled = byId('repairBtn').disabled = waiting;
   byId('progress').hidden = !waiting && !['failed','setup'].includes(hostState.phase) || !hostState.message;
   byId('progressText').textContent = hostState.message;
   byId('progressBar').hidden = hostState.phase !== 'installing';
   byId('progressBar').value = hostState.progress;
-  byId('runtimeState').textContent = [hostState.message,hostState.audio_message].filter(Boolean).join(' · ');
-  const m = hostState.models;
-  byId('modelInfo').textContent = m?.asr_model ? describeModels(m, hostState.form.target_lang) + '\n' + hostState.form.install_dir : '';
+  byId('runtimeState').textContent = [canRead ? '' : hostState.message,hostState.audio_message].filter(Boolean).join(' · ');
   const log = hostState.logs.join('\n') || hostState.message || '等待启动';
   if (byId('logs').textContent !== log) {
     byId('logs').textContent = log;
@@ -2236,7 +2258,8 @@ function showSettings(desired = 'reading') {
   refreshSettings();
   if (!settingsPanel.open) settingsPanel.showModal();
   settingsPanel.querySelector('.settingBody').scrollTop = 0;
-  if (pane === 'setup' && !byId('checkResult').textContent && !byId('setupFields').disabled) probeSetup();
+  if (managed && (pane === 'runtime' || (pane === 'setup' && !hostState.configured)) &&
+      !byId('setupFields').disabled) probeSetup();
 }
 
 function saveSetup(repair) {
@@ -2267,10 +2290,11 @@ function bindSettings() {
   settingsPanel.oncancel = e => { if (hostState?.phase !== 'ready') e.preventDefault(); };
   byId('settingTabs').onclick = e => { if (e.target.dataset.pane) showSettings(e.target.dataset.pane); };
   byId('setupFields').oninput = e => {
+    if (e.target === glossarySel) return;
     // A manual model choice always wins, including after a preset change.
     ++probeSequence;
     byId('checkBtn').disabled = false;
-    byId('checkResult').textContent = '选项已修改，保存前可重新检查设备与模型。';
+    byId('checkResult').textContent = '选项已修改，可重新检查。';
     updateForm();
   };
   byId('checkBtn').onclick = probeSetup;
@@ -2328,7 +2352,7 @@ function acceptHost(state) {
       journalRevision = null;
     }
     setSource(state.form.audio_source === 'agent_mix' ? 'agent' : state.form.audio_source);
-    asrLangSel.value = selectedRecognition = state.models?.asr_model || state.form.custom_asr || 'x-asr-160';
+    currentHealth = null;
     targetLangSel.value = state.form.target_lang;
     if (settingsPanel.open) fillForm();
   }
@@ -2421,6 +2445,9 @@ async function launch() {
       notice('本地应用未连接，请重新打开实时字幕。');
     }
   } else {
+    document.querySelectorAll('.hosted').forEach(el => el.hidden = true);
+    byId('setupIntro').textContent = '当前服务即时生效。更改双路识别前请先停止收音。';
+    byId('settingTabs').onclick = e => { if (e.target.dataset.pane) showSettings(e.target.dataset.pane); };
     const raw = pageQuery.get('source');
     const src = raw === 'tab' ? 'mix' : raw;
     setSource(['mic','mix','agent'].includes(src) ? src : sourceSel.value);

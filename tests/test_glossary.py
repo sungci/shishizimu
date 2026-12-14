@@ -41,6 +41,27 @@ class TestGlossaryModule(unittest.TestCase):
             self.assertEqual(items[1]["name"], "桥梁专项")
             self.assertEqual(items[1]["count"], 1)
 
+    def test_rail_variants_and_context(self):
+        entries = glossary.load_glossary_file(ROOT / "glossaries" / "交通工程.txt")["entries"]
+        for text, term in (("Turnouts", "道岔"), ("catenary", "接触网"),
+                           ("overhead-contact systems", "接触网"), ("H S R", "高速铁路"),
+                           ("ballastless-tracks", "无砟轨道"), ("railroad ties", "轨枕"),
+                           ("track irregularities", "轨道不平顺")):
+            with self.subTest(text=text):
+                hits = glossary.match_terms_for_text(text, entries, "简体中文")
+                self.assertEqual([e["src"] for e in hits], [term])
+        for text in ("electoral turnout", "voter turnout", "turnoutscore", "HSR2"):
+            self.assertFalse(glossary.match_terms_for_text(text, entries, "简体中文"), text)
+        hits = glossary.match_terms_for_text("Tunnels and tunnel inverts", entries, "中文")
+        self.assertEqual({e["src"] for e in hits}, {"隧道", "隧道仰拱"})
+        hits = glossary.match_terms_for_text("Switches, turnouts and track crossings", entries, "中文")
+        self.assertEqual({e["src"] for e in hits}, {"转辙器", "道岔", "轨道交叉"})
+        self.assertFalse(glossary.match_terms_for_text("Network switches", entries, "中文"))
+        self.assertFalse(glossary.standalone_term("HSR", ()))
+        self.assertEqual(glossary.corrected_input("无渣轨道", ()), "无渣轨道")
+        self.assertFalse(glossary.missing_translation("请检查轨枕", "Inspect the railroad ties.", "英语", entries))
+
+
     def test_bidirectional_sentence_matching_and_length_cap(self):
         loaded = glossary.load_glossary_file(ROOT / "glossaries" / "交通工程.txt")
         entries = loaded["entries"]

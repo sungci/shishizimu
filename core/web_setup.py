@@ -18,6 +18,7 @@ _OPTIONS = {
     "asr_lang": ("识别语言", "auto", ("auto",)),
     "target_lang": ("翻译语言", "简体中文", ("双语互译", "简体中文", "英语", "不翻译")),
     "audio_source": ("音源", "agent_mix", tuple(dict(portable.AUDIO_SOURCE_CHOICES))),
+    "channel_mode": ("双路识别", "auto", ("auto", "dual", "mix")),
     "refine_tier": ("润色模型", "none", ("none",)),
     "download_source": ("下载通道", "auto", tuple(dict(portable.DOWNLOAD_SOURCE_CHOICES))),
 }

@@ -9,6 +9,7 @@ import io
 import os
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -325,94 +326,137 @@ def _english_variants(dst: str) -> list[str]:
     return [v for v in variants if len(v) >= 2]
 
 
-def _match_en_phrase(phrase: str, text_low: str) -> int:
-    """在英文文本中精确边界匹配英文短语，返回命中位置或 -1。"""
-    key = phrase.strip().lower()
-    if len(key) < 2 or key not in text_low:
-        return -1
-    if _ASCII_RE.match(key):
-        m = re.search(rf"(?<![A-Za-z0-9]){re.escape(key)}(?![A-Za-z0-9])", text_low)
-        return m.start() if m else -1
-    return text_low.find(key)
+# Only extend a known bilingual pair. A custom dictionary can override its meaning.
+_ALIASES = {
+    ("接触网", "Overhead contact system (OCS)"): ("catenary", "overhead catenary system", "overhead contact line"),
+    ("高速铁路", "High-speed railway (HSR)"): ("high speed rail", "high speed railroad"),
+    ("轨枕", "Sleeper"): ("railway sleeper", "railroad tie", "cross tie", "crosstie"),
+    ("无砟轨道", "Ballastless track"): ("slab track", "ballast less track"),
+    ("道岔", "Turnout"): ("railway turnout", "railroad turnout"),
+    ("轨距", "Track gauge"): ("rail gauge",),
+}
+_ASR_FORMS = {"无渣轨道": "无砟轨道", "无碴轨道": "无砟轨道", "有碴轨道": "有砟轨道",
+              "隧道仰供": "隧道仰拱", "隧道仰弓": "隧道仰拱"}
+_GAP = re.compile(r"[\s‐‑‒–—−-]+")
+_SEPARATED = re.compile(r"(?<![a-z0-9])(?:[a-z][. ]+){1,5}[a-z](?![a-z0-9])", re.I)
 
 
-def match_terms_for_text(
-    source_text: str,
-    entries: Sequence[dict[str, str]],
-    target_lang: str = "英语",
-    *,
-    max_terms: int = 12,
-) -> list[dict[str, str]]:
-    """从术语表中筛选与当前句子相关的词条（最长匹配优先，控制上下文长度）。
+def _normalize(text):
+    text = _GAP.sub(" ", text.lower()).strip()
+    return _SEPARATED.sub(lambda m: re.sub(r"[. ]", "", m[0]), text)
 
-    - 翻译为中文（`简体中文` / `中文`）时优先按英文 `dst` 匹配；若未命中也回退检查 `src`。
-    - 翻译为外语（`英语` 等）时按源词 `src` 匹配，兼容混合中英文原句里的术语。
-    """
-    text = (source_text or "").strip()
-    if not text or not entries or max_terms <= 0:
+
+@lru_cache(maxsize=2048)
+def _forms(src, dst):
+    variants = set(_english_variants(dst))
+    variants.update(_ALIASES.get((src, dst), ()))
+    forms = set()
+    for raw in variants:
+        key = _normalize(raw)
+        forms.add(key)
+        if raw.isupper() or not key[-1:].isalpha() or key.endswith(("ss", "ics")):
+            continue
+        if re.search(r"[^aeiou]y$", key):
+            forms.add(key[:-1] + "ies")
+        elif key.endswith(("ch", "sh", "x", "z")):
+            forms.add(key + "es")
+        elif not key.endswith("s"):
+            forms.add(key + "s")
+    return frozenset(forms)
+
+
+def corrected_input(text, entries):
+    """Only repair allowlisted ASR variants in the translation copy."""
+    if entries and any(key in text for key in _ASR_FORMS):
+        enabled = {e["src"] for e in entries}
+        for heard, term in _ASR_FORMS.items():
+            if term in enabled and heard not in enabled:
+                text = text.replace(heard, term)
+    return text
+
+
+def _positions(key, text, *, boundary):
+    pos = text.find(key)
+    while pos >= 0:
+        end = pos + len(key)
+        left, right = text[max(0,pos-1):pos], text[end:end+1]
+        if not boundary or not any(c.isascii() and c.isalnum() for c in (left, right)):
+            if key not in ("turnout", "turnouts") or not text[:pos].endswith(("voter ", "electoral ", "election ")):
+                yield pos
+        pos = text.find(key, pos + 1)
+
+
+def match_terms_for_text(source_text, entries, target_lang="英语", *, max_terms=12):
+    """Prefer the requested direction, then the longest non-overlapping matches."""
+    if not source_text or not entries or max_terms <= 0:
         return []
-
-    text_low = text.lower()
-    to_zh = (target_lang or "").strip() in _CLEAN_ZH_TGT
-    candidates: list[tuple[int, int, int, int, dict[str, str]]] = []
-
-    for idx, entry in enumerate(entries):
-        src = entry.get("src", "").strip()
-        dst = entry.get("dst", "").strip()
+    text = _normalize(corrected_input(source_text, entries))
+    to_zh = target_lang in _CLEAN_ZH_TGT
+    candidates = []
+    for i, e in enumerate(entries):
+        src, dst = e["src"], e["dst"]
         if not src or not dst:
             continue
-
-        best_span_len = 0
-        best_pos = 10**9
-        matched_side = 0  # 0 = primary direction, 1 = secondary fallback
-
-        if to_zh:
-            for variant in _english_variants(dst):
-                pos = _match_en_phrase(variant, text_low)
-                if pos >= 0 and len(variant) > best_span_len:
-                    best_span_len = len(variant)
-                    best_pos = pos
-            if best_span_len == 0 and len(src) >= 2 and src.lower() in text_low:
-                best_span_len = len(src)
-                best_pos = text_low.find(src.lower())
-                matched_side = 1
-        else:
-            if src in text:
-                best_span_len = len(src)
-                best_pos = text.find(src)
-            elif _ASCII_RE.match(src):
-                pos = _match_en_phrase(src, text_low)
-                if pos >= 0:
-                    best_span_len = len(src)
-                    best_pos = pos
-            if best_span_len == 0:
-                for variant in _english_variants(dst):
-                    if _ASCII_RE.match(variant) and len(variant) >= 3:
-                        pos = _match_en_phrase(variant, text_low)
-                        if pos >= 0 and len(variant) > best_span_len:
-                            best_span_len = len(variant)
-                            best_pos = pos
-                            matched_side = 1
-
-        if best_span_len > 0:
-            candidates.append((matched_side, -best_span_len, best_pos, idx, entry))
-
-    candidates.sort(key=lambda item: item[:4])
-    selected: list[dict[str, str]] = []
-    covered_spans: list[tuple[int, int]] = []
-
-    for _side, neg_len, pos, _idx, entry in candidates:
-        span_len = -neg_len
-        span = (pos, pos + span_len)
-        # 若该命中完全被已选更长术语覆盖，则跳过，把名额留给其他独立术语
-        if any(c_start <= span[0] and span[1] <= c_end and (c_end - c_start) > span_len for c_start, c_end in covered_spans):
+        if to_zh and src == "转辙器" and dst == "Railway switch":
+            # A switch alone could be an electrical or network device.
+            for m in re.finditer(r"\bswitch(?:es)?\b(?=\s*(?:,|and|or)\s*turnouts?\b)", text):
+                candidates.append((False, -len(m[0]), m.start(), i, m[0]))
+        for key in _forms(src, dst):
+            if key and key in text and (to_zh or len(key) >= 3):
+                for pos in _positions(key, text, boundary=True):
+                    candidates.append((not to_zh, -len(key), pos, i, key))
+        key = src.lower()
+        if key in text:
+            for pos in _positions(key, text, boundary=key.isascii()):
+                candidates.append((to_zh, -len(key), pos, i, key))
+    selected, occupied, seen = [], [], set()
+    for secondary, neg_len, pos, idx, key in sorted(candidates):
+        end = pos - neg_len
+        if any(start < end and pos < stop for start, stop in occupied):
             continue
+        occupied.append((pos, end))
+        if idx in seen:
+            continue
+        seen.add(idx)
+        entry = entries[idx]
+        if to_zh and not secondary and _normalize(entry["dst"]) != key:
+            entry = dict(entry, matched=key)
         selected.append(entry)
-        covered_spans.append(span)
         if len(selected) >= max_terms:
             break
-
     return selected
+
+
+def standalone_term(source, entries):
+    """An isolated known railway term can bypass the general acronym filter."""
+    key = _normalize(source.strip(" \t\n.。!?！？"))
+    if not entries or not key or not key.isascii() or len(key) > 80:
+        return ""
+    if key in ("api", "usb", "cpu", "gpu", "sdk", "it", "ip", "ai"):
+        return ""
+    hits = {e["src"] for e in entries if key in _forms(e["src"], e["dst"])}
+    return hits.pop() if len(hits) == 1 else ""
+
+
+def missing_translation(source, translation, target, entries):
+    """A discrepancy is a reading hint. Never rewrite a model's complete sentence."""
+    to_zh = target in _CLEAN_ZH_TGT
+    output = _normalize(translation)
+    for e in match_terms_for_text(source, entries, target):
+        src, dst = e["src"], e["dst"]
+        if to_zh:
+            if src in source or src in translation:
+                continue
+            if src == "高速铁路" and "高铁" in translation:
+                continue
+            if src == "轨道" and "轨" in translation:
+                continue
+            return src
+        if src in corrected_input(source, entries) and not any(
+                key in output and next(_positions(key, output, boundary=True), None) is not None
+                for key in _forms(src, dst)):
+            return dst
+    return ""
 
 
 def format_terms_prompt(
@@ -430,7 +474,7 @@ def format_terms_prompt(
         if not src or not dst:
             continue
         if to_zh:
-            lines.append(f"{dst} 翻译成 {src}")
+            lines.append(f"{entry.get('matched', dst)} 翻译成 {src}")
         else:
             lines.append(f"{src} 翻译成 {dst}")
     if not lines:

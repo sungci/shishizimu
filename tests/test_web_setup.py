@@ -19,6 +19,7 @@ class TestWebSetup(unittest.TestCase):
             "quality_preset": "fast", "custom_asr": "x-asr-160", "custom_tier": "auto",
             "asr_lang": "auto", "target_lang": "简体中文", "denoise": True,
             "audio_source": "agent_mix", "refine_tier": "none", "download_source": "auto",
+            "channel_mode": "auto",
         }
         self.hw = Hardware(32, "RTX 4060", 8, 16, "win32")
         self.report = portable.EnvironmentReport(

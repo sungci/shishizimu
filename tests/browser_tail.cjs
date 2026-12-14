@@ -97,19 +97,13 @@ async function run() {
       await render([{...opening,text:'使用 API',same_lang:true,translation:''}]);
       assert.equal((await read()).rows[0].dst,'');
     }
-    await page.selectOption('#asrLang','x-asr-480');
-    await page.evaluate(()=>configQueue);
-    assert.equal(config.asr_model,'x-asr-480');
-    await page.evaluate(()=>{watchWs={readyState:1};});
-    await page.selectOption('#asrLang','x-asr-160');
-    assert.equal(await page.inputValue('#asrLang'),'x-asr-480');
-    assert.equal(config.asr_model,'x-asr-480');
-    await page.evaluate(()=>{watchWs=null;});
+    assert.equal(await page.locator('#asrLang').count(),0);
+    assert.equal(await page.locator('header select').count(),2);
     await page.selectOption('#targetLang','英语');
     await page.evaluate(()=>configQueue);
     assert.equal(config.target_lang,'英语');
     assert.deepEqual(failures, []);
-    console.log('Caption 2.0 replay passed for all widths, hidden drafts, sparse updates, eight speakers and profile controls.');
+    console.log('Caption 2.1 replay passed for all widths, hidden drafts, sparse updates, eight speakers and language controls.');
   } finally {
     await browser.close();
   }

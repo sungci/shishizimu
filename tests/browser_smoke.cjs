@@ -73,7 +73,7 @@ async function run() {
           if (text + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 18 > select.clientWidth)
             out.push(select.id+' clipped at '+innerWidth);
         }
-        if (controls.length !== 6 || controls.some(r=>!r.width || r.bottom>bar.bottom || r.top<0)) out.push('missing top control');
+        if (controls.length !== 5 || controls.some(r=>!r.width || r.bottom>bar.bottom || r.top<0)) out.push('missing top control');
         if (innerWidth>=840 && Math.max(...controls.map(r=>r.top)) - Math.min(...controls.map(r=>r.top))>3) out.push('toolbar wrapped');
         if (controls.some((a,i)=>controls.slice(i+1).some(b=>a.left<b.right && b.left<a.right && a.top<b.bottom && b.top<a.bottom))) out.push('toolbar overlap');
         if (!document.querySelector('.notice:not([hidden])') && Math.abs(byId('stage').getBoundingClientRect().bottom-innerHeight)>1) out.push('space below captions');
@@ -90,8 +90,10 @@ async function run() {
       await checkBounds();
       if (width===911) {
         await shot('settings');
-        assert.equal(await page.locator('#settingTabs').isVisible(),false);
+        assert.equal(await page.locator('#readingPane select').count(),2);
+        assert.equal(await page.locator('#readingPane #glossarySel,#readingPane #channelMode,#asrLang').count(),0);
       }
+      await page.click('[data-pane=runtime]');
       await page.click('#clearBtn');
       assert.equal(await page.evaluate(()=>document.activeElement.textContent),'取消');
       await page.keyboard.press('Escape');
@@ -278,6 +280,7 @@ async function run() {
     assert.equal(await page.getByText('15 km').getAttribute('data-warning'),null);
     await page.click('#translationBtn');
     await page.click('#settingsBtn');
+    await page.click('[data-pane=runtime]');
     await page.click('#clearBtn');
     await page.click('#confirmClear');
     await page.locator('#settingsPanel').waitFor({state:'hidden',timeout:3000});
@@ -385,6 +388,7 @@ async function run() {
       install_dir:'D:\\实时字幕',data_dir:'D:\\实时字幕',portable_mode:true,quality_preset:'fast',
       custom_asr:'x-asr-160',custom_tier:'auto',asr_lang:'auto',target_lang:'双语互译',
       audio_source:'agent_mix',denoise:true,refine_tier:'none',download_source:'auto',
+      channel_mode:'auto',
     };
     const state = {
       phase:'setup',configured:false,port:0,progress:0,message:'',audio:'idle',audio_message:'',
@@ -436,8 +440,7 @@ async function run() {
     await page.locator('#checkResult').filter({hasText:'已就绪'}).waitFor();
     const details = await page.locator('#checkResult').textContent();
     for (const text of ['X-ASR 160 ms','Hy-MT3 1.8B Q4_K_M','RTX 4060']) assert.ok(details.includes(text));
-    const noMt = await page.evaluate(() => describeModels(hostState.models, '不翻译'));
-    assert.ok(noMt.includes('翻译关闭') && !noMt.includes('Hy-MT3'));
+    assert.equal(await page.locator('#setupPane #channelMode, #setupPane [name=denoise]').count(),2);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#settingsPanel').isVisible(),true);
     assert.equal(starts,0);
@@ -514,13 +517,24 @@ async function run() {
     assert.equal(stops,0);
     await page.click('#settingsBtn');
     await page.click('[data-pane=setup]');
-    await page.locator('#checkResult').filter({hasText:'已就绪'}).waitFor();
+    assert.equal(await page.locator('#setupPane #checkResult').count(),0);
     await shot('05-preferences');
     await page.click('#applyBtn');
     assert.equal(stops,0);
     assert.equal(posted,1);
     await page.click('#settingsBtn');
     await page.click('[data-pane=runtime]');
+    await page.locator('#runtimePane #checkResult').filter({hasText:'RTX 4060'}).waitFor();
+    await page.evaluate(()=>showProbe({...hostState.models,hardware:'CPU 8 线程',mt_ready:false,asr_ready:true,missing:['翻译模型']},'简体中文'));
+    assert.match(await page.locator('#checkResult').textContent(),/待补齐/);
+    assert.equal(await page.locator('#runtimeState').textContent(),'');
+    for(const size of [{width:390,height:640},{width:852,height:697}]){
+      await page.setViewportSize(size);
+      await checkBounds();
+    }
+    assert.equal(await page.locator('#runtimePane [data-folder]').count(),0);
+    await page.click('#checkBtn');
+    await page.locator('#checkResult').filter({hasText:'RTX 4060'}).waitFor();
     await shot('06-runtime');
     await page.click('#repairBtn');
     await page.waitForSelector('#switchPanel');

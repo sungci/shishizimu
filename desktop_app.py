@@ -273,7 +273,8 @@ class DesktopApp:
         env.update(ASR_LANG="auto", ASR_REFINE="0", REFINE_TIER="none", REFINE_URL="")
         profile = cfg.get("custom_asr")
         env["ASR_AUTO"] = "1" if profile == "auto" else "0"
-        env["ASR_TWO_INPUTS"] = "0" if cfg.get("audio_source") == "mic" else "1"
+        env["ASR_TWO_INPUTS"] = "0" if cfg.get("audio_source") == "mic" or cfg.get("channel_mode") == "mix" else "1"
+        env["CHANNEL_MODE"] = cfg.get("channel_mode", "auto")
         env["PYTHONNOUSERSITE"] = "1"
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         env.pop("PYTHONPATH", None)

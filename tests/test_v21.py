@@ -37,6 +37,7 @@ class Deployment(unittest.TestCase):
 
     def test_capture_does_not_collapse_two_tracks(self):
         self.assertTrue(hasattr(audio_agent, "capture_stereo"))
+        self.enterContext(patch.object(audio_agent, "np", np))
         sys = Mock()
         mic = Mock()
         sys.record.return_value = np.array([.25, .5, .75])
@@ -74,6 +75,43 @@ class Streaming(unittest.IsolatedAsyncioTestCase):
         srv._update_frame(s, srv._prepare_frame(s, {"lines": list(rows)}))
         srv.schedule_translations(s.active_frame(), s, speech_offset=s.fixed_speech)
         return s.latest_payload["lines"]
+
+    async def test_sentence_survives_both_splitters(self):
+        for text in ("今天上午我们一起讨论本月的销售情况，首先请大家看一下屏幕上的表格，然后再讨论未来的销售计划。",
+                     "After the technical meeting with all of the engineers, we should check the turnouts and review the timetable.",
+                     "Please check the track; then check the tunnel!"):
+            with self.subTest(text=text):
+                self.assertEqual(online_asr.clause_end(text), len(text))
+                self.assertFalse(online_asr.clause_end(text[:-1]))
+                payload = {"lines":[self.row(text, True)]}
+                self.srv.postprocess_payload(payload)
+                self.assertEqual(len(payload["lines"]), 1)
+        stream = online_asr._Transcript()
+        stream.advance("After the meeting,", bytes(32000))
+        pause = stream.advance("After the meeting,", bytes(40000))
+        self.assertFalse(any(row["confirmed"] for _,row in pause))
+        self.assertEqual(stream.advance("After the meeting, check the rail.", b"")[-1][1]["text"],
+                         "After the meeting, check the rail.")
+        self.assertTrue(online_asr.clause_end("the line is still open " * 20))
+
+    async def test_glossary_route_validation_and_source_integrity(self):
+        srv = self.srv
+        snap = srv._get_glossary_snapshot()
+        with patch.object(srv, "translate_one", AsyncMock(return_value="请检查投票率。")) as mt:
+            self.publish(self.row("HSR.", True))
+            await srv._finish_translations(self.state)
+            self.assertIn("高速铁路", self.state.latest_payload["lines"][0]["translation"])
+            self.assertEqual(mt.await_count, 0)
+            self.assertEqual(await srv._render_clause("API", "简体中文", snap), "")
+            self.assertEqual(await srv._render_clause("请检查无渣轨道。", "英语", snap), "请检查投票率。")
+            self.assertIn("无砟轨道", mt.await_args.args[0])
+            mt.reset_mock()
+            self.publish(self.row("Please inspect the turnouts.", True))
+            await srv._finish_translations(self.state)
+            line = self.state.latest_payload["lines"][0]
+            self.assertEqual(line["text"], "Please inspect the turnouts.")
+            self.assertIn("道岔", line["fact_warning"])
+            self.assertEqual(mt.await_count, 1)
 
     async def test_pretranslation_private_until_confirmation(self):
         srv = self.srv

@@ -102,8 +102,9 @@ def verify_launcher(exe):
         raise ValueError("启动器内嵌页面与当前源码不一致，请先重新运行 build_exe.py。")
 
 
-def complete(root):
-    verify_launcher(ROOT / "dist" / EXE_NAME)
+def complete(root, launcher=None):
+    launcher = launcher or ROOT / "dist" / EXE_NAME
+    verify_launcher(launcher)
     if not (root / "runtime/packages.json").exists() or any((root / f).exists() for f in
             ("exports", ".env", ".running_pids.json")):
         raise ValueError("请使用独立的离线构建目录，不能写入使用中的安装。")
@@ -116,7 +117,7 @@ def complete(root):
     report = ROOT / f"REVIEW_{__version__}.md"
     if report.is_file():
         shutil.copyfile(report, root / report.name)
-    shutil.copyfile(ROOT / "dist" / EXE_NAME, root / EXE_NAME)
+    shutil.copyfile(launcher, root / EXE_NAME)
     subprocess.run([str(root / EXE_NAME), "--check", "--install-dir", str(root)], cwd=root,
                    creationflags=subprocess.CREATE_NO_WINDOW, timeout=60, check=True)
     subprocess.run([str(root / "runtime/python.exe"), "-B", "doctor.py", "--quiet"], cwd=root,

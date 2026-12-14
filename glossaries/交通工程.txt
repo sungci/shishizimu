@@ -202,6 +202,8 @@ CRTSⅢ型板式无砟轨道	CRTS III slab track	无砟轨道
 铝热焊	Thermit welding	焊接
 闪光焊	Flash butt welding	焊接
 道岔	Turnout	道岔
+转辙器	Railway switch	道岔
+轨道交叉	Track crossing	道岔
 无缝道岔	Gapless turnout	道岔
 可动心轨道岔	Movable-point frog (MPF)	道岔
 单开道岔	Single turnout	道岔

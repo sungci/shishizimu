@@ -51,6 +51,7 @@ from core.glossary import (
     GlossarySnapshot,
     append_glossary_entry,
     format_refine_glossary_hint,
+    corrected_input, missing_translation, standalone_term,
     format_terms_prompt,
     list_glossaries,
     load_glossary_file,
@@ -146,7 +147,9 @@ log = logging.getLogger("hy-mt3-subtitle")
 _mt_client: httpx.AsyncClient | None = None
 engine = None
 ASR_AUTO = os.getenv("ASR_AUTO", "0") == "1"
-CHANNEL_MODE = "auto"
+CHANNEL_MODE = os.getenv("CHANNEL_MODE", "auto")
+if CHANNEL_MODE not in ("auto", "dual", "mix"):
+    CHANNEL_MODE = "auto"
 _asr_rtf = 1.0
 _early_hits = 0
 
@@ -982,7 +985,8 @@ def split_long_lines(
     out: list[dict] = []
 
     for line in lines:
-        if line.get("speaker") == -2:
+        # Native streaming rows already own their sentence boundary.
+        if "confirmed" in line or line.get("speaker") == -2:
             out.append(line)
             continue
         text = (line.get("text") or "").strip()
@@ -1265,10 +1269,6 @@ def postprocess_payload(payload: dict, *, diarizer: Any = None) -> None:
             diarizer.assign_speakers(cleaned_lines)
         cleaned_lines = merge_incomplete_lines(cleaned_lines)
     cleaned_lines = split_long_lines(cleaned_lines)
-    # Only seal earlier pieces of the same split. Both tracks can have a live tail.
-    for line, following in zip(cleaned_lines, cleaned_lines[1:]):
-        if ("confirmed" in line and "_raw_end" in line and line["_raw_end"] == following["_raw_end"]):
-            line["confirmed"] = True
     if diarizer is not None and cleaned_lines:
         remote = [line for line in cleaned_lines if line.get("track") != "mic"]
         if remote:
@@ -1427,7 +1427,7 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
             _apply_result_to_line(line, fin)
             continue
 
-        if "confirmed" in line and not translation_route.plan(src, resolve_target_lang(src, tgt)):
+        if "confirmed" in line and not _clause_spans(src, resolve_target_lang(src, tgt), snap):
             line["same_lang"] = True
             line["translation"] = ""
             continue
@@ -1466,8 +1466,12 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
             src = line.get("refined_text") or line["text"]
             target = resolve_target_lang(src, tgt)
             if line.get("confirmed") and _is_zh_target(target):
-                src = " ".join(translation_route.plan(src, target))
+                src = " ".join(_clause_spans(src, target, snap))
             _mark_conflicts(line, src, target)
+            if line.get("confirmed") and not (line.get("fact_warning") or line.get("date_warning")):
+                missing = missing_translation(src, line["translation"], target, snap.entries)
+                if missing:
+                    line["fact_warning"] = f"术语「{missing}」"
         else:
             line.pop("date_warning", None)
             line.pop("fact_warning", None)
@@ -1985,10 +1989,21 @@ def _prediction_key(src, target, snapshot):
     return (_journal_revision, target, snapshot.cache_version, re.sub(r"(?<![.。])[.。]$", "", src))
 
 
+def _clause_spans(source, target, snapshot):
+    if _is_zh_target(target) and standalone_term(source, snapshot.entries):
+        return (source,)
+    return translation_route.plan(source, target)
+
+
 async def _render_clause(source, language, snapshot):
     target = resolve_target_lang(source, language)
     parts = []
+    if _is_zh_target(target):
+        term = standalone_term(source, snapshot.entries)
+        if term:
+            return term
     for span in translation_route.plan(source, target):
+        span = corrected_input(span, snapshot.entries)
         answer = await translate_one(span, target, snapshot=snapshot, stream=True)
         if not answer:
             return ""
@@ -2022,7 +2037,7 @@ def _prefetch(state, lines, snapshot, language):
         src = line["text"].strip()
         if len(re.findall(r"[A-Za-z]+", src)) < 3 and len(re.findall(r"[一-鿿]", src)) < 6:
             continue
-        if not translation_route.plan(src, resolve_target_lang(src, language)):
+        if not _clause_spans(src, resolve_target_lang(src, language), snapshot):
             continue
         state.early_last = time.monotonic()
         state.early_key = _prediction_key(src, language, snapshot)

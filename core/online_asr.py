@@ -48,40 +48,32 @@ def load(model=xasr.DEFAULT):
         return recognizer
 
 
-_END = re.compile(r'[。！？!?；;]|\.(?=\s|$)')
+_END = re.compile(r'[。！？!?]+|\.(?=\s|$|[”’"」』])')
 _WORD = re.compile(r"[A-Za-z]+(?:['’-][A-Za-z]+)*|\d+(?:[.,]\d+)*")
 
 
 def clause_end(text):
     """Never commit a partial subword, decimal point or unfinished abbreviation."""
-    # Wrap long Chinese runs at a natural break before scheduling MT.
-    cjk = list(re.finditer(r"[\u4e00-\u9fff]", text))
-    for hit in _END.finditer(text[:cjk[38].start()] if len(cjk) > 38 else text):
+    for hit in _END.finditer(text):
         left = text[:hit.end()]
         if hit[0] == "." and re.search(r"(?:\b(?:Mr|Mrs|Ms|Dr|Prof|e\.g|i\.e|etc)|\b[A-Z])\.$", left, re.I):
             continue
         if hit[0] == "." and left[-2:-1].isdigit() and not text[hit.end():]:
             continue
-        return hit.end()
-    # A punctuation-free monologue should not wait minutes for its first translation.
-    if len(cjk) > 16:
-        for pos in range(cjk[15].start(), len(text)):
-            if text[pos] in "，、," and not text[pos-1].isdigit():
-                return pos + 1
-    if len(cjk) > 40:
-        # Leave term-aware hard cuts to the subtitle postprocessor.
-        for match in re.finditer("然后|因此|但是|同时|接下来|我们|大家", text):
-            if match.start() >= 20:
-                return match.start()
+        end = hit.end()
+        while end < len(text) and text[end] in '”’"」』':
+            end += 1
+        return end
+    # Bound a continuous unpunctuated monologue without treating commas as stops.
+    han = list(re.finditer(r"[一-鿿]", text))
+    if len(han) >= 84:
+        for pos in range(han[58].start(), han[82].start()):
+            if text.startswith(("因此", "接下来", "但是", "随后", "同时", "另外"), pos):
+                return pos
+        return han[79].start()
     words = list(_WORD.finditer(text))
-    if len(words) > 8:
-        for word in words[8:]:
-            if text[word.start()-1:word.start()].isspace() and (
-                    text[:word.start()].rstrip().endswith((",", "，", ":"))
-                    or word[0].lower() in {"and", "but", "because", "then", "while", "so"}):
-                return word.start()
-    if len(words) >= 18:
-        for word in words[15:]:
+    if len(words) >= 40:
+        for word in words[34:]:
             if text[word.start()-1:word.start()].isspace():
                 return word.start()
     return 0
@@ -150,7 +142,8 @@ class _Transcript:
                 continue
             unchanged = text == self.last
             stable = unchanged and now - self.changed >= .24
-            if not end and pcm and unchanged and now - self.changed < 1.15:
+            pause = 2.5 if text.endswith(("，", ",", ";", "；", "、", ":", "：")) else 1.15
+            if not end and pcm and unchanged and now - self.changed < pause:
                 if stable and not self.stable:
                     self.stable = True
                     updates.append((len(self.rows), dict(self.pending, stable=True)))
