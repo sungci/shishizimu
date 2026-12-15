@@ -109,9 +109,10 @@ class DesktopLifecycle(DesktopFixture):
     def test_moved_portable_bundle_uses_its_own_cache_and_models(self):
         self.cfg.update(install_dir="old", data_dir="old", asr_refine=True, refine_tier="1.5b")
         app = self.app()
-        stale = dict.fromkeys(("HF_HOME", "HF_HUB_CACHE", "MODELS_DIR", "EXPORT_DIR"), "old")
+        stale = dict.fromkeys(("HF_HOME", "HF_HUB_CACHE", "MODELS_DIR", "EXPORT_DIR", "LIVE_JOURNAL_FILE"), "old")
         with mock.patch.dict(os.environ, stale, clear=True):
             env = app._service_env()
+        self.assertEqual(Path(env["LIVE_JOURNAL_FILE"]), self.base / "exports" / ".live_session.jsonl")
         for key, folder in (("SHISHIZIMU_HOME", "."), ("MODELS_DIR", "models"), ("EXPORT_DIR", "exports"),
                             ("HF_HOME", "models/.cache/huggingface"), ("HF_HUB_CACHE", "models/.cache/huggingface/hub")):
             self.assertEqual(Path(env[key]), self.base / folder)

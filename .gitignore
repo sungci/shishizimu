@@ -12,6 +12,9 @@ runtime/
 bin/
 models/
 exports/
+logs/
+.live_session.jsonl
+portable.json
 live_journal.jsonl
 .running_pids.json
 

@@ -267,6 +267,8 @@ class DesktopApp:
             env["MODELS_DIR"] = str(self.data_dir / "models")
         if cfg.get("portable_mode") or not env.get("EXPORT_DIR"):
             env["EXPORT_DIR"] = str(self.data_dir / "exports")
+        if cfg.get("portable_mode"):
+            env["LIVE_JOURNAL_FILE"] = str(self.data_dir / "exports" / ".live_session.jsonl")
         if cfg.get("portable_mode") or not env.get("HF_HOME"):
             env["HF_HOME"] = str(self.data_dir / "models" / ".cache" / "huggingface")
         if cfg.get("portable_mode") or "HF_HOME" in local:

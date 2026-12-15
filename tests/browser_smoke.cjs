@@ -51,6 +51,7 @@ async function run() {
       }
     });
     await page.routeWebSocket('**/watch*', socket=> {viewer = socket;});
+    await page.addInitScript(() => localStorage.setItem('shishizimu_export_dir', 'X:\\old\\exports'));
     await page.goto('http://127.0.0.1:7999/subtitle');
     await page.getByText('服务就绪').waitFor({state:'attached',timeout:3000});
     async function checkBounds() {
@@ -141,6 +142,7 @@ async function run() {
     await page.locator('#exportMsg').filter({hasText:'已保存'}).waitFor({timeout:3000});
     assert.equal(exports,1);
     assert.equal(lastExport.part,'');
+    assert.equal(lastExport.directory, 'D:\\会议\\exports');
     await page.keyboard.press('Escape');
     assert.equal(clears,0);
     emit({lines:Array.from({length:1200},(_,i)=>({...lines[i%2],text:'第'+i+'句。'}))});

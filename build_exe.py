@@ -11,12 +11,14 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+from build_offline import portable_config
 from core import EXE_NAME, __version__
 
 ROOT = Path(__file__).resolve().parent
@@ -26,6 +28,18 @@ DIST_DIR = ROOT / "dist"
 PORTABLE_DIR = DIST_DIR / f"实时字幕{__version__}-便携版"
 BIN_CACHE_ROOT = ROOT / "build" / "portable_bin"
 APP_EXE_NAME = EXE_NAME
+PORTABLE_EXTRAS = ("使用说明.md", "REVIEW_2.1.0.md", ".env.example")
+
+
+def check_output_folder(folder: Path, marker: str) -> None:
+    """A reused output folder must never contribute local data to a release."""
+    if not folder.exists():
+        return
+    allowed = {APP_EXE_NAME, *PORTABLE_EXTRAS, "portable.json"}
+    for p in folder.iterdir():
+        if (p.name not in allowed or p.is_symlink() or not p.is_file()
+                or (p.name == "portable.json" and p.read_text("utf8") != marker)):
+            raise FileExistsError(f"输出目录含本地文件，请选择新的输出位置：{folder}")
 
 
 def _verify_binary(exe: Path, flag: str) -> bool:
@@ -198,9 +212,8 @@ def build_exe(
     refresh_bin: bool = False,
 ) -> Path:
     icon = ICON_PATH if ICON_PATH.is_file() else generate_icon()
-    if PORTABLE_DIR.exists() and any((PORTABLE_DIR / item).exists() for item in
-                                     ("portable.json", ".env", "exports", "models", ".venv")):
-        raise FileExistsError(f"输出目录含本地配置、模型或会议数据，请保留该目录并选择新的输出位置：{PORTABLE_DIR}")
+    marker = json.dumps(portable_config(), ensure_ascii=False, indent=2)
+    check_output_folder(PORTABLE_DIR, marker)
     add_data_sep = ";" if os.name == "nt" else ":"
 
     data_items = [
@@ -263,7 +276,8 @@ def build_exe(
     # 组装开箱即用的便携发布文件夹
     PORTABLE_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copy2(built_exe, PORTABLE_DIR / APP_EXE_NAME)
-    for extra in ("使用说明.md", "REVIEW_2.1.0.md", ".env.example"):
+    (PORTABLE_DIR / "portable.json").write_text(marker, encoding="utf8")
+    for extra in PORTABLE_EXTRAS:
         p = ROOT / extra
         if p.is_file():
             shutil.copy2(p, PORTABLE_DIR / extra)

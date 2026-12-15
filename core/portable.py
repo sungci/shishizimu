@@ -249,12 +249,16 @@ def detect_existing_installation(current_dir: Path | None = None) -> dict[str, A
         else Path(__file__).resolve().parent.parent
     )
     local_cfg = load_portable_config(cur)
-    if local_cfg and (cur / "03_server.py").is_file():
+    if local_cfg and (local_cfg.get("portable_mode") or (cur / "03_server.py").is_file()):
         if local_cfg.get("portable_mode"):
             local_cfg.update(install_dir=str(cur.resolve()), data_dir=str(cur.resolve()))
         else:
             local_cfg.setdefault("install_dir", str(cur))
         return local_cfg
+
+    # A new or incomplete portable folder owns its setup even before deployment.
+    if config_path_for(cur).exists():
+        return None
 
     ptr = pointer_file_path()
     if ptr.is_file():

@@ -14,10 +14,24 @@ from tests.test_server_app import _load_server_module
 
 
 class Deployment(unittest.TestCase):
+    def test_release_folder_rejects_private_files_and_edited_settings(self):
+        from build_exe import check_output_folder
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            marker = root / "portable.json"
+            marker.write_text("{}", "utf8")
+            check_output_folder(root, "{}")
+            with self.assertRaises(FileExistsError):
+                check_output_folder(root, '{"portable_mode":true}')
+            (root / "会议记录.docx").touch()
+            with self.assertRaises(FileExistsError):
+                check_output_folder(root, "{}")
+
     def test_offline_builder(self):
         self.assertIsNotNone(importlib.util.find_spec("build_offline"))
         from build_offline import runtime_paths, portable_config
         cfg = portable_config()
+        self.assertEqual((cfg["install_dir"], cfg["data_dir"], cfg["portable_mode"]), (".", ".", True))
         self.assertEqual(cfg["custom_asr"], "auto")
         self.assertFalse(cfg.get("python_exe"))
         self.assertIn("..", runtime_paths())

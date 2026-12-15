@@ -1887,16 +1887,19 @@ function formatDefaultFilename() {
 try {
   const savedFmt = localStorage.getItem('shishizimu_export_fmt');
   if (savedFmt && ['docx', 'txt', 'md'].includes(savedFmt)) exportFormat.value = savedFmt;
-  const savedDir = localStorage.getItem('shishizimu_export_dir');
-  if (savedDir) exportDir.value = savedDir;
 } catch (e) {}
 
 exportFormat.addEventListener('change', () => {
   try { localStorage.setItem('shishizimu_export_fmt', exportFormat.value); } catch (e) {}
 });
-exportDir.addEventListener('change', () => {
-  try { localStorage.setItem('shishizimu_export_dir', exportDir.value.trim()); } catch (e) {}
-});
+// Two unpacked copies can serve the same localhost origin. Scope explicit
+// folder choices to the active bundle and never pin an automatic default.
+let exportDirKey = '';
+function rememberExportDirectory() {
+  if (!exportDirKey) return;
+  try { localStorage.setItem(exportDirKey, exportDir.value.trim()); } catch (e) {}
+}
+exportDir.addEventListener('change', rememberExportDirectory);
 exportFilename.addEventListener('input', () => {
   exportFilenameDirty = exportFilename.value.trim().length > 0;
 });
@@ -1924,7 +1927,15 @@ async function refreshExportDefaults() {
     if (!r.ok) throw new Error();
     const d = await r.json();
     if (load !== exportLoad) return;
-    if (!exportDir.value.trim() && d.directory) exportDir.value = d.directory;
+    const key = d.directory ? 'shishizimu_export_dir:' + d.directory : '';
+    if (key !== exportDirKey || !exportDir.value.trim()) {
+      exportDirKey = key;
+      exportDir.value = d.directory || '';
+      try {
+        const chosen = key && localStorage.getItem(key);
+        if (chosen) exportDir.value = chosen;
+      } catch (e) {}
+    }
     if (d.filename) currentFilename = d.filename;
     exportRevision = d.journal_revision;
     if (d.parts === null) throw new Error();
@@ -1959,7 +1970,7 @@ exportPickBtn.addEventListener('click', async () => {
     const data = await r.json().catch(() => ({}));
     if (r.ok && data.directory) {
       exportDir.value = data.directory;
-      try { localStorage.setItem('shishizimu_export_dir', data.directory); } catch (e) {}
+      rememberExportDirectory();
       exportMsg.textContent = `已选择目录：${data.directory}`;
     } else if (r.ok && data.cancelled) {
       exportMsg.textContent = '已取消选择目录';
@@ -2024,7 +2035,6 @@ exportDoBtn.addEventListener('click', async () => {
     if (r.ok && data.ok) {
       if (data.directory) {
         exportDir.value = data.directory;
-        try { localStorage.setItem('shishizimu_export_dir', data.directory); } catch (e) {}
       }
       const totalCnt = data.count ?? '未知';
       exportMsg.style.color = '#86efac';

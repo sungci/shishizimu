@@ -70,6 +70,21 @@ class TestShortcutCreation(unittest.TestCase):
 
 
 class TestPortableEngine(unittest.TestCase):
+    def test_unpacked_launcher_never_redirects_to_an_older_install(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old, unpacked = root / "old", root / "字幕 新目录"
+            old.mkdir()
+            unpacked.mkdir()
+            (old / "03_server.py").touch()
+            with mock.patch.object(portable, "pointer_file_path", return_value=root / "install.json"):
+                portable.save_portable_config(old, {"install_dir": str(old), "portable_mode": True})
+                (unpacked / "portable.json").write_text(
+                    '{"install_dir":".","data_dir":".","portable_mode":true}', encoding="utf-8")
+                cfg = portable.detect_existing_installation(unpacked)
+                self.assertEqual(Path(cfg["install_dir"]), unpacked.resolve())
+                self.assertEqual(Path(cfg["data_dir"]), unpacked.resolve())
+
     def test_save_and_detect_existing_installation(self):
         with tempfile.TemporaryDirectory() as tmp:
             inst = Path(tmp) / "AppInstall"

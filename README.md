@@ -12,7 +12,9 @@
 
 ## 本机使用
 
-解压或打开 `dist/实时字幕2.1.0-术语修复版`，运行目录内的 `实时字幕2.1.0.exe`。保留模型、运行库和脚本。Windows x64 离线包带有隔离的 Python 运行时，模型齐全时可直接启动。使用 `--setup` 直接进入配置，`--check` 只检查组件，`--no-browser` 禁止自动打开浏览器。
+从 [GitHub Releases](https://github.com/sungci/shishizimu/releases/tag/v2.1.0) 下载 `RealtimeSubtitle-v2.1.0-portable-win64.zip`。完整解压到可写目录，运行其中的 `实时字幕2.1.0.exe`，按网页引导联网补齐模型和运行组件。程序、模型和日志默认跟随解压目录，会议记录和导出文档默认保存到该目录下的 `exports`。移动时请先退出程序，再整体移动文件夹。
+
+已有完整离线包时，模型齐全即可直接启动。使用 `--setup` 直接进入配置，`--check` 只检查组件，`--no-browser` 禁止自动打开浏览器。
 
 源码入口为 `python desktop_app.py --setup`。如果本机已经准备好运行环境、音频组件、llama-server 和 HY-MT GGUF，可以用 `python start.py` 启动本机服务。默认网页为 `http://127.0.0.1:8000/subtitle`，端口占用时以启动输出为准。手动收音设备清单用 `python audio_agent.py --list-devices` 查看。Windows 启动器采用按版本隔离的配置索引。
 
