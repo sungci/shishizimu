@@ -1753,9 +1753,17 @@ def flush_pending_debounce(state: SessionState) -> None:
         return
     _cancel_debounce(state)
     ctx = pending.ctx
-    if (ctx.revision != _journal_revision or ctx.target_lang != TARGET_LANG_FULL
-            or ctx.snapshot.cache_version != _get_glossary_snapshot().cache_version):
+    if ctx.revision != _journal_revision:
         return
+    snapshot = _get_glossary_snapshot()
+    if ctx.target_lang != TARGET_LANG_FULL or ctx.snapshot.cache_version != snapshot.cache_version:
+        if not state.input_ended:
+            return
+        # At stop there may be no further frame to requeue the last utterance.
+        # Keep its speaker and position, but translate and cache under the active glossary.
+        key = _text_cache_key(ctx.source, target_lang=TARGET_LANG_FULL, version=snapshot.cache_version)
+        ctx = pending.ctx = replace(ctx, snapshot=snapshot, target_lang=TARGET_LANG_FULL,
+                                    text_key=key, stable_key=(TARGET_LANG_FULL, ctx.stable_key[1]))
     speculative = not state.input_ended and not ctx.source.endswith(_SENTENCE_END_CHARS)
     if (mt_state.degraded or mt_state.is_compute_congested(len(state.inflight))
             or (speculative and state.tail_work and not state.tail_work.task.done())):
