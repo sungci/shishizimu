@@ -24,16 +24,28 @@ class TestBatFilesAreAscii(unittest.TestCase):
 
     def test_former_chinese_bats_are_ascii(self):
         """三个曾经的乱码源单独列明，便于定位失败原因。"""
-        for name in ("启动实时字幕1.0.bat", "安装环境.bat", "启动字幕.bat"):
+        for name in ("命令行菜单.bat", "安装环境.bat", "启动字幕.bat"):
             with self.subTest(bat=name):
                 data = (ROOT / name).read_bytes()
                 self.assertTrue(all(b < 128 for b in data), f"{name} 仍有非 ASCII 字节")
 
-    def test_main_launcher_delegates_to_menu_py(self):
-        data = (ROOT / "启动实时字幕1.0.bat").read_bytes().decode("ascii")
+    def test_console_launcher_delegates_to_menu_py(self):
+        data = (ROOT / "命令行菜单.bat").read_bytes().decode("ascii")
         self.assertIn("menu.py", data)
         self.assertIn("chcp 65001", data)
         self.assertIn('cd /d "%~dp0"', data)
+
+    def test_desktop_launchers_stay_in_the_project(self):
+        from core import __version__
+        launch = (ROOT / "启动字幕.bat").read_text("ascii")
+        setup = (ROOT / "安装环境.bat").read_text("ascii")
+        self.assertIn(f'dist\\*{__version__}', launch)
+        self.assertIn("portable.json", launch)
+        self.assertNotIn("whisperlivekit", launch.lower())
+        for script in (launch, setup):
+            self.assertIn('cd /d "%~dp0"', script)
+            self.assertIn("desktop_app.py --install-dir .", script)
+        self.assertIn("--setup", setup)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ from tests._bootstrap import ROOT, complete_hf_snapshot
 
 sys.path.insert(0, str(ROOT))
 
+from core import APP_DISPLAY_NAME, EXE_NAME  # noqa: E402
 import core.paths as core_paths  # noqa: E402
 import core.portable as portable  # noqa: E402
 import core.shortcut as shortcut  # noqa: E402
@@ -37,25 +38,25 @@ class TestPortablePathsAndFfmpeg(unittest.TestCase):
 class TestShortcutCreation(unittest.TestCase):
     def test_ps_shortcut_script_quotes_unicode_and_apostrophes(self):
         script = shortcut._build_ps_shortcut_script(
-            lnk_path=Path("C:/Users/Test/桌面/实时字幕 1.0.lnk"),
-            target_path=Path("D:/App's/实时字幕1.0.exe"),
+            lnk_path=Path("C:/Users/Test/桌面") / f"{APP_DISPLAY_NAME}.lnk",
+            target_path=Path("D:/App's") / EXE_NAME,
             working_dir=Path("D:/App's"),
             icon_location="D:/App's/app_icon.ico",
         )
         self.assertIn("WScript.Shell", script)
-        self.assertIn("D:\\App''s\\实时字幕1.0.exe", script)
-        self.assertIn("实时字幕 1.0.lnk", script)
+        self.assertIn(f"D:\\App''s\\{EXE_NAME}", script)
+        self.assertIn(f"{APP_DISPLAY_NAME}.lnk", script)
 
     def test_create_shortcut_invokes_encoded_powershell(self):
         with tempfile.TemporaryDirectory() as tmp:
             desk = Path(tmp) / "Desktop"
-            target = Path(tmp) / "实时字幕1.0.exe"
+            target = Path(tmp) / EXE_NAME
             target.write_bytes(b"MZ")
 
             def _fake_run(cmd, **kwargs):
                 self.assertEqual(cmd[0], "powershell")
                 self.assertIn("-EncodedCommand", cmd)
-                (desk / "实时字幕 2.1.0.lnk").write_bytes(b"lnk")
+                (desk / f"{APP_DISPLAY_NAME}.lnk").write_bytes(b"lnk")
                 res = mock.Mock()
                 res.returncode = 0
                 res.stdout = ""
@@ -65,7 +66,7 @@ class TestShortcutCreation(unittest.TestCase):
             with mock.patch("core.shortcut.is_windows", return_value=True), \
                  mock.patch("core.shortcut.subprocess.run", side_effect=_fake_run):
                 lnk = shortcut.create_shortcut(target, directory=desk)
-                self.assertEqual(lnk, desk.resolve() / "实时字幕 2.1.0.lnk")
+                self.assertEqual(lnk, desk.resolve() / f"{APP_DISPLAY_NAME}.lnk")
                 self.assertTrue(lnk.exists())
 
 
@@ -463,7 +464,7 @@ class TestFreshPcResilience(unittest.TestCase):
 
             with mock.patch.object(portable, "detect", return_value=hw), \
                  mock.patch.object(portable, "pointer_file_path", return_value=Path(tmp) / "install.json"), \
-                 mock.patch.object(portable, "deploy_app_files", return_value=inst / "实时字幕1.0.exe"), \
+                 mock.patch.object(portable, "deploy_app_files", return_value=inst / EXE_NAME), \
                  mock.patch.object(portable, "ensure_vcredist_installed", return_value=True), \
                  mock.patch.object(portable, "ensure_python_runtime", return_value=str(py)), \
                  mock.patch.object(portable, "install_python_dependencies"), \

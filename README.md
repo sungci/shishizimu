@@ -1,6 +1,6 @@
 # 实时字幕 2.1.0
 
-面向中英文会议的本地字幕、翻译和记录工具。操作方法见[使用说明](使用说明.md)，本机验证范围见[2.1 评审](REVIEW_2.1.0.md)。旧版部署和模型说明保留在 `codex/v1.2.0`。
+面向中英文会议的本地字幕、翻译和记录工具。操作方法见[使用说明](使用说明.md)，本机验证范围见[2.1 评审](REVIEW_2.1.0.md)。
 
 ## 运行链路
 
@@ -12,18 +12,20 @@
 
 ## 本机使用
 
+在开发目录中，双击 `启动字幕.bat` 使用 `dist/实时字幕2.1.0/实时字幕2.1.0.exe`。没有离线包时，该入口使用当前项目的源码和配置。源码调试可运行 `python -B desktop_app.py --install-dir .`，配置向导可用 `安装环境.bat` 打开。需要分步启动服务时使用 `命令行菜单.bat`。验证过程文件保存在 `build/`，本机发布附件在 `dist/github-v2.1.0/`。
+
 从 [GitHub Releases](https://github.com/sungci/shishizimu/releases/tag/v2.1.0) 下载 `RealtimeSubtitle-v2.1.0-portable-win64.zip`。完整解压到可写目录，运行其中的 `实时字幕2.1.0.exe`，按网页引导联网补齐模型和运行组件。程序、模型和日志默认跟随解压目录，会议记录和导出文档默认保存到该目录下的 `exports`。移动时请先退出程序，再整体移动文件夹。
 
 已有完整离线包时，模型齐全即可直接启动。使用 `--setup` 直接进入配置，`--check` 只检查组件，`--no-browser` 禁止自动打开浏览器。
 
-源码入口为 `python desktop_app.py --setup`。如果本机已经准备好运行环境、音频组件、llama-server 和 HY-MT GGUF，可以用 `python start.py` 启动本机服务。默认网页为 `http://127.0.0.1:8000/subtitle`，端口占用时以启动输出为准。手动收音设备清单用 `python audio_agent.py --list-devices` 查看。Windows 启动器采用按版本隔离的配置索引。
+如果本机已经准备好运行环境、音频组件、llama-server 和 HY-MT GGUF，可以用 `python start.py` 启动本机服务。默认网页为 `http://127.0.0.1:8000/subtitle`，端口占用时以启动输出为准。手动收音设备清单用 `python audio_agent.py --list-devices` 查看。Windows 启动器采用按版本隔离的配置索引。
 
 ## 模型与安装
 
 - [X-ASR-zh-en 模型说明](https://huggingface.co/GilgameshWind/X-ASR-zh-en) 和 [sherpa-onnx 接入说明](https://k2-fsa.github.io/sherpa/onnx/x-asr/index.html)。`core/xasr.py` 固定下载版本、校验压缩包和解压文件。启动前检查模型哈希，安装和运行使用同一目录约定。
 - `models/x-asr-160/` 和 `models/x-asr-480/` 各包含 encoder.int8.onnx、decoder.onnx、joiner.int8.onnx、tokens.txt。两档都可随包分发，内存中只使用所选识别器。CPU 使用双线程贪心解码。
 - 本机包默认使用 `models/Hy-MT3-1.8B-Q4_K_M.gguf`。安装向导可选 7B，需额外下载。低功耗选择控制识别分块，翻译模型单独选择。
-- 启动配置、术语表、模型和记录与 1.2.0 和 2.0.0 分开。更换电脑时优先经向导检查依赖，避免直接沿用旧的绝对路径。请妥善保管导出目录和本地会议记录。
+- 启动配置、术语表、模型和记录按安装目录隔离。更换电脑时优先经向导检查依赖，避免直接沿用旧的绝对路径。请妥善保管导出目录和本地会议记录。
 
 ## 开发验证
 

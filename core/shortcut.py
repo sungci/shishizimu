@@ -1,7 +1,7 @@
 """Windows 桌面与开始菜单快捷方式创建工具（零第三方依赖）。
 
 通过 PowerShell UTF-16LE Base64 -EncodedCommand 调用 WScript.Shell COM 创建 .lnk，
-彻底规避中文路径（如「桌面」「实时字幕 1.0.lnk」）在命令行传参或 GBK/UTF-8 混用时的乱码问题。
+彻底规避中文路径（如「桌面」「实时字幕.lnk」）在命令行传参或 GBK/UTF-8 混用时的乱码问题。
 """
 from __future__ import annotations
 
