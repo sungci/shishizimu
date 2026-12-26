@@ -112,6 +112,7 @@ FFMPEG_WIN_URLS: tuple[str, ...] = (
     "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
 )
 
+LICENSE_FILES = ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES.txt")
 RUNTIME_FILES: tuple[str, ...] = (
     "03_server.py",
     "start.py",
@@ -123,6 +124,7 @@ RUNTIME_FILES: tuple[str, ...] = (
     "subtitle.html",
     ".env.example",
     "使用说明.md",
+    *LICENSE_FILES,
 )
 RUNTIME_DIRS: tuple[str, ...] = ("core", "assets", "glossaries", "native-runtime")
 

@@ -24,7 +24,7 @@ Web 端会议可优先用 subtitle.html 的 getDisplayMedia，无需本代理。
   python audio_agent.py --source mix --speaker "扬声器" --mic "麦克风"
 """
 import argparse
-from contextlib import ExitStack, contextmanager, suppress
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 import asyncio
 import hashlib
 import json
@@ -145,6 +145,7 @@ class _Input:
     def __init__(self, device, args, label=""):
         self.device = device
         self.label = label
+        self.latency = None
         self.rate, self.frames = args.rate, args.frames
         self.stack = ExitStack()
         self.recorder = None
@@ -196,7 +197,10 @@ class _Input:
         if self.recorder is None:
             return None
         try:
-            samples = np.asarray(self.recorder.record(numframes=numframes), dtype=np.float32)
+            trace = self.latency
+            with trace.span("capture_read_" + self.label) if trace else nullcontext():
+                raw = self.recorder.record(numframes=numframes)
+            samples = np.asarray(raw, dtype=np.float32)
             peak = np.max(np.abs(samples))
             if samples.ndim not in (1, 2) or not np.isfinite(peak):
                 raise ValueError("音频帧无效")
@@ -314,15 +318,18 @@ def capture_stereo(recorders, frames):
 
 class _DesktopPacer:
     """Keep reading the device while a slow local reader works through queued packets."""
-    def __init__(self, ws, args):
+    def __init__(self, ws, args, trace=None):
         self.ws = ws
+        self.trace = trace
+        self.pending_since = 0.
         self.ping = getattr(ws, "ping", None) if args.managed else None
         self.pong = None
         self.next_ping = self.sent_at = 0.
         self.slow_until = 0.
         self.slow = False
         self.pending = bytearray()
-        self.limit = int(args.rate * .16) * (4 if getattr(args, "stereo", False) else 2)
+        self.frame_bytes = 4 if getattr(args, "stereo", False) else 2
+        self.limit = int(args.rate * .16) * self.frame_bytes
         self.packets = 0
 
     async def send(self, chunk, now):
@@ -344,26 +351,40 @@ class _DesktopPacer:
                 _diag("pressure_on" if slow else "pressure_off", packets=self.packets)
                 self.slow = slow
         if self.slow or self.pending:
+            if not self.pending:
+                self.pending_since = now
             self.pending.extend(chunk)
             if self.slow and len(self.pending) < self.limit:
                 return
             await self.flush()
         else:
-            await self.ws.send(chunk)
-            self.packets += 1
+            await self._transmit(chunk, now)
+
+    async def _transmit(self, payload, first_read):
+        trace = self.trace
+        if trace:
+            # Wait of the oldest PCM in this packet, separate from WS backpressure.
+            trace.observe("pacer_wait", (monotonic() - first_read) * 1000)
+        with trace.span("capture_send") if trace else nullcontext():
+            await self.ws.send(payload)
+        self.packets += 1
+        if trace:
+            trace.add_audio("sent", len(payload) // self.frame_bytes)
 
     async def flush(self):
         if self.pending:
-            await self.ws.send(bytes(self.pending))
-            self.packets += 1
+            await self._transmit(bytes(self.pending), self.pending_since)
             self.pending.clear()
 
 
-async def _send_audio(ws, args, recorders, stop, done):
+async def _send_audio(ws, args, recorders, stop, done, trace=None):
     """每路独立退避，不用空帧填补恢复期（空帧是会话结束信号）。"""
     loop = asyncio.get_running_loop()
     last_states, last_report = {}, float("-inf")
-    pacer = _DesktopPacer(ws, args)
+    pacer = _DesktopPacer(ws, args, trace)
+    if trace:
+        for _, track, _ in recorders:
+            track.latency = trace
     started = monotonic()
     report_at = started + 30.
     frames = sent_bytes = read_ms = send_ms = 0
@@ -375,7 +396,8 @@ async def _send_audio(ws, args, recorders, stop, done):
         chunk = None
         if any(track.recorder is not None for _, track, _ in recorders):
             capture = capture_stereo if getattr(args, "stereo", False) else capture_chunk
-            chunk = await loop.run_in_executor(None, capture, recorders, args.frames)
+            with trace.span("capture_read_total") if trace else nullcontext():
+                chunk = await loop.run_in_executor(None, capture, recorders, args.frames)
             if stop.is_set() or done.is_set() or ws_is_closed(ws):
                 break
             for _, track, _ in recorders:
@@ -410,6 +432,8 @@ async def _send_audio(ws, args, recorders, stop, done):
             await asyncio.sleep(.1)  # No input available yet. Empty WS frames end a session.
             continue
         try:
+            if trace:
+                trace.add_audio("captured", len(chunk) // pacer.frame_bytes)
             await pacer.send(chunk, now)
             send_ms = max(send_ms, int((monotonic()-now)*1000))
             frames += 1
@@ -507,6 +531,8 @@ async def receiver(ws, args, done: asyncio.Event):
 
 
 async def run(args):
+    from core.latency import LatencyTrace
+
     _diag("capture_start", sample_rate=args.rate, frame_size=args.frames)
     recorders = build_recorders(args)
 
@@ -566,23 +592,24 @@ async def run(args):
                           f"gains=system:{args.gain_system}/mic:{args.gain_mic}", flush=True)
                 recv_task = asyncio.create_task(receiver(ws, args, done))
 
-                captured = await _send_audio(ws, args, recorders, stop, done)
+                with LatencyTrace("capture") as trace:
+                    captured = await _send_audio(ws, args, recorders, stop, done, trace=trace)
 
-                devices.close()  # Release mic and loopback before waiting for the last translation.
-                # 发送空帧通知服务端会话结束，等待最终快照
-                try:
-                    if not ws_is_closed(ws):
-                        await ws.send(b"")
-                except Exception:
-                    pass
-                try:
-                    await asyncio.wait_for(recv_task, timeout=30)
-                except asyncio.TimeoutError:
-                    _diag("drain_timeout")
-                    recv_task.cancel()
-                    raise RuntimeError("未收到末句翻译确认，请检查最后几条记录。")
-                if not captured:
-                    raise RuntimeError("收音中断，请检查音频设备和字幕服务。")
+                    devices.close()  # Release mic and loopback before waiting for the last translation.
+                    # 发送空帧通知服务端会话结束，等待最终快照
+                    try:
+                        if not ws_is_closed(ws):
+                            await ws.send(b"")
+                    except Exception:
+                        pass
+                    try:
+                        await asyncio.wait_for(recv_task, timeout=30)
+                    except asyncio.TimeoutError:
+                        _diag("drain_timeout")
+                        recv_task.cancel()
+                        raise RuntimeError("未收到末句翻译确认，请检查最后几条记录。")
+                    if not captured:
+                        raise RuntimeError("收音中断，请检查音频设备和字幕服务。")
         except OSError as exc:
             _diag("socket_error", error=exc)
             if args.managed:

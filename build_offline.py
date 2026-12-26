@@ -131,14 +131,19 @@ def stage(root, seed, native=None):
     (root / "portable.json").write_text(json.dumps(portable_config(), ensure_ascii=False, indent=2), "utf8")
 
 
+def runtime_source(name: str) -> Path:
+    """Generated dependency notices belong in the build tree, not the source tree."""
+    return (ROOT / "build" if name == "THIRD_PARTY_LICENSES.txt" else ROOT) / name
+
+
 def verify_launcher(exe, native):
     """Check both the deployed files and the bytes inside the one-file archive."""
     from PyInstaller.archive.readers import CArchiveReader
     exe_archive = CArchiveReader(str(exe))
     expected = {f"native-runtime/{name}": digest for name, digest in release_native_files(native).items()}
-    for path in [ROOT / name for name in RUNTIME_FILES] + list((ROOT / "core").glob("*.py")):
-        if path.is_file():
-            expected[path.relative_to(ROOT).as_posix()] = xasr.digest(path)
+    expected.update({name: xasr.digest(runtime_source(name)) for name in RUNTIME_FILES})
+    for path in [ROOT / "assets/app_icon.ico", ROOT / "assets/app_icon.svg", *(ROOT / "core").glob("*.py")]:
+        expected[path.relative_to(ROOT).as_posix()] = xasr.digest(path)
     for rel, digest in expected.items():
         name = str(Path(rel))
         if name not in exe_archive.toc or hashlib.sha256(exe_archive.extract(name)).hexdigest() != digest:
@@ -153,13 +158,10 @@ def complete(root, launcher=None):
         raise ValueError("请使用独立的离线构建目录，不能写入使用中的安装。")
     for name in (*RUNTIME_FILES, "desktop_app.py"):
         if not name.startswith("."):
-            shutil.copyfile(ROOT / name, root / name)
+            shutil.copyfile(runtime_source(name), root / name)
     for folder in ("core", "glossaries", "assets"):
         shutil.copytree(ROOT / folder, root / folder, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    report = ROOT / f"REVIEW_{__version__}.md"
-    if report.is_file():
-        shutil.copyfile(report, root / report.name)
     shutil.copyfile(launcher, root / EXE_NAME)
     subprocess.run([str(root / EXE_NAME), "--check", "--install-dir", str(root)], cwd=root,
                    creationflags=subprocess.CREATE_NO_WINDOW, timeout=60, check=True)

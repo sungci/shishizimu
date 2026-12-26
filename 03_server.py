@@ -36,7 +36,7 @@ from starlette.websockets import WebSocketDisconnect as StarletteWebSocketDiscon
 
 from core import __version__
 from core.asr_post import clean_asr_text
-from core import xasr, translation_route
+from core import asr_scheduling, latency, xasr, translation_route
 from core.audio_prep import AudioPreprocessor
 from core.audio_diag import AudioDiagnostics
 from core.env import load_env
@@ -170,6 +170,7 @@ def _load_profile(profile):
 _engine_lock = asyncio.Lock()
 _asr_policy = "streaming"
 _asr_backend = "x-asr"
+_scheduler = asr_scheduling.Scheduler()
 log.info("X-ASR %s · 中英流式 · CPU", ASR_MODEL)
 
 
@@ -679,7 +680,10 @@ async def refine_asr_text(text: str, *, snapshot: GlossarySnapshot | None = None
 async def _mt_completion(payload: dict, on_partial) -> str:
     """Read a complete OpenAI chat reply. Only previews may observe unfinished tokens."""
     if payload["stream"]:
+        trace = latency.current()
+        requested = time.perf_counter()
         async with _mt_client.stream("POST", MT_URL, json=payload, timeout=MT_TIMEOUT) as response:
+            trace.observe("mt_headers", (time.perf_counter() - requested) * 1000)
             if response.status_code not in (400, 415, 422, 501):
                 response.raise_for_status()
                 if "application/json" in response.headers.get("content-type", ""):
@@ -688,6 +692,7 @@ async def _mt_completion(payload: dict, on_partial) -> str:
                 pieces = []
                 ended = False
                 last = -math.inf
+                first_text = last_text = None
                 async for line in response.aiter_lines():
                     if not line.startswith("data:"):
                         continue
@@ -706,6 +711,14 @@ async def _mt_completion(payload: dict, on_partial) -> str:
                         raise ValueError("incomplete translation")
                     fragment = (choice.get("delta") or {}).get("content")
                     if fragment:
+                        if trace:
+                            arrived = time.perf_counter()
+                            if first_text is None:
+                                first_text = arrived
+                                trace.observe("mt_first_text", (arrived - requested) * 1000)
+                            else:
+                                trace.observe("mt_fragment_gap", (arrived - last_text) * 1000)
+                            last_text = arrived
                         pieces.append(fragment)
                         now = time.monotonic()
                         if on_partial and not reason and MT_STREAM and now - last >= 0.10:
@@ -718,6 +731,8 @@ async def _mt_completion(payload: dict, on_partial) -> str:
                         break
                 if not ended:
                     raise ValueError("translation stream interrupted")
+                if first_text is not None:
+                    trace.observe("mt_output", (time.perf_counter() - first_text) * 1000)
                 return "".join(pieces).strip()
         # A compatible server may only accept the original, non-streaming request.
         payload = {**payload, "stream": False}
@@ -772,8 +787,13 @@ async def translate_one(
             if MT_STREAMREVISE:
                 payload.update(temperature=0, top_k=1, top_p=1, repeat_penalty=1.0,
                                seed=42, cache_prompt=True, max_tokens=min(160, MT_MAX_TOKENS))
+            trace = latency.current()
+            waiting = time.perf_counter()
             async with mt_sem:
-                result = await _mt_completion(payload, on_partial)
+                trace.observe("mt_wait", (time.perf_counter() - waiting) * 1000)
+                # X-ASR streams both phases. Only a revision includes a previous draft.
+                with trace.span("mt_preview" if draft or on_partial is not None else "mt_final"):
+                    result = await _mt_completion(payload, on_partial)
             if not result:
                 raise ValueError("empty translation")
             if SIMPLIFY_ZH and _is_zh_target(effective_target):
@@ -1327,13 +1347,15 @@ def postprocess_payload(payload: dict, *, diarizer: Any = None) -> None:
         cleaned_lines.append(line)
     if not any("confirmed" in line for line in cleaned_lines):
         if diarizer is not None:
-            diarizer.assign_speakers(cleaned_lines)
+            with latency.current().span("speaker_assign"):
+                diarizer.assign_speakers(cleaned_lines)
         cleaned_lines = merge_incomplete_lines(cleaned_lines)
     cleaned_lines = split_long_lines(cleaned_lines)
     if diarizer is not None and cleaned_lines:
         remote = [line for line in cleaned_lines if line.get("track") != "mic"]
         if remote:
-            diarizer.assign_speakers(remote, recheck_splits=True)
+            with latency.current().span("speaker_assign"):
+                diarizer.assign_speakers(remote, recheck_splits=True)
     payload["lines"] = cleaned_lines
     for line in reversed(cleaned_lines):
         if line.get("speaker") != -2:
@@ -2612,6 +2634,13 @@ def _is_loopback_url(url: str) -> bool:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    with _scheduler:
+        async with _engine_lifespan(app):
+            yield
+
+
+@asynccontextmanager
+async def _engine_lifespan(app: FastAPI):
     global engine, _mt_client, ASR_MODEL, _asr_rtf
     engine, _asr_rtf = await asyncio.to_thread(_load_profile, ASR_MODEL)
     if ASR_AUTO and ASR_MODEL == xasr.DEFAULT:
@@ -2837,6 +2866,7 @@ async def health():
         "mt_stream": MT_STREAM,
         "asr_model": ASR_MODEL,
         "asr_auto": ASR_AUTO, "asr_rtf": _asr_rtf,
+        "asr_scheduler": _scheduler.status(),
         "channel_mode": CHANNEL_MODE, "dual_enabled": _dual_enabled(),
         "early_hits": _early_hits, "streamrevise": MT_STREAMREVISE, "mt_acceleration": os.getenv("MT_ACCELERATION", ""),
         "asr_lang": ASR_LANG,
@@ -3336,8 +3366,9 @@ def _update_frame(state: SessionState, frame: dict, *, edits: list | None = None
     sig = _payload_signature(frame)
     if sig == state.last_sent_sig and offset == len(state.fixed_lines):
         return None
-    state.journal_count = journal.upsert_payload_lines(
-        state.epoch, frame["lines"], speech_offset=state.fixed_speech, previous_count=state.journal_count
+    with latency.current().span("journal"):
+        state.journal_count = journal.upsert_payload_lines(
+            state.epoch, frame["lines"], speech_offset=state.fixed_speech, previous_count=state.journal_count
     )
     state.last_sent_sig = sig
     _advance_prefix(state, frame)
@@ -3356,15 +3387,22 @@ def _refresh_frame(state: SessionState) -> dict:
 async def _publish_frame(state: SessionState, websocket: WebSocket, frame: dict, *, from_asr: bool = False) -> None:
     tail_from = len(state.fixed_lines)
     edits = [] if state.pending_lines else None
-    offset = _update_frame(state, frame, edits=edits)
+    trace = latency.current()
+    with trace.span("frame_update"):
+        offset = _update_frame(state, frame, edits=edits)
     if from_asr:
         # Update the queued source before a slow socket can let an obsolete timer fire.
         schedule_translations(state.active_frame(), state, speech_offset=state.fixed_speech)
     if offset is None:
         return
     payload = state.latest_payload
-    await websocket.send_json(_wire_frame(websocket, payload, offset, edits=edits, tail_from=tail_from))
-    await _broadcast_watchers(payload, offset, edits=edits, tail_from=tail_from)
+    with trace.span("send_source"):
+        # A stalled source must not hold send_lock indefinitely.
+        async with asyncio.timeout(DESKTOP_TIMEOUT):
+            await websocket.send_json(_wire_frame(websocket, payload, offset, edits=edits, tail_from=tail_from))
+    trace.gauge("watchers", len(_watchers))
+    with trace.span("send_viewers"):
+        await _broadcast_watchers(payload, offset, edits=edits, tail_from=tail_from)
 
 
 async def _finish_translations(state: SessionState) -> None:
@@ -3445,6 +3483,9 @@ async def flusher(state: SessionState, websocket: WebSocket, stop: asyncio.Event
                 continue
             try:
                 await _publish_frame(state, websocket, _refresh_frame(state))
+            except asyncio.TimeoutError:
+                _diag("stalled", session=state.epoch, timeout_ms=int(DESKTOP_TIMEOUT * 1000))
+                return
             except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
                 return
 
@@ -3472,6 +3513,70 @@ async def watch_endpoint(websocket: WebSocket):
         _watchers.discard(websocket)
 
 
+class _RecognitionStopped(Exception):
+    """The consumer exited while audio was still in flight."""
+
+
+async def _browser_audio(websocket, trace):
+    """An optional pair of numeric peaks per five seconds, separate from binary PCM."""
+    while True:
+        frame = await websocket.receive()
+        if frame["type"] == "websocket.disconnect":
+            raise WebSocketDisconnect(frame.get("code", 1006))
+        if frame.get("bytes") is not None:
+            return frame["bytes"]
+        match = re.fullmatch(r"c:([0-9]{1,7}):([0-9]{1,7})", frame.get("text") or "")
+        if match:
+            trace.observe("web_buffer_ms", int(match[1]))
+            trace.observe("web_send_gap_ms", int(match[2]))
+
+
+def _require_publisher(publisher):
+    if publisher.done():
+        raise _RecognitionStopped
+
+
+async def _capture_io(operation, results, publisher, queue, timeout):
+    """A disconnected consumer cannot wake a producer waiting on a full queue."""
+    task = asyncio.create_task(operation)
+    try:
+        async with asyncio.timeout(timeout):
+            while True:
+                # A browser may go idle immediately after filling the last slot.
+                # Keep the connection open if that backlog starts draining.
+                full = timeout is None and queue is not None and queue.full()
+                done, _ = await asyncio.wait((task, results, publisher), return_when=asyncio.FIRST_COMPLETED,
+                                             timeout=DESKTOP_TIMEOUT if full else None)
+                if done:
+                    break
+                if queue.full():
+                    raise asyncio.TimeoutError
+            _require_publisher(publisher)
+            if results.done() and (results.cancelled() or not results.result() or
+                                   (queue is not None and (not task.done() or not queue.empty()))):
+                raise _RecognitionStopped
+            return await task
+    except BaseException:
+        # Never let an abandoned receive or put outlive this session.
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        raise
+
+
+async def _drain_recognition(results, publisher, queue):
+    # EOS is already enqueued. Allow a slow backlog to drain as long as
+    # the consumer keeps taking packets, even beyond one timeout interval.
+    while not results.done():
+        before = queue.qsize() if queue is not None else 0
+        done, _ = await asyncio.wait((results, publisher), timeout=DESKTOP_TIMEOUT,
+                                     return_when=asyncio.FIRST_COMPLETED)
+        _require_publisher(publisher)
+        if not done and (not before or queue.qsize() >= before):
+            raise asyncio.TimeoutError
+    if results.cancelled() or not results.result() or (queue is not None and not queue.empty()):
+        raise _RecognitionStopped
+
+
 @app.websocket("/asr")
 async def websocket_endpoint(websocket: WebSocket):
     global sessions, _recent_context_tail
@@ -3490,6 +3595,7 @@ async def websocket_endpoint(websocket: WebSocket):
     if sessions >= MAX_SESSIONS or _engine_lock.locked():
         await websocket.close(code=1013, reason="session limit reached")
         return
+    _scheduler.begin_recording()
     sessions += 1
     # Never prime a new recording with the previous meeting's last sentence.
     _recent_context_tail = ""
@@ -3504,12 +3610,14 @@ async def websocket_endpoint(websocket: WebSocket):
         state.desktop_source = source
     _active_sessions[state.epoch] = state
     processor = None
-    result_task = stop = flush_task = None
+    result_task = stop = flush_task = queue = None
     started = time.monotonic()
     report_at = started + 30.
     packets = audio_bytes = max_gap = max_wait = high_water = 0
     stage = "session_start"
     _diag(stage, session=state.epoch, stereo=stereo, dual=dual)
+    trace = latency.LatencyTrace("engine", session=state.epoch, scheduler=_scheduler)
+    web_stats = bool(trace) and not state.desktop_source and websocket.query_params.get("capture_stats") == "1"
 
     try:
         try:
@@ -3524,8 +3632,20 @@ async def websocket_endpoint(websocket: WebSocket):
         await websocket.send_json({
             "type": "config", "useAudioWorklet": True,
             "mode": "full", "independent_tracks": dual,
+            **({"capture_stats": True} if web_stats else {}),
             "context": {"supported": False, "maxCharacters": 0, "backend": _asr_backend},
         })
+        trace.start()
+        processor.latency = trace
+        trace.gauge("stereo", stereo)
+        trace.gauge("dual", dual)
+        trace.gauge("asr_step_ms", 480 if ASR_MODEL == xasr.ECO else 160)
+        trace.gauge("speaker_enabled", diarizer.mode != "disabled")
+        trace.gauge("speaker_onnx", diarizer.mode == "onnx-campplus")
+        trace.gauge("mt_streamrevise", MT_STREAMREVISE)
+        acceleration = os.getenv("MT_ACCELERATION")
+        if acceleration in ("CPU", "Vulkan"):
+            trace.gauge("mt_vulkan", acceleration == "Vulkan")
         stop = asyncio.Event()
         preprocessor = AudioPreprocessor(denoise=AUDIO_DENOISE, agc=AUDIO_AGC)
         if dual:
@@ -3534,24 +3654,27 @@ async def websocket_endpoint(websocket: WebSocket):
         results_generator = await processor.create_tasks()
         result_task = asyncio.create_task(_stream_results(websocket, results_generator, state))
 
+        if isinstance(getattr(processor, "queue", None), asyncio.Queue):
+            queue = processor.queue
         while True:
             stage = "input_timeout"
-            receive = websocket.receive_bytes()
-            message = (await asyncio.wait_for(receive, DESKTOP_TIMEOUT)
-                       if state.desktop_source else await receive)
-            if result_task.done() and result_task.result() is False:
-                break
+            receive = _browser_audio(websocket, trace) if web_stats else websocket.receive_bytes()
+            message = await _capture_io(receive, result_task, flush_task, queue,
+                                        DESKTOP_TIMEOUT if state.desktop_source else None)
             mic = b""
             if stereo and len(message) % 4:
                 await websocket.close(code=1003, reason="incomplete stereo PCM")
                 return
             if message:
+                trace.add_audio("received", len(message) // (4 if stereo else 2))
+                trace.gauge("denoise", AUDIO_DENOISE)
+                trace.gauge("agc", AUDIO_AGC)
+                packets += 1
+                audio_bytes += len(message)
                 if state.desktop_source:
                     now = time.monotonic()
                     max_gap = max(max_gap, int((now - (state.last_audio or started)) * 1000))
                     state.last_audio = now
-                    packets += 1
-                    audio_bytes += len(message)
                     # Sample only a few PCM values for the input indicator. Never alter transmitted audio.
                     sample = memoryview(message)[:min(len(message) & ~1, 1024)].cast("h")
                     if any(abs(x) > 100 for x in sample[::7]):
@@ -3561,14 +3684,17 @@ async def websocket_endpoint(websocket: WebSocket):
                     if dual:
                         message = pair[:, 0].tobytes()
                         local.denoise, local.agc = AUDIO_DENOISE, AUDIO_AGC
-                        mic = local.process_pcm_bytes(pair[:, 1].tobytes())
+                        with trace.span("preprocess_mic"):
+                            mic = local.process_pcm_bytes(pair[:, 1].tobytes())
                     else:
                         combined = pair[:, 0].astype(np.int32) + pair[:, 1]
                         message = combined.clip(-32768, 32767).astype("<i2").tobytes()
-                diarizer.feed_pcm16_bytes(message)
+                with trace.span("speaker_feed"):
+                    diarizer.feed_pcm16_bytes(message)
                 preprocessor.denoise = AUDIO_DENOISE
                 preprocessor.agc = AUDIO_AGC
-                message = preprocessor.process_pcm_bytes(message)
+                with trace.span("preprocess_main"):
+                    message = preprocessor.process_pcm_bytes(message)
             if not message:
                 state.input_ended = True
                 if state.revisions:
@@ -3582,18 +3708,25 @@ async def websocket_endpoint(websocket: WebSocket):
                     state.preview_base = None
                     state.dirty.set()
             ingest = processor.process_audio((message, mic) if dual else message)
-            if state.desktop_source:
-                stage = "queue_timeout"
-                before = time.monotonic()
-                await asyncio.wait_for(ingest, DESKTOP_TIMEOUT)
-                now = time.monotonic()
-                max_wait = max(max_wait, int((now-before)*1000))
-            else:
-                await ingest
-            if isinstance(getattr(processor, "queue", None), asyncio.Queue):
-                queued = processor.queue.qsize()
+            stage = "queue_timeout"
+            before = time.monotonic()
+            with trace.span("enqueue"):
+                try:
+                    if queue is not None and not queue.full():
+                        # OnlineProcessor.put cannot suspend while space remains.
+                        await ingest
+                    else:
+                        await _capture_io(ingest, result_task, flush_task, queue, DESKTOP_TIMEOUT)
+                finally:
+                    now = time.monotonic()
+                    max_wait = max(max_wait, int((now-before)*1000))
+            if queue is not None:
+                queued = queue.qsize()
                 high_water = max(high_water, queued)
                 state.congested = queued > 8
+                trace.gauge("queue", queued)
+                trace.gauge("congested", state.congested)
+                trace.gauge("mt_inflight", len(state.inflight))
             if state.desktop_source and now >= report_at:
                 _diag("progress", session=state.epoch, packets=packets, bytes=audio_bytes,
                       elapsed_ms=int((now-started)*1000), queue=high_water, rows=state.raw_line_count,
@@ -3603,11 +3736,11 @@ async def websocket_endpoint(websocket: WebSocket):
             if not message:
                 break
         stage = "drain_timeout"
-        if result_task and await result_task is False:
-            await websocket.close(code=1011, reason="recognition failed")
-            return
+        await _drain_recognition(result_task, flush_task, queue)
+        _require_publisher(flush_task)
         await _finish_translations(state)
         async with state.send_lock:
+            _require_publisher(flush_task)
             if state.latest_payload:
                 _update_frame(state, _refresh_frame(state))
             payload = state.latest_payload or {"lines": [], "journal_revision": _journal_revision}
@@ -3615,18 +3748,23 @@ async def websocket_endpoint(websocket: WebSocket):
             # Deliver a complete snapshot to passive viewers before acknowledging it.
             await _broadcast_watchers(payload)
             try:
-                await websocket.send_json(_public_frame(payload))
+                async with asyncio.timeout(DESKTOP_TIMEOUT):
+                    await websocket.send_json(_public_frame(payload))
                 incomplete = sum(1 for ln in payload["lines"] if ln.get("speaker") != -2
                                  and ln.get("text") and not ln.get("translation") and not ln.get("same_lang"))
-                await websocket.send_json({"type": "ready_to_stop", "untranslated": incomplete})
+                async with asyncio.timeout(DESKTOP_TIMEOUT):
+                    await websocket.send_json({"type": "ready_to_stop", "untranslated": incomplete})
                 _diag("drained", session=state.epoch, pending=incomplete)
             except (WebSocketDisconnect, StarletteWebSocketDisconnect, RuntimeError):
                 pass
-    except asyncio.TimeoutError:
-        _diag(stage, session=state.epoch, packets=packets, wait_ms=max_wait, gap_ms=max_gap)
+    except (asyncio.TimeoutError, _RecognitionStopped) as exc:
+        stopped = isinstance(exc, _RecognitionStopped)
+        _diag("stalled" if stopped else stage, session=state.epoch, packets=packets,
+              queue=queue.qsize() if queue is not None else 0, wait_ms=max_wait, gap_ms=max_gap)
         log.warning("Audio input or recognition stalled, releasing session %s", state.epoch)
         try:
-            await asyncio.wait_for(websocket.close(code=1011, reason="audio stalled"), 2)
+            reason = "recognition failed" if stopped else "audio stalled"
+            await asyncio.wait_for(websocket.close(code=1011, reason=reason), 2)
         except (RuntimeError, OSError, asyncio.TimeoutError, WebSocketDisconnect, StarletteWebSocketDisconnect):
             pass
     except (WebSocketDisconnect, StarletteWebSocketDisconnect) as exc:
@@ -3636,12 +3774,13 @@ async def websocket_endpoint(websocket: WebSocket):
         _diag("server_error", error=exc, session=state.epoch)
         log.exception("WebSocket error: %s", exc)
     finally:
+        trace.close()
         _diag("session_exit", session=state.epoch, elapsed_ms=int((time.monotonic()-started)*1000),
               rows=state.raw_line_count, packets=packets, bytes=audio_bytes, close_requested=state.input_ended)
         state.input_ended = True
         if stop:
             stop.set()
-        producers = [task for task in (result_task, flush_task) if task and not task.done()]
+        producers = [task for task in (result_task, flush_task) if task]
         for task in producers:
             task.cancel()
         if producers:
@@ -3677,7 +3816,10 @@ async def _stream_results(websocket, results_generator, state: SessionState):
             # X-ASR owns immutable history rows. Constructing a legacy reader here
             # can import WhisperLiveKit and Torch after the microphone has opened.
             payload = response.to_dict()
+            trace = latency.current()
+            waiting = time.perf_counter()
             async with state.send_lock:
+                trace.observe("frame_lock", (time.perf_counter() - waiting) * 1000)
                 raw_lines = payload.get("lines") or []
                 # A stream includes the current growing clause.
                 # Count through the last speech line, leaving trailing silence out of the boundary.
@@ -3685,7 +3827,8 @@ async def _stream_results(websocket, results_generator, state: SessionState):
                 while state.raw_line_count and raw_lines[state.raw_line_count - 1].get("speaker") == -2:
                     state.raw_line_count -= 1
                 payload["lines"] = raw_lines[state.cleared_line_count:]
-                _prepare_frame(state, payload)
+                with trace.span("frame_prepare"):
+                    _prepare_frame(state, payload)
                 if state.cleared_buffer:
                     if payload.get("buffer_transcription") == state.cleared_buffer:
                         payload["buffer_transcription"] = ""

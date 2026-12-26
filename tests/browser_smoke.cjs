@@ -54,6 +54,8 @@ async function run() {
     await page.addInitScript(() => localStorage.setItem('shishizimu_export_dir', 'X:\\old\\exports'));
     await page.goto('http://127.0.0.1:7999/subtitle');
     await page.getByText('服务就绪').waitFor({state:'attached',timeout:3000});
+    assert.equal(await page.locator('#emptyStart').isEnabled(),true);
+    assert.equal(await page.locator('#liveBar').isVisible(),false);
     async function checkBounds() {
       const issues = await page.evaluate(() => {
         const out = [];
@@ -82,7 +84,7 @@ async function run() {
       });
       assert.deepEqual(issues, []);
     }
-    for (const [width,height] of [[1920,1080],[1366,768],[864,1488],[911,512],[768,432],[680,440],[390,740],[340,510]]) {
+    for (const [width,height] of [[1920,1080],[1366,768],[864,1488],[911,512],[768,432],[680,440],[610,360],[609,825],[390,740],[340,510],[320,568]]) {
       await page.setViewportSize({width,height});
       await checkBounds();
       await page.evaluate(()=>document.activeElement.blur());
@@ -112,6 +114,12 @@ async function run() {
     await page.keyboard.press('Control+Enter');
     await page.getByText('停止观看').waitFor({timeout:4000});
     await page.getByText('等待桌面收音',{exact:true}).waitFor({timeout:4000});
+    assert.equal(await page.locator('#emptyStart').isDisabled(),true);
+    // The empty view follows the same command as Ctrl+Enter, including watch-only mode.
+    await page.click('#btn');
+    await page.getByRole('button',{name:'在此查看字幕'}).click();
+    await page.getByText('停止观看').waitFor({timeout:4000});
+    assert.equal(await page.locator('#startHelp').isVisible(),false);
     data.desktop_audio = {receiving:true,source:'mix'};
     await page.getByText('正在观看',{exact:true}).waitFor({timeout:6000});
     const emit = frame => viewer.send(JSON.stringify({journal_revision:0,session_epoch:3,...frame}));
@@ -119,6 +127,24 @@ async function run() {
     await page.locator('.seg').nth(2).waitFor({timeout:3000});
     await page.evaluate(()=>document.activeElement.blur());
     await shot('meeting');
+    // Both the toolbar and the keyboard use the same setting, even after reflow.
+    await page.click('#largerText');
+    assert.equal(await page.locator('#fontSize').inputValue(), 'lg');
+    assert.ok(await page.locator('#largerText').isDisabled());
+    await page.keyboard.press('Alt+ArrowDown');
+    assert.equal(await page.locator('#fontSize').inputValue(), 'md');
+    await page.click('#smallerText');
+    assert.equal(await page.evaluate(()=>localStorage.getItem('subtitleFontSize')), 'sm');
+    assert.ok(await page.locator('#smallerText').isDisabled());
+    await page.click('#largerText');
+    await page.click('#scrollLockBtn');
+    await page.locator('#stage').press('End');
+    assert.equal(await page.locator('#scrollLockBtn').getAttribute('aria-pressed'), 'false');
+    await page.evaluate(() => {
+      liveBar.querySelector('.tag-pending').textContent = '已断句';
+      showDraft('下一段');
+    });
+    assert.equal(await page.locator('#liveBar .tag-pending').textContent(), '识别中');
     await page.click('#translationBtn');
     assert.equal(await page.locator('.src:visible').count(),0);
     assert.equal(await page.locator('.dst:visible').count(),3);
@@ -132,6 +158,8 @@ async function run() {
     assert.ok(await page.locator('.dock').isVisible());
     await page.click('#hideBtn');
     assert.equal(await page.locator('.seg:visible').count(),0);
+    assert.equal(await page.locator('#emptyStart').isDisabled(),true);
+    assert.equal(await page.locator('#hideBtn').getAttribute('aria-pressed'),'true');
     emit({lines:[{...lines[0],text:'新发言。'}],lines_from:3});
     await page.getByText('新发言。',{exact:true}).waitFor({timeout:3000});
     assert.equal(await page.locator('.seg:visible').count(),1);
@@ -606,6 +634,10 @@ async function run() {
     await page.route('**/app/state', r=>r.abort());
     await page.evaluate(()=>refreshHost());
     assert.equal(await page.textContent('#btn'),'重新连接');
+    assert.equal(await page.locator('#emptyStart').isDisabled(),true);
+    await page.setViewportSize({width:320,height:568});
+    assert.ok(await page.locator('#agentNote').evaluate(e =>
+      e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight));
     await page.unroute('**/app/state');
     await page.click('#btn');
     await page.waitForFunction(()=>btn.textContent==='停止收音' && !btn.disabled);

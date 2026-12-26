@@ -35,3 +35,6 @@ dist/
 *.part
 *.part.json
 *.bak
+
+# Local instructions contain machine-specific paths.
+/AGENTS.md

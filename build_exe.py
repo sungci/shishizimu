@@ -18,8 +18,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from build_offline import portable_config, release_native_files, verify_launcher
+from build_offline import portable_config, release_native_files, runtime_source, verify_launcher
 from core import EXE_NAME, __version__, streamrevise
+from core.portable import LICENSE_FILES, RUNTIME_FILES
 
 ROOT = Path(__file__).resolve().parent
 ASSETS_DIR = ROOT / "assets"
@@ -28,7 +29,7 @@ DIST_DIR = ROOT / "dist"
 PORTABLE_DIR = DIST_DIR / f"实时字幕{__version__}-便携版"
 BIN_CACHE_ROOT = ROOT / "build" / "portable_bin"
 APP_EXE_NAME = EXE_NAME
-PORTABLE_EXTRAS = ("使用说明.md", f"REVIEW_{__version__}.md", ".env.example")
+PORTABLE_EXTRAS = ("使用说明.md", ".env.example", *LICENSE_FILES)
 
 
 def check_output_folder(folder: Path, marker: str) -> None:
@@ -169,38 +170,10 @@ def prepare_portable_bin(
     return bin_dir
 
 
-def generate_icon(out_path: Path = ICON_PATH) -> Path:
-    """用 Pillow 生成多尺寸高清 Windows .ico 图标（16~256px）。"""
-    from PIL import Image, ImageDraw  # type: ignore[import-not-found]
-
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    size = 256
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-
-    # 圆角深海蓝底板
-    draw.rounded_rectangle((12, 12, 244, 244), radius=54, fill=(15, 23, 42, 255), outline=(59, 130, 246, 255), width=8)
-    # 内部高光卡片
-    draw.rounded_rectangle((28, 28, 228, 228), radius=42, fill=(23, 37, 84, 255))
-
-    # 音频波形柱（对称节奏感）
-    bars = [
-        (56, 98, 72, 146, (56, 189, 248, 255)),
-        (86, 68, 102, 146, (96, 165, 250, 255)),
-        (116, 52, 134, 146, (52, 211, 153, 255)),
-        (148, 76, 164, 146, (96, 165, 250, 255)),
-        (178, 94, 194, 146, (56, 189, 248, 255)),
-    ]
-    for x0, y0, x1, y1, color in bars:
-        draw.rounded_rectangle((x0, y0, x1, y1), radius=8, fill=color)
-
-    # 双语字幕条（白+青双条代表「原文 + 译文」）
-    draw.rounded_rectangle((52, 164, 204, 180), radius=8, fill=(241, 245, 249, 255))
-    draw.rounded_rectangle((68, 192, 188, 206), radius=7, fill=(56, 189, 248, 255))
-
-    sizes = [(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)]
-    img.save(out_path, format="ICO", sizes=sizes)
-    return out_path
+def generate_icon() -> Path:
+    """Regenerate the checked-in icon only when explicitly requested."""
+    subprocess.check_call([sys.executable, str(ROOT / "tools/build_icon.py")], cwd=str(ROOT))
+    return ICON_PATH
 
 
 def build_exe(
@@ -216,24 +189,15 @@ def build_exe(
     native_payload = release_native_files(native)
     if include_models and not streamrevise.verify_model(ROOT / "models" / streamrevise.MODEL_FILE):
         raise ValueError(f"需要已校验的 {streamrevise.MODEL_FILE}")
-    icon = ICON_PATH if ICON_PATH.is_file() else generate_icon()
+    if not ICON_PATH.is_file():
+        raise FileNotFoundError("缺少 assets/app_icon.ico，请先运行 build_exe.py --icon-only")
     marker = json.dumps(portable_config(), ensure_ascii=False, indent=2)
     check_output_folder(PORTABLE_DIR, marker)
     add_data_sep = ";" if os.name == "nt" else ":"
 
-    data_items = [
-        "03_server.py",
-        "start.py",
-        "bootstrap.py",
-        "doctor.py",
-        "download_model.py",
-        "audio_agent.py",
-        "menu.py",
-        "subtitle.html",
-        "glossaries",
-        ".env.example",
-        "使用说明.md",
-    ]
+    from tools.collect_licenses import collect_licenses
+
+    collect_licenses(runtime_source("THIRD_PARTY_LICENSES.txt"))
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm",
@@ -241,15 +205,16 @@ def build_exe(
         "--noupx",
         "--windowed",
         "--name", Path(EXE_NAME).stem,
-        "--icon", str(icon),
+        "--icon", str(ICON_PATH),
         "--distpath", str(DIST_DIR),
         "--workpath", str(ROOT / "build" / "pyinstaller"),
         "--specpath", str(ROOT / "build"),
     ]
-    for f in data_items:
-        src = ROOT / f
-        if src.is_file():
-            cmd.extend(["--add-data", f"{src}{add_data_sep}."])
+    for name in RUNTIME_FILES:
+        src = runtime_source(name)
+        if not src.is_file() or src.is_symlink():
+            raise FileNotFoundError(f"缺少有效发布文件 {name}")
+        cmd.extend(["--add-data", f"{src}{add_data_sep}."])
     # Keep every ABI in its package directory rather than importing the builder's installed wheel.
     for name in native_payload:
         target = Path("native-runtime") / Path(name).parent
@@ -289,9 +254,7 @@ def build_exe(
     shutil.copy2(built_exe, PORTABLE_DIR / APP_EXE_NAME)
     (PORTABLE_DIR / "portable.json").write_text(marker, encoding="utf8")
     for extra in PORTABLE_EXTRAS:
-        p = ROOT / extra
-        if p.is_file():
-            shutil.copy2(p, PORTABLE_DIR / extra)
+        shutil.copy2(runtime_source(extra), PORTABLE_DIR / extra)
 
     if include_models and (ROOT / "models").is_dir():
         print("[build] 正在拷贝预置 models/ 到便携发布目录（离线包）...")

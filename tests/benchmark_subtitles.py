@@ -1,6 +1,7 @@
 """Local replay benchmark. Run python -m tests.benchmark_subtitles, no model required."""
 import asyncio
 import json
+from importlib.util import find_spec
 import os
 import statistics
 import tempfile
@@ -30,11 +31,12 @@ def _measure(srv, count, epoch, include_wlk, samples, scenario):
                   text=f"第{i}项施工进度已确认，请各部门下周三提交报告。") for i in range(count)]
     incremental = hasattr(srv, "_prepare_frame")
     if include_wlk:
+        from core.wlk_compat import FrameReader
         from whisperlivekit.timed_objects import FrontData, Segment
         response = FrontData(lines=[Segment(start=float(row["start"]), end=float(row["end"]),
                                             speaker=1, text=row["text"]) for row in lines])
         lines = response.to_dict()["lines"]
-        reader = srv.FrameReader() if incremental else None
+        reader = FrameReader() if incremental else None
     for i, row in enumerate(lines[:-1]):
         if scenario == "gap" and i == 2:
             continue
@@ -54,6 +56,10 @@ def _measure(srv, count, epoch, include_wlk, samples, scenario):
         else:
             frame = {"lines": [row.copy() for row in lines]}
             frame["lines"][-1]["text"] = text
+            if scenario == "timestamp":
+                frame["lines"][-2]["end"] = str((count - 2) * 3 + 1 + i % 2)
+            elif scenario == "text":
+                frame["lines"][-2]["text"] = lines[-2]["text"] + str(i % 2) + "。"
         start = perf_counter_ns()
         if include_wlk:
             frame = reader.read(response) if incremental else response.to_dict()
@@ -149,8 +155,12 @@ def main():
         srv.FAST_LIVE = False
         for count in (10, 300, 1200):
             replay(srv, count)
-        for scenario in ("tail", "timestamp", "text", "gap"):
-            replay(srv, 1200, include_wlk=True, scenario=scenario)
+        for scenario in ("timestamp", "text", "gap"):
+            replay(srv, 1200, scenario=scenario)
+        # Current X-ASR installs do not require the legacy WLK adapter.
+        if find_spec("whisperlivekit") is not None:
+            for scenario in ("tail", "timestamp", "text", "gap"):
+                replay(srv, 1200, include_wlk=True, scenario=scenario)
         if hasattr(srv.journal, "start_recording"):
             asyncio.run(replay_backfill(srv))
 

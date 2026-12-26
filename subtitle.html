@@ -5,176 +5,288 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>实时字幕 3.0.0 · 双语会议</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2215%22%20fill%3D%22%2371e6ce%22%2F%3E%3Cpath%20fill%3D%22%23092923%22%20d%3D%22M19%2012H45A10%2010%200%200%201%2055%2022V37A10%2010%200%200%201%2045%2047H29L17%2055V47A10%2010%200%200%201%209%2037V22A10%2010%200%200%201%2019%2012Z%22%2F%3E%3Cpath%20d%3D%22M18%2026V33M25%2021V38M32%2017V42M39%2023V36M46%2026V33%22%20stroke%3D%22%2371e6ce%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E">
 <style>
 :root {
-  --bg: #101419; --panel: #1b222b; --edge: #303944; --text: #f2f5f8;
-  --soft: #c1cad4; --muted: #9daab9; --accent: #71e6ce; --ink: #092923;
-  --warn: #ffcd86; --bad: #ff9c99; --src-size: 16px; --dst-size: 19px;
-  --pad: clamp(12px, 1.7vw, 36px); --measure: 1540px;
+  color-scheme: dark;
+  --bg: #0e141a; --bar: #161e27; --panel: #1b2530; --field: #101820;
+  --control: #222f3b; --over: #2c3c4b; --edge: #2c3945; --outline: #62788c;
+  --text: #f2f6fa; --soft: #c4d0dc; --muted: #acbbca; --draft: #13262a;
+  --accent: #71e6ce; --accent-hover: #9bf3df; --ink: #092923; --selected: #193e3b;
+  --warn: #ffd291; --caution: #32291f; --bad: #ffb4b1; --danger: #462831;
+  --focus: #a8d4ff; --radius: 8px; --lift: 0 16px 52px #03080f80;
+  --ease: 180ms cubic-bezier(.2,.75,.2,1);
+  --src-size: 16px; --dst-size: 19px;
+  --pad: clamp(16px,2vw,40px); --measure: 1480px;
   font: 14px/1.55 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
-  background: var(--bg); color: var(--text);
+  background: var(--bg); color: var(--text); caret-color: var(--accent);
+  scrollbar-color: var(--outline) transparent;
 }
 * { box-sizing: border-box; }
+::selection { background: #245c58; color: var(--text); }
 body,h1,h2,p { margin: 0; }
 body { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
-button,select,input { color: inherit; font: inherit; border-radius: 9px; min-height: 40px; }
-button,select { cursor: pointer; }
+button,select,input {
+  color: inherit; font: inherit; border-radius: var(--radius); min-height: 40px;
+  border: 1px solid var(--outline);
+}
+button,select { cursor: pointer; touch-action: manipulation; }
 button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  padding: 0 15px; background: #25303b; color: var(--text);
-  border: 1px solid #394552; white-space: nowrap; font-weight: 550;
+  padding: 0 16px; background: var(--control); white-space: nowrap; font-weight: 500;
 }
-button:hover { background: #354252; }
-button:active { transform: translateY(1px); }
-button:disabled { opacity: .6; cursor: progress; }
-button.ghost { background: transparent; border-color: transparent; color: var(--soft); padding-inline: 11px; }
-button.ghost:hover { background: var(--panel); color: var(--text); }
-button.primary,#btn { background: var(--accent); color: var(--ink); border-color: transparent; font-weight: 700; }
-button.primary:hover,#btn:hover { background: #96f4df; }
-button.toggle-on { background: #163d39; border-color: #327d72; color: var(--accent); }
-button.danger { color: var(--bad); background: #332429; border-color: #684147; }
-button.danger:hover { background: #4c2a2f; }
-select,input { min-width: 0; width: 100%; background: #121920; border: 1px solid #414c59; padding-inline: 12px; }
-select { text-overflow: ellipsis; }
-button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible { outline: 3px solid #9ecbff; outline-offset: 2px; }
-svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+button.ghost { background: transparent; border-color: transparent; color: var(--soft); padding-inline: 12px; }
+button:enabled:hover { background: var(--over); color: var(--text); }
+button:enabled:active { translate: 0 1px; }
+:disabled { opacity: .6; cursor: not-allowed; }
+button.primary,#btn { background: var(--accent); color: var(--ink); border: 0; font-weight: 650; }
+button.primary:enabled:hover,#btn:enabled:hover { background: var(--accent-hover); color: var(--ink); }
+button.danger,#btn.running { color: var(--bad); background: var(--danger); border-color: transparent; }
+button.danger:enabled:hover,#btn.running:enabled:hover { color: var(--bad); background: #603339; }
+select,input {
+  min-width: 0; width: 100%; background: var(--field); padding: 0 12px; color: var(--text);
+}
+select {
+  appearance: none; text-overflow: ellipsis; padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b3c4d3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-size: 16px; background-position: right 10px center; background-repeat: no-repeat;
+}
+select:enabled:hover,input:enabled:hover { border-color: var(--muted); }
+select:focus,input:focus { border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 [hidden],#sharePreview { display: none !important; }
-header,.brand,nav,.statusLine,.actions,footer,.dialogTitle,.toggleRow,.dock,.tools,.identity { display: flex; align-items: center; gap: 10px; }
-header { flex: none; display: grid; grid-template-columns: auto minmax(116px,176px) minmax(0,1fr) auto;
-  padding: 10px var(--pad); column-gap: clamp(12px,1.4vw,26px); background: #151b22; border-bottom: 1px solid var(--edge); }
-header button { height: 36px; min-height: 36px; border-radius: 8px; }
-header button svg { width: 17px; height: 17px; }
-h1 { font-size: 18px; line-height: 1; letter-spacing: .05em; font-weight: 650; white-space: nowrap; }
-.brand svg { width: 29px; height: 29px; padding: 4px; color: var(--ink); background: var(--accent); border-radius: 10px; stroke-width: 2.2; }
-.version { color: var(--muted); font-size: 12px; letter-spacing: .02em; }
-.statusLine { position: relative; border-left: 1px solid var(--edge); padding-left: 16px; color: var(--soft); min-width: 0; font-size: 13px; gap: 9px; }
-.statusLine:has(#signals:not([hidden])) { transform: translateY(-8px); }
+
+/* Keep capture controls in a single row in the desktop window. */
+.brand,nav,.statusLine,.actions,footer,.dialogTitle,.toggleRow,.dock,.tools,.identity {
+  display: flex; align-items: center; gap: 8px;
+}
+header {
+  flex: none; display: grid; grid-template-columns: auto minmax(132px,1fr) minmax(0, 760px) auto;
+  padding: 8px var(--pad); gap: 16px; align-items: center;
+  background: var(--bar); border-bottom: 1px solid var(--edge);
+}
+h1 { font-size: 18px; line-height: 1.2; font-weight: 600; white-space: nowrap; }
+.brand .appMark { width: 32px; height: 32px; stroke: none; }
+.version { color: var(--muted); font-size: 12px; align-self: baseline; margin-top: 5px; }
+.statusLine {
+  min-width: 0; font-size: 13px; color: var(--soft); padding-left: 16px;
+  border-left: 1px solid var(--outline); display: grid; grid-template-columns: 8px auto 1fr;
+  line-height: 18px; gap: 0 8px;
+}
 .statusLine:has(#signals:not([hidden])) #meter { display: none; }
-#signals { position: absolute; top: calc(100% - 1px); display: flex; gap: 8px; color: var(--muted);
-  font-size: 11px; line-height: 15px; white-space: nowrap; }
-#signals i { font-style: normal; }
-#signals i::before { content: "○"; margin-right: 3px; }
+#signals { grid-column: 1/-1; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+#signals i { font-style: normal; display: inline-flex; align-items: center; gap: 4px; }
+#signals i::before { content: ""; width: 6px; height: 6px; border: 1px solid; border-radius: 50%; }
 #signals i[data-state="active"] { color: var(--accent); }
-#signals i[data-state="active"]::before { content: "●"; }
+#signals i[data-state="active"]::before { background: currentColor; }
 #signals i[data-state="recovering"] { color: var(--warn); }
-#signals i[data-state="recovering"]::before { content: "↻"; }
 #signals i[data-state="unavailable"] { color: var(--bad); }
-#signals i[data-state="unavailable"]::before { content: "×"; }
+#signals i[data-state="unavailable"]::before { border-radius: 1px; height: 0; }
 #status { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-#dot { width: 8px; height: 8px; border-radius: 50%; background: #8592a2; flex: none; }
-#dot.on { background: var(--accent); box-shadow: 0 0 0 4px #71e6ce18; }
+#dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+#dot.on { background: var(--accent); }
 #dot.warn { background: var(--warn); }
-#meter { width: 42px; height: 12px; background: #334048; flex: none; }
+#dot.warn + #status { color: var(--warn); }
+#meter { width: min(44px,100%); height: 12px; background: var(--outline); border-radius: 2px; }
 #meter i { display: block; height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); }
-#meter { mask-image: repeating-linear-gradient(90deg,#000 0 4px, transparent 4px 6px); }
-nav { gap: 5px; padding-left: 10px; border-left: 1px solid #323c47; }
-#exportBtn { padding-inline: 12px; }
+nav { gap: 4px; }
+nav button { padding: 0 12px; }
+.dock { min-width: 0; width: 100%; gap: 12px; }
+.dock label { min-width: 0; flex: 1 1 0; position: relative; display: flex; align-items: center; }
+.dock label:first-child { flex-grow: 1.65; }
+.dock svg { position: absolute; left: 12px; pointer-events: none; color: var(--soft); }
+.dock select { padding-left: 40px; background-color: var(--control); }
+.dock select:hover { background-color: var(--over); }
+#btn { flex: none; min-width: 120px; }
+#btn::before { content: ""; width: 11px; height: 13px; background: currentColor; clip-path: polygon(0 0,100% 50%,0 100%); }
+#btn.running::before { clip-path: none; width: 11px; height: 11px; border-radius: 2px; }
+#btn[aria-busy="true"] { cursor: progress; }
+#btn[aria-busy="true"]::before,#checkBtn:disabled::before {
+  content: ""; width: 12px; height: 12px; background: none; border: 2px solid;
+  border-right-color: transparent; border-radius: 50%; clip-path: none;
+}
+
+/* The scrolling stage owns the remaining height, even when a notice wraps. */
 main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
-#stage { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; scrollbar-color: #414e5a transparent; padding: 0 var(--pad); }
-#empty { min-height: 100%; display: grid; place-content: center; justify-items: center; text-align: center; padding: 16px 0; }
-.wave { width: min(590px,80vw); height: clamp(100px,21vh,210px); display: grid; place-items: center; position: relative; }
-.wave::before { content: ""; position: absolute; inset: -25% 0; background: radial-gradient(ellipse,#37d4ac14,transparent 69%); }
-#waveform { position: absolute; width: 100%; height: 100%; stroke-width: 3; }
-.mic { position: relative; border: 1px solid #397267; background: linear-gradient(155deg,#234841,#162c2d);
-  display: grid; place-items: center; width: 84px; aspect-ratio: 1; color: var(--accent); border-radius: 50%;
-  box-shadow: 0 0 0 9px #326f6119,0 0 0 10px #326f614a,0 0 50px #25ffc017; }
-.mic svg { width: 37px; height: 37px; stroke-width: 1.6; }
-#empty h2 { font-size: clamp(23px,2.2vw,32px); font-weight: 600; letter-spacing: .04em; margin: 12px 0 8px; }
-#hint { font-size: 15px; color: var(--muted); max-width: 38em; line-height: 1.8; }
-.readingBar { display: flex; align-items: center; gap: 12px; flex: none; margin: 0 auto;
-  width: min(var(--measure),100% - 2 * var(--pad)); height: 38px; border-bottom: 1px solid var(--edge); }
-.tools { display: flex; align-items: center; gap: 4px; }
-.tools button { font-size: 13px; min-height: 29px; padding: 0 9px; border-radius: 6px; }
-#hideBtn { min-width: 72px; }
-#splitBtn { color: var(--accent); }
+#stage { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable both-edges; scrollbar-width: thin; }
+#stage:focus-visible,.settingBody:focus-visible { outline-offset: -2px; }
+#empty {
+  min-height: 100%; display: grid; grid-template-columns: minmax(0,1fr); place-content: center; justify-items: center;
+  text-align: center; padding-block: 16px clamp(16px,9vh,96px);
+}
+.wave { width: min(656px,96%); height: 144px; display: grid; align-items: center; grid-template-columns: 1fr auto 1fr; gap: 20px; color: var(--accent); }
+.signal { width: 100%; height: 100%; stroke-width: 1.6; }
+.signal:last-child { transform: scaleX(-1) scaleY(-1); }
+.mic {
+  display: grid; place-items: center; width: 80px; height: 80px; border: 0; padding: 0;
+  color: var(--ink); background: var(--accent); border-radius: 50%; position: relative;
+  box-shadow: 0 8px 24px #050a1159;
+}
+.ring { position: relative; border-radius: 50%; }
+.ring::before { content: ""; position: absolute; pointer-events: none; inset: -9px; border: 1px solid #325951; border-radius: inherit; }
+.mic svg { width: 36px; height: 36px; stroke-width: 1.65; }
+.mic:enabled:hover { background: var(--accent-hover); color: var(--ink); scale: 1.04; }
+.mic:disabled { opacity: 1; color: var(--accent); background: var(--selected); cursor: default; }
+#empty[data-mode="busy"] .ring::before { border-top-color: var(--accent); }
+#empty:is([data-mode="warning"],[data-mode="failed"]) .mic { color: var(--warn); background: var(--caution); }
+#empty:is([data-mode="warning"],[data-mode="failed"]) .ring::before { border-color: #735c43; }
+#empty:is([data-mode="warning"],[data-mode="hidden"]) .signal { color: var(--muted); opacity: .5; }
+#empty h2 { font-size: 28px; font-weight: 600; line-height: 1.35; text-wrap: balance; margin: 20px 0 8px; }
+#hint { font-size: 15px; color: var(--soft); max-width: min(38em, 92%); line-height: 1.7; text-wrap: pretty; overflow-wrap: anywhere; }
+#startHelp { display: flex; align-items: center; gap: 6px; color: var(--muted); margin-top: 24px; font-size: 13px; }
+#startHelp .touchHint { display: none; }
+@media (pointer:coarse) {
+  #startHelp .touchHint { display: block; }
+  #startHelp .keyHint,.keys { display: none; }
+}
+.readingBar {
+  display: flex; align-items: center; gap: 12px; flex: none; margin: 0 auto;
+  width: min(var(--measure),100% - 2 * var(--pad)); height: 38px; border-bottom: 1px solid var(--edge);
+}
+.tools { gap: 4px; }
+.tools button {
+  gap: 6px; font-size: 13px; min-height: 32px; padding: 0 10px; border-radius: 6px;
+  color: var(--soft); background: transparent; border: none;
+}
+.tools button[aria-pressed="true"] { background: var(--selected); color: var(--accent); }
+.tools button[aria-pressed="true"]:hover { background: #24544f; }
+.typeControls { display: flex; gap: 2px; border-right: 1px solid var(--edge); padding-right: 6px; }
+.typeControls button { min-width: 34px; padding: 0 6px; font: 600 14px/1 "Segoe UI",system-ui,sans-serif; }
+.typeControls button:disabled { opacity: .5; }
+@media (max-width: 839px) { .typeControls { display: none; } }
+.tools > button::before,.sectionLabel::before {
+  content: ""; flex: none; width: 16px; height: 16px; background: currentColor;
+  mask: var(--icon) center / contain no-repeat;
+}
+#translationBtn { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 5h12M8 2v3m3 0c-1 5-4 9-9 12m3-9c1 3 3 5 6 7m1 6 5-12 5 12m-8-4h6'/%3E%3C/svg%3E"); }
+#scrollLockBtn { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10V7a5 5 0 0110 0v3M5 10h14v11H5zM12 14v3'/%3E%3C/svg%3E"); }
+#scrollLockBtn[aria-pressed="true"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10V7a5 5 0 019.8-1M5 10h14v11H5zM12 14v3'/%3E%3C/svg%3E"); }
+#hideBtn { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3l18 18M10 5Q17 4 22 12l-3 4M6 6l-4 6q5 9 15 6m-7-8a3 3 0 004 4'/%3E%3C/svg%3E"); }
+#hideBtn[aria-pressed="true"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12Q12-2 22 12Q12 26 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0'/%3E%3C/svg%3E"); }
+#splitBtn { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16m5-16v16M14 7l6 5-6 5z'/%3E%3C/svg%3E"); }
+#readTools { padding-right: 4px; border-right: 1px solid var(--edge); }
+.sectionLabel {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M6 11h3m3 0h6m-12 4h7m3 0h2'/%3E%3C/svg%3E");
+  display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-right: auto;
+}
+body:has(#dot.on) .sectionLabel,.sectionLabel:has(+ #liveBar:not(.empty)),
+body:not(:has(#dot.on)) #liveBar.empty { display: none; }
 #liveBar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; color: var(--soft); font-size: var(--src-size); }
-.tag-pending { flex: none; color: var(--accent); font-size: 13px; }
-#liveBar.empty { color: var(--muted); }
+.tag-pending { flex: none; color: var(--accent); font-size: 13px; font-weight: 600; }
+#liveBar:not(.empty) .tag-pending { background: var(--selected); padding: 2px 8px; border-radius: 5px; }
+#liveBar:not(.empty) { font-size: min(var(--src-size),16px); }
+#stage:focus-visible { scrollbar-color: var(--accent) transparent; }
+#liveBar.empty { color: var(--muted); font-size: 14px; }
 #liveBar.empty .tag-pending { color: inherit; }
-#draftWindow { flex: 1; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
-.live-source { color: #9ddbd3; }
-#leadDraft { max-width: var(--measure); margin: auto; overflow-wrap: anywhere; }
+#draftWindow { flex: 1; min-width: 0; }
+.live-source { color: #b5f0e3; }
+#leadDraft {
+  background: var(--draft);
+  box-shadow: inset 2px 0 var(--accent);
+  border-color: transparent;
+}
+#leadDraft .spk { padding-inline-start: 12px; }
+#leadDraft .spk::before { display: none; }
+#leadText { grid-column: 2 / -1; }
+@media (max-width: 619px) {
+  #leadText { grid-column: 1; padding-inline: 12px 8px; }
+}
+.seg,.session-sep,#leadDraft {
+  width: min(var(--measure),100vw - 2 * var(--pad)); max-width: 100%;
+  margin: auto; overflow-wrap: anywhere;
+}
 #leadText { min-width: 0; font-size: var(--src-size); line-height: 1.55;
   height: 3.1em; overflow-y: auto; scrollbar-width: none; }
-#liveBarText { flex: none; min-width: 100%; white-space: nowrap; line-height: 1.3; }
-.seg,.session-sep { max-width: var(--measure); margin: auto; overflow-wrap: anywhere; }
-:is(.seg,#leadDraft) { --speaker: var(--accent); display: grid; grid-template-columns: 100px minmax(0,1fr);
-  gap: 4px 18px; padding: 12px 0; border-bottom: 1px solid #2a343e; align-items: start; }
-.spk { font-size: 13px; line-height: 1.7; font-weight: 600; color: var(--speaker); grid-row: 1 / span 2; }
-.spk::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin: 0 7px 2px 0; background: currentColor; }
-.spk time { display: block; color: var(--muted); font: normal 12px/1.7 Consolas,monospace; padding-left: 13px; }
+/* Elide older words on the left. The inner bdi keeps sentence punctuation in reading order. */
+#liveBarText {
+  display: block; direction: rtl; text-align: left; white-space: nowrap; line-height: 1.3;
+  overflow: hidden; text-overflow: ellipsis;
+}
+:is(.seg,#leadDraft) {
+  --speaker: var(--accent); display: grid; grid-template-columns: 104px minmax(0,1fr);
+  gap: 4px 16px; padding: 16px 0; border-bottom: 1px solid var(--edge); align-items: start;
+}
+.spk { font-size: 13px; line-height: 1.8; font-weight: 600; color: var(--speaker); grid-row: 1 / span 2; }
+.spk::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin: 0 8px 2px 0; background: currentColor; }
+.spk time { display: block; color: var(--muted); font-size: 12px; line-height: 1.6; font-weight: 400; font-variant-numeric: tabular-nums; padding-left: 15px; }
 .src,.dst { min-width: 0; grid-column: 2; }
-.src { font-size: var(--src-size); color: var(--soft); line-height: 1.55; }
-.dst,.same-lang .src { font-size: var(--dst-size); line-height: var(--dst-leading,1.53); font-weight: 550; color: var(--text); }
+.src { font-size: var(--src-size); color: var(--soft); line-height: 1.6; }
+.dst,.same-lang .src { font-size: var(--dst-size); line-height: var(--dst-leading,1.55); font-weight: 500; color: var(--text); }
 .preview .dst { color: #b8e3db; }
-.preview .dst::before { content: "预译"; margin-right: .6em; padding-right: .6em; border-right: 1px solid #527974;
-  color: var(--accent); font-size: max(.72em, 13px); font-weight: 600; white-space: nowrap; }
-.dst[data-warning]::after { content: attr(data-warning); display: inline-block; margin-left: .6em; color: var(--warn); font-size: 14px; }
-.waiting { color: var(--warn); font-weight: normal; font-size: 13px; padding-top: 2px; }
+.preview .dst::before {
+  content: "预译"; display: inline-block; margin-right: 8px; padding: 0 6px; border-radius: 4px;
+  background: var(--selected); color: var(--accent); font-size: max(.72em,13px); font-weight: 600; white-space: nowrap; vertical-align: 2px;
+}
+.dst[data-warning]::after { content: attr(data-warning); display: inline-block; margin-left: 8px; color: var(--warn); font-size: 14px; }
+.dst.waiting { color: var(--warn); font-weight: normal; font-size: 14px; padding-top: 2px; }
+.dst.waiting[data-pending] { color: var(--muted); }
 .translation-first .translated .src { display: none; }
 :root[data-size="sm"] { --dst-leading: 1.43; }
-:root[data-size="sm"] :is(.seg,#leadDraft) { padding-block: 7px; row-gap: 2px; }
+:root[data-size="sm"] :is(.seg,#leadDraft) { padding-block: 8px; row-gap: 2px; }
 :root[data-size="sm"] .src { line-height: 1.43; }
 @media(min-width:1120px) {
   :is(.seg,#leadDraft):not(.same-lang):not(.translation-first .translated) {
-    grid-template-columns: 100px minmax(0,1fr) minmax(0,1.08fr); column-gap: 24px;
+    grid-template-columns: 104px minmax(0,1fr) minmax(0,1.08fr); column-gap: 24px;
   }
-  :is(.seg,#leadDraft):not(.translation-first .translated) .dst { grid-column: 3; padding-left: 24px; border-left: 1px solid #33404d; align-self: stretch; }
+  :is(.seg,#leadDraft):not(.translation-first .translated) .dst {
+    grid-column: 3; padding-left: 24px; border-left: 1px solid var(--edge); align-self: stretch;
+  }
   .spk { grid-row: 1; }
 }
 @media(max-width:619px) {
-  :is(.seg,#leadDraft) { grid-template-columns: minmax(0,1fr); }
+  :is(.seg,#leadDraft) { grid-template-columns: minmax(0,1fr); gap: 6px; }
   .spk,.src,.dst { grid-column: 1; grid-row: auto; }
-  .spk time { display: inline; }
+  .spk time { float: right; line-height: 1.9; }
 }
-.session-sep { padding: 6px 0; text-align: center; font-size: 13px; color: var(--muted); }
-#scrollBtn { display: none; position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: #254742; border-color: #407b71; color: #cbfff5; box-shadow: 0 6px 22px #0006; }
+.session-sep { padding: 8px 0; text-align: center; font-size: 13px; color: var(--muted); }
+#scrollBtn {
+  display: none; position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+  border: none; background: var(--accent); color: var(--ink); box-shadow: var(--lift);
+}
 #scrollBtn.show { display: flex; }
-.notice { margin: 0 auto; width: calc(100% - 2 * var(--pad)); font-size: 13px; text-align: center; color: var(--warn); overflow-wrap: anywhere; }
-#agentNote { font-size: 12px; line-height: 22px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-.dock { min-width: 0; width: 100%; max-width: 780px; justify-self: center; gap: clamp(10px,1vw,18px); }
-.dock label { min-width: 0; flex: 1 1 0; display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; white-space: nowrap; }
-.dock label:first-child { flex-grow: 1.74; }
-.dock select { padding: 0 7px; height: 36px; min-height: 36px; background: #202934; border: 1px solid #3a4755;
-  color: var(--text); font-size: 14px; font-weight: 500; border-radius: 8px; }
-.dock select:hover { border-color: var(--accent); }
-#btn { flex: none; min-width: 112px; font-size: 14px; }
-#btn::before { content: ""; width: 11px; height: 13px; background: currentColor; clip-path: polygon(0 0,100% 50%,0 100%); }
-#btn.running { background: #472a31; color: #ffb8b6; border-color: #81444a; }
-#btn.running:hover { background: #61333b; }
-#btn.running::before { clip-path: none; width: 10px; height: 10px; border-radius: 2px; }
-footer { flex-wrap: wrap; margin: 12px 0; gap: 6px 12px; color: var(--muted); font-size: 13px; }
-footer svg { width: 15px; height: 15px; }
-.identity { gap: 6px; }
-.keys { width: 100%; }
-kbd { font: 12px "Segoe UI",sans-serif; border: 1px solid #414b57; border-radius: 4px; padding: 0 4px; }
-dialog { width: min(478px,93vw); max-height: 91vh; max-height: 91dvh; padding: 24px; border: 1px solid #394553; color: inherit;
-  border-radius: 18px; background: var(--panel); box-shadow: 0 22px 80px #0008; }
-dialog::backdrop { background: #03070caa; }
-.dialogTitle { justify-content: space-between; margin-bottom: 18px; }
+#scrollBtn:focus-visible { outline-offset: 3px; }
+#scrollBtn:hover { background: var(--accent-hover); }
+.notice {
+  margin: 0; padding: 6px var(--pad); font-size: 13px; line-height: 20px; text-align: center;
+  background: var(--caution); color: var(--warn); overflow-wrap: anywhere; overflow-y: auto;
+  max-height: 20vh; flex: none;
+}
+footer { flex-wrap: wrap; margin: 16px 0 0; color: var(--muted); font-size: 13px; }
+.keys { display: flex; gap: 8px 20px; flex-wrap: wrap; }
+kbd {
+  display: inline-block; color: var(--soft); font: 12px/20px "Segoe UI",sans-serif; background: var(--control);
+  border: 1px solid var(--outline); border-bottom-width: 2px; border-radius: 5px; padding: 0 6px;
+}
+dialog {
+  width: min(496px,94vw); max-height: 92vh; max-height: 92dvh; padding: 24px;
+  border: 0; color: inherit; border-radius: 16px; background: var(--panel); box-shadow: var(--lift);
+  overscroll-behavior: contain; overflow-wrap: anywhere;
+}
+dialog::backdrop { background: #03070db3; }
+.dialogTitle { justify-content: space-between; margin-bottom: 16px; }
 dialog h2 { font-size: 20px; }
 dialog p { color: var(--soft); font-size: 14px; overflow-wrap: anywhere; }
-dialog label { display: grid; gap: 7px; font-size: 13px; color: var(--soft); margin: 15px 0; }
+dialog label { display: grid; gap: 8px; font-size: 13px; color: var(--soft); margin: 16px 0; }
 dialog input,dialog select { color: var(--text); font-size: 14px; }
-dialog .close { font: 24px/1 sans-serif; width: 40px; }
-.actions,.toggleRow { flex-wrap: wrap; margin-top: 18px; }
+dialog .close { width: 40px; padding: 0; }
+.actions,.toggleRow { flex-wrap: wrap; margin-top: 20px; }
 .actions { justify-content: flex-end; }
 #settingsPanel { width: min(660px,95vw); padding: 0; overflow: hidden; }
 #settingsPanel[open] { display: flex; flex-direction: column; }
-#settingsPanel .dialogTitle { margin: 0; padding: 14px 22px 8px; }
-#settingsPanel .actions { padding: 12px 22px; margin: 0; border-top: 1px solid var(--edge); flex: none; }
+#settingsPanel .dialogTitle { margin: 0; padding: 16px 24px 12px; }
+#settingsPanel .actions { padding: 12px 24px; margin: 0; border-top: 1px solid var(--edge); flex: none; }
 #settingsPanel .actions > :first-child { margin-right: auto; }
+#settingsPanel .actions > div:not(:has(button:not([hidden]))) { display: none; }
 #settingsPanel :is(.dialogTitle,.settingTabs) { flex: none; }
-.settingTabs { display: flex; gap: 24px; padding: 0 22px; border-bottom: 1px solid #36424e; }
-.settingTabs button { background: none; padding: 0 1px; border: 0; color: var(--soft); border-radius: 0; border-bottom: 2px solid transparent; }
-.settingTabs button[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
-.settingTabs button:hover { color: white; }
-.settingBody { padding: 14px 22px 20px; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #526070 transparent; }
-.settingBody:focus { outline: none; }
-.typeSample { margin: 20px 0 10px; border-left: 3px solid var(--accent); padding: 12px 16px; background: #131c25; line-height: 1.55; font-size: var(--dst-size); }
+.settingTabs { display: flex; gap: 4px; margin: 0 24px; padding: 4px; background: var(--field); border-radius: 10px; }
+.settingTabs button { flex: 1; background: none; padding: 0 4px; min-height: 36px; border: none; color: var(--muted); border-radius: 6px; }
+.settingTabs button[aria-pressed="true"] { color: var(--accent); background: var(--over); }
+.settingBody { padding: 20px 24px 24px; overflow-y: auto; overscroll-behavior: contain; }
+.typeSample { margin: 20px 0 12px; padding: 16px; background: var(--field); border-radius: 12px; line-height: 1.55; font-size: var(--dst-size); }
 .typeSample strong,.serviceLine .identity,.readyStatus { color: var(--accent); }
 .typeSample strong { display: block; font-size: 13px; margin-bottom: 7px; }
-.typeSample time { font-weight: 400; color: var(--muted); padding-left: 10px; }
+.typeSample time { font-weight: 400; color: var(--muted); padding-left: 8px; font-variant-numeric: tabular-nums; }
 #sampleSource { color: var(--soft); font-size: var(--src-size); }
 .serviceLine,.modelRow { display: flex; align-items: baseline; gap: 12px; font-size: 14px; flex-wrap: wrap; }
 .serviceLine { color: var(--muted); margin-bottom: 8px; }
@@ -185,9 +297,9 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
 #checkBtn { padding-inline: 12px; min-height: 34px; font-size: 13px; margin-top: 12px; }
 #runtimePane .help { margin-top: 10px; }
 #runtimePane #deviceInfo:empty { display: none; }
-#settingsPanel .actions > div { display:flex; gap: 6px; flex-wrap: wrap; }
-#settingsPanel #clearBtn { background: none; border-color: transparent; }
-#setupFields .tick { align-self: center; }
+#settingsPanel .actions > div { display: flex; gap: 6px; flex-wrap: wrap; }
+#settingsPanel #clearBtn:not(:hover) { background: transparent; border-color: transparent; }
+#setupFields .tick { align-self: end; min-height: 40px; }
 #settingsPanel .settingBody details { margin-top: 12px; }
 #settingsPanel .settingBody summary { font-size: 14px; }
 @media(min-width:541px) and (max-height:760px) {
@@ -197,142 +309,173 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
   #settingsPanel #setupIntro { margin-bottom: 10px; }
 }
 .settingBody h3 { font-size: 15px; margin: 16px 0 6px; }
-.settingBody label { margin: 0; gap: 5px; }
-.formGrid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px 16px; }
+.settingBody label { margin: 0; gap: 6px; }
+.formGrid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
 .formGrid > * { min-width: 0; }
 .formGrid .wide { grid-column: 1 / -1; }
 .settingBody .help,#progressText,#checkResult { font-size: 13px; color: var(--muted); }
 #setupIntro { color: var(--soft); margin-bottom: 14px; }
-#sourceInfo { margin-top: -9px; color: var(--accent); }
+#sourceInfo { margin-top: -8px; color: var(--accent); }
 #setupFields { margin: 0; padding: 0; border: 0; min-width: 0; }
 #setupFields .tick { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-.tick input { width: 16px; min-height: 16px; accent-color: var(--accent); margin: 0; }
+.tick input { flex: none; width: 18px; min-height: 18px; accent-color: var(--accent); margin: 0; }
 .pathField { display: flex; gap: 8px; }
 #settingsPanel details { margin-top: 16px; border-top: 1px solid var(--edge); }
 #settingsPanel summary { color: var(--text); cursor: pointer; font-weight: 600; padding: 12px 0; }
 #checkResult,#logs { white-space: pre-line; margin-top: 8px; overflow-wrap: anywhere; line-height: 1.75; }
-#logs { font: 13px/1.7 Consolas,"Microsoft YaHei UI",monospace; color: var(--soft); max-height: 26vh; overflow: auto; background: #121920; border-radius: 8px; padding: 12px; }
-#progress { padding: 0 22px 10px; }
-#progressText { color: var(--accent); }
+#logs { font: 13px/1.7 Consolas,"Microsoft YaHei UI",monospace; color: var(--soft); max-height: 26vh; overflow: auto; background: var(--field); border-radius: 8px; padding: 12px; }
+#progress { padding: 0 24px 10px; }
+#progressText { color: var(--accent); max-height: 12dvh; overflow: auto; }
+#progress[data-state="failed"] #progressText { color: var(--bad); }
 #progressBar { width: 100%; accent-color: var(--accent); height: 6px; }
-#settingsMsg:not(:empty) { margin: 0; padding: 0 22px 12px; max-height: 12vh; overflow: auto; }
+#settingsMsg:not(:empty) { margin: 0; padding: 0 24px 12px; max-height: 12vh; overflow: auto; }
 #switchInfo { font-size: 15px; line-height: 1.8; }
-@media(max-width:540px) {
-  .formGrid { grid-template-columns: 1fr; }
-  #settingsPanel .dialogTitle,.settingBody,#settingsPanel .actions,.settingTabs { padding-inline: 14px; }
-  .settingTabs { gap: 16px; }
-  #settingsPanel button { padding-inline: 10px; }
-}
 #settingsMsg:not(:empty) { color: var(--warn); }
+#runtimeState { color: var(--warn); }
+#engineState[data-state="loading"] { color: var(--soft); }
+#engineState[data-state="error"] { color: var(--warn); }
 #exportMsg:not(:empty),#clearMsg:not(:empty) { margin-top: 14px; color: var(--warn); }
 #exportDoBtn { margin-left: auto; }
 #deviceInfo { color: var(--muted); font-size: 13px; margin-top: 14px; }
-@media(max-width:1399px) {
+
+@media(max-width:1439px) {
   .version { display: none; }
-  .dock { gap: 10px; }
-  .dock select { padding-inline: 5px; }
-  header { grid-template-columns: auto 144px minmax(0,1fr) auto; column-gap: 14px; }
+  header { column-gap: 12px; }
   .statusLine { padding-left: 12px; }
-  #meter { width: 30px; }
 }
-@media(max-width:1289px) {
-  .dock label > span { display: none; }
-  .dock label:first-child { flex-grow: 1.98; }
-  header { grid-template-columns: auto 130px minmax(0,1fr) auto; column-gap: 12px; }
-  nav { padding-left: 6px; gap: 2px; }
-  #meter { width: 18px; }
+@media(max-width:1279px) {
+  .dock svg { display: none; }
+  .dock select { padding-left: 12px; }
+  .dock label:first-child { flex-grow: 1.9; }
+  .dock { gap: 8px; }
+  #btn { min-width: 108px; padding-inline: 12px; }
 }
-@media(max-width:1199px) {
-  .dock select { font-size: 13px; }
+@media(max-width:1139px) and (min-width:840px), (max-width:609px) {
+  nav .label { display: none; }
+  nav button,nav button.ghost { width: 40px; padding: 0; }
 }
-@media(max-width:1139px) and (min-width:840px), (max-width:590px) {
-  header button .label { display: none; }
-  nav button.ghost,nav #exportBtn { width: 36px; padding: 0; }
-  nav { gap: 4px; padding: 0; border: 0; }
-}
-@media(max-width:1023px) {
+@media(max-width:1079px) {
   :root { --pad: 12px; }
-  header { grid-template-columns: auto 108px minmax(0,1fr) auto; column-gap: 9px; padding-block: 8px; }
-  .statusLine { border: 0; padding: 0; gap: 7px; }
-  .dock { gap: 7px; }
-  .dock select { height: 34px; min-height: 34px; padding-inline: 4px; }
-  .dock label:first-child { flex-grow: 2.04; }
-  #btn { min-width: 100px; padding-inline: 9px; height: 34px; min-height: 34px; }
+  header { grid-template-columns: auto 116px minmax(0,1fr) auto; column-gap: 8px; }
+  .statusLine { border: 0; padding: 0; gap: 0 6px; }
+  .dock select { font-size: 13px; padding: 0 26px 0 8px; background-position: right 6px center; }
+  .dock label:first-child { flex-grow: 1.94; }
+  #btn { min-width: 104px; padding-inline: 8px; }
   h1 { font-size: 16px; }
-  .brand { gap: 6px; }
 }
-@media(min-width:840px) and (max-width:989px) {
-  .brand h1 { display: none; }
-  #meter { position: absolute; height: 4px; width: 36px; bottom: -6px; left: 15px; }
-  .statusLine { font-size: 12px; }
+@media(min-width:840px) and (max-width:959px) {
+  .brand h1 { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 }
 @media(max-width:839px) {
-  header { grid-template-columns: auto minmax(0,1fr) auto; gap: 6px 14px; padding-block: 5px 8px; }
-  .dock { grid-area: 2 / 1 / 3 / -1; max-width: none; }
-  .statusLine { border-left: 1px solid var(--edge); padding-left: 12px; }
-  nav { border-left: 0; }
-  nav button { min-height: 32px; height: 32px; }
-  #meter { width: 36px; }
+  header { grid-template-columns: auto minmax(0,1fr) auto; gap: 4px 12px; padding-block: 4px; }
+  header button,header select { height: 36px; min-height: 36px; }
+  .dock { grid-area: 2 / 1 / 3 / -1; }
+  #meter { max-width: 36px; }
 }
 @media(max-width:720px) {
-  :root { --pad: 10px; }
   .tools button { padding-inline: 6px; font-size: 12px; }
-  #hideBtn { min-width: 0; }
-  .readingBar,#liveBar { gap: 6px; }
-  .mic { width: 64px; }
-  .mic svg { width: 28px; height: 28px; }
+  .readingBar,#liveBar { gap: 8px; }
   #hint { font-size: 14px; }
+  .wave { height: 108px; }
+  .mic { width: 64px; height: 64px; }
+  .mic svg { width: 28px; height: 28px; }
+  #empty h2 { font-size: 24px; margin-top: 16px; }
 }
 @media(max-width:609px) {
-  .dock { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 8px; }
+  .dock { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 8px; }
   .dock label:first-child { grid-column: 1 / -1; }
-  #btn { min-width: 102px; height: 32px; min-height: 32px; }
-  .dock select { height: 32px; min-height: 32px; }
-}
-@media(max-width:510px) {
-  .statusLine { gap: 6px; padding-left: 0; border: 0; }
-  .tag-pending { font-size: 12px; }
+  .dock select { font-size: 14px; padding-left: 12px; }
+  .readingBar { height: 35px; }
+  .tools button::before { display: none; }
   .tools { gap: 2px; }
-  .tools button { padding-inline: 4px; }
-  .dock select { font-size: 12px; padding-inline: 2px; }
+  header { column-gap: 8px; }
+  .brand { gap: 6px; }
+  .brand .appMark { width: 28px; height: 28px; }
+  nav button,nav button.ghost { width: 36px; }
+  #signals { gap: 6px; }
+  .tag-pending { font-size: 12px; }
   .readingBar:has(#readTools:not([hidden])) .tag-pending { display: none; }
-  #meter { width: 18px; }
+}
+@media(max-width:540px) {
+  dialog { padding: 16px; max-width: calc(100vw - 16px); }
+  .formGrid { grid-template-columns: minmax(0,1fr); }
+  #settingsPanel .dialogTitle,.settingBody,#settingsPanel .actions { padding-inline: 16px; }
+  #settingsPanel .dialogTitle { padding-block: 12px 8px; }
+  .settingTabs { margin-inline: 16px; }
+  .settingTabs button { font-size: 13px; min-height: 40px; }
+  .settingBody { padding-block: 16px; }
+  .actions button,.toggleRow button { padding-inline: 10px; }
+  .actions button:only-child,#settingsDone { min-width: 80px; }
+  #exportPanel .actions { display: grid; grid-template-columns: 1fr 1fr; }
+  #exportDoBtn { margin: 0; grid-column: 1/-1; }
+  dialog input:not([type="checkbox"]),dialog select { min-height: 44px; }
+}
+@media(max-width:359px) {
+  #readTools :is(#scrollLockBtn,#hideBtn) { font-size: 0; gap: 0; width: 36px; }
+  #readTools :is(#scrollLockBtn,#hideBtn)::before { display: block; width: 17px; height: 17px; }
+  .dock select { font-size: 13px; }
+  .sectionLabel { gap: 4px; font-size: 12px; }
+  .tools button { padding-inline: 4px; }
+  .statusLine { font-size: 12px; }
+  .settingTabs { margin-inline: 12px; }
 }
 @media(max-height:600px) {
-  header { padding-block: 4px; }
-  .readingBar { height: 34px; }
-  .wave { height: 94px; }
-  .mic { width: 64px; }
+  .wave { height: 88px; }
+  .mic { width: 60px; height: 60px; }
   .mic svg { width: 28px; height: 28px; }
-  #empty h2 { margin: 8px 0 2px; }
+  #empty { padding-block: 8px; }
+  #empty h2 { margin: 8px 0 4px; font-size: 22px; }
+  #startHelp { margin-top: 12px; }
+  #settingsPanel .dialogTitle,#settingsPanel .actions { padding-block: 6px; }
+  #exportPanel .dialogTitle { margin-bottom: 4px; }
+  #exportPanel label { gap: 4px; margin: 8px 0; }
+  #exportPanel .actions { margin-top: 12px; }
+  #exportPanel select,#exportPanel input { min-height: 40px; }
 }
 @media(max-height:415px) {
-  .wave { display: none; }
-  #empty { padding: 6px 0; }
+  .wave,#startHelp { display: none; }
+  #empty { padding: 4px 0; }
 }
-@media(forced-colors:active) { #dot,.spk::before,#btn::before { background: ButtonText; } }
+@media(prefers-reduced-motion:no-preference) {
+  button,select,input { transition: color var(--ease), background-color var(--ease), border-color var(--ease), scale var(--ease); }
+  dialog[open] { animation: enter var(--ease); }
+  #btn[aria-busy="true"]::before,#empty[data-mode="busy"] .ring::before,#checkBtn:disabled::before { animation: turn 1s linear infinite; }
+  .dst.waiting[data-pending] { animation: pending 1.6s ease-in-out alternate infinite; }
+}
+@keyframes enter { from { opacity: .4; transform: translateY(6px); } }
+@keyframes turn { to { transform: rotate(1turn); } }
+@keyframes pending { to { color: var(--text); } }
+@media(forced-colors:active) {
+  select { appearance: auto; background-image: none; }
+  button { outline: 1px solid ButtonText; }
+  #dot,.spk::before,#btn::before,.tools > button::before,.sectionLabel::before { background: ButtonText; }
+}
 </style>
 </head>
 <body>
 <header>
   <div class="brand">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4.5-9v14M12 2v20m4.5-15v10M21 9v6"/></svg>
+    <svg aria-hidden="true" viewBox="0 0 64 64" class="appMark"><rect width="64" height="64" rx="15" fill="#71e6ce"/><path fill="#092923" d="M19 12H45A10 10 0 0 1 55 22V37A10 10 0 0 1 45 47H29L17 55V47A10 10 0 0 1 9 37V22A10 10 0 0 1 19 12Z"/><path d="M18 26V33M25 21V38M32 17V42M39 23V36M46 26V33" stroke="#71e6ce" stroke-width="4" stroke-linecap="round"/></svg>
     <h1>实时字幕</h1><span class="version">3.0.0</span>
   </div>
   <div class="statusLine" role="status"><span id="dot"></span><span id="status">待开始</span><span id="meter" hidden aria-hidden="true"><i></i></span>
     <span id="signals" hidden><i id="systemInput">电脑</i><i id="micInput">麦克风</i></span>
   </div>
   <section class="dock" aria-label="音频与语言">
-    <label><span>音源</span><select id="source" aria-label="音频来源" title="音频来源">
+    <label>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M7 10v2m3-5v8m4-7v6m3-4v2"/></svg>
+      <select id="source" aria-label="音频来源" title="音频来源">
       <option value="mic">麦克风（现场会议）</option>
       <option value="mix">标签页 + 麦克风（网页会议）</option>
       <option value="agent">电脑声音 + 麦克风（客户端会议）</option>
     </select></label>
-    <label><span>翻译</span><select id="targetLang" aria-label="翻译模式" title="翻译模式">
+    <label>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h12M8 2v3m3 0c-1 5-4 9-9 12m3-9c1 3 3 5 6 7m1 6 5-12 5 12m-8-4h6"/></svg>
+      <select id="targetLang" aria-label="翻译模式" title="翻译模式">
       <option value="简体中文">英译中</option><option value="英语">中译英</option>
       <option value="双语互译">中英双语互译</option><option value="不翻译">仅原文</option>
     </select></label>
-    <button id="btn" aria-keyshortcuts="Control+Enter">开始字幕</button>
+    <button id="btn" title="Ctrl + Enter" aria-keyshortcuts="Control+Enter">开始字幕</button>
   </section>
   <nav aria-label="字幕工具">
     <button id="settingsBtn" class="ghost" title="字幕设置" aria-label="字幕设置" aria-haspopup="dialog">
@@ -348,46 +491,71 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
 <p id="notice" class="notice" role="alert" hidden></p>
 <p id="agentNote" class="notice" role="status" hidden></p>
 <main>
-  <div class="readingBar">
+  <div class="readingBar" role="group" aria-label="字幕阅读工具">
+    <span class="sectionLabel">会议字幕</span>
     <div id="liveBar" class="empty" role="status">
       <span class="tag-pending">原文</span>
-      <span id="draftWindow"><span id="liveBarText">等待语音输入…</span></span>
+      <span id="draftWindow"><span id="liveBarText"><bdi dir="ltr">等待语音输入…</bdi></span></span>
     </div>
     <div class="tools">
       <div class="tools" id="readTools" hidden>
+        <div class="typeControls" role="group" aria-label="调整字幕字号">
+          <button id="smallerText" aria-label="缩小字幕" title="缩小字幕 (Alt + ↓)" aria-keyshortcuts="Alt+ArrowDown">A−</button>
+          <button id="largerText" aria-label="放大字幕" title="放大字幕 (Alt + ↑)" aria-keyshortcuts="Alt+ArrowUp">A+</button>
+        </div>
         <button id="translationBtn" aria-pressed="false" title="优先显示定稿译文，预译、待译和需要核对的段落保留原文">译文优先</button>
         <button id="scrollLockBtn" aria-pressed="false" title="暂停或恢复自动滚动">锁定位置</button>
-        <button id="hideBtn" title="暂时隐藏已显示的字幕，完整记录仍可导出">清屏</button>
+        <button id="hideBtn" aria-pressed="false" title="暂时隐藏已显示的字幕，完整记录仍可导出">清屏</button>
       </div>
       <button id="splitBtn" aria-haspopup="dialog" title="保存本场记录，准备下一场">分场</button>
     </div>
   </div>
-  <div id="stage" tabindex="0" role="region" aria-label="会议字幕">
+  <div id="stage" tabindex="0" role="region" aria-label="会议字幕" aria-keyshortcuts="End">
     <div id="leadDraft" hidden>
       <span class="spk" id="leadLabel">识别中</span>
       <div id="leadText"></div>
       <div id="leadDst" class="dst" hidden></div>
     </div>
     <section id="empty">
-      <div class="wave" aria-hidden="true">
-        <svg id="waveform" viewBox="0 0 600 160" preserveAspectRatio="none">
-          <defs><linearGradient id="fade"><stop stop-color="#71e6ce" stop-opacity="0"/><stop offset=".42" stop-color="#71e6ce"/><stop offset=".58" stop-color="#71e6ce"/><stop offset="1" stop-color="#71e6ce" stop-opacity="0"/></linearGradient></defs>
-          <path id="wavePath" stroke="url(#fade)"/>
+      <div class="wave">
+        <svg class="signal" aria-hidden="true" viewBox="0 0 268 144" preserveAspectRatio="none">
+          <g id="ribbon">
+            <path opacity=".35" stroke-dasharray="1 6" d="M0 72h268"/>
+            <path opacity=".2" d="M4 72C57 72 66 50 100 72S152 128 184 72S221 23 244 62Q253 76 266 72"/>
+            <path opacity=".38" d="M16 72C61 72 67 90 100 72S156 18 184 72S224 125 243 87Q251 69 266 72"/>
+            <path opacity=".55" d="M40 72C69 72 78 82 100 72S148 41 184 72S218 104 241 80Q249 72 266 72"/>
+            <path stroke-width="2" d="M56 72C80 72 83 67 100 72S149 111 184 72S218 32 241 61Q250 73 266 72"/>
+            <circle cx="100" cy="72" r="2.4" fill="currentColor" stroke="none"/>
+            <circle cx="184" cy="72" r="3" fill="currentColor" stroke="none"/>
+          </g>
         </svg>
-        <div class="mic"><svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="13" rx="4"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-4 0h8"/></svg></div>
+        <span class="ring">
+          <button class="mic" id="emptyStart" disabled aria-label="在此开始字幕">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <g id="micGlyph"><rect x="8" y="2" width="8" height="13" rx="4"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-4 0h8"/></g>
+              <path id="watchGlyph" hidden d="M2 12Q12-2 22 12Q12 26 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/>
+              <path id="warnGlyph" hidden d="M12 8v5m0 3v.1M3 20Q1 20 2 18L11 3q1-2 2 0l9 15q1 2-1 2Z"/>
+            </svg>
+          </button>
+        </span>
+        <svg class="signal" aria-hidden="true" viewBox="0 0 268 144" preserveAspectRatio="none"><use href="#ribbon"/></svg>
       </div>
       <h2 id="emptyTitle">准备开始会议</h2>
       <p id="hint"></p>
+      <p id="startHelp" hidden>
+        <span class="keyHint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd>　快捷启动</span>
+        <span class="touchHint">轻触上方按钮开始</span>
+      </p>
     </section>
   </div>
-  <button id="scrollBtn">回到最新字幕 ↓</button>
+  <button id="scrollBtn" title="回到最新字幕并恢复跟随">回到最新字幕<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg></button>
 </main>
 <video id="sharePreview" autoplay muted playsinline></video>
 
 <dialog id="settingsPanel" aria-labelledby="settingsTitle">
   <div class="dialogTitle">
     <h2 id="settingsTitle">字幕设置</h2>
-    <button id="settingsClose" class="close ghost" aria-label="关闭设置">×</button>
+    <button id="settingsClose" class="close ghost" aria-label="关闭设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
   </div>
   <div class="settingTabs" id="settingTabs" role="group" aria-label="设置分类" hidden>
     <button data-pane="reading" aria-pressed="true">字幕显示</button>
@@ -410,7 +578,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
       <div>请在测试前检查道岔。</div>
     </div>
     <p class="help">译文优先时，待译或需要核对的句子仍会显示原文。</p>
-    <footer><span class="keys"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 开始或停止　<kbd>Esc</kbd> 关闭面板</span></footer>
+    <footer><span class="keys"><span><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 开始或停止</span><span><kbd>Alt</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> 调整字号</span><span><kbd>Esc</kbd> 关闭面板</span></span></footer>
   </section>
   <section id="setupPane" hidden>
     <p id="setupIntro"></p>
@@ -423,7 +591,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
           <option value="dual">独立识别 · 适合同声发言</option>
           <option value="mix">合并识别 · 节省算力</option>
         </select></label>
-        <label class="tick" style="align-self:end;min-height:36px"><input type="checkbox" name="denoise">智能降噪</label>
+        <label class="tick"><input type="checkbox" name="denoise">智能降噪</label>
         <input type="hidden" name="asr_lang" value="auto">
         <label class="hosted">中英流式识别<select name="custom_asr">
           <option value="auto">自动 · 优先 160 ms</option>
@@ -441,7 +609,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
       <details id="advancedSetup" class="hosted">
         <summary>模型、下载与存储位置</summary>
         <div class="formGrid">
-          <label>离线翻译 · Hy-MT3<select name="custom_tier" title="默认 1.8B StreamRevise 支持边说边译，句末重新翻译整句">
+          <label>离线翻译模型<select name="custom_tier" title="默认 1.8B StreamRevise 支持边说边译，句末重新翻译整句">
             <option value="auto">根据设备自动选择</option><option value="1.8b">1.8B · StreamRevise</option><option value="7b">7B · 高精度</option>
           </select></label>
           <label>下载通道<select name="download_source">
@@ -461,7 +629,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
   </section>
   <section id="runtimePane" hidden>
     <div class="serviceLine">
-      <span class="identity" id="engineState"><span>连接服务中</span></span>
+      <span class="identity" id="engineState" data-state="loading"><span>连接服务中</span></span>
       <span id="metaInfo"></span>
     </div>
     <p id="runtimeState"></p>
@@ -476,7 +644,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
     <p class="help hosted">关闭最后一个字幕窗口将停止收音并退出。修复会检查并补齐本地运行环境。</p>
   </section>
   </div>
-  <div id="progress" role="status" hidden><p id="progressText"></p><progress id="progressBar" max="100"></progress></div>
+  <div id="progress" role="status" hidden><p id="progressText"></p><progress id="progressBar" aria-labelledby="progressText" max="100"></progress></div>
   <p id="settingsMsg" role="alert"></p>
   <div class="actions">
     <div><button id="clearBtn" class="danger">清空会议记录…</button><button id="exitBtn" class="danger" hidden>退出应用</button></div>
@@ -499,7 +667,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
   <div class="actions"><button class="closePanel" autofocus>取消</button><button id="confirmClear" class="danger">确认清空</button></div>
 </dialog>
 <dialog id="exportPanel" aria-labelledby="exportTitle">
-  <div class="dialogTitle"><h2 id="exportTitle">导出会议记录</h2><button class="close ghost" aria-label="关闭导出">×</button></div>
+  <div class="dialogTitle"><h2 id="exportTitle">导出会议记录</h2><button class="close ghost" aria-label="关闭导出"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
   <p>包含所选场次中已折叠和已隐藏的字幕。</p>
   <label>导出场次<select id="exportPart"><option value="">当前场次</option></select></label>
   <label>文件格式<select id="exportFormat">
@@ -524,6 +692,7 @@ const fontSel = document.getElementById('fontSize');
 const scrollLockBtn = document.getElementById('scrollLockBtn');
 const liveBar = document.getElementById('liveBar');
 const liveBarText = document.getElementById('liveBarText');
+const draftContent = liveBarText.firstElementChild;
 const leadDraft = document.getElementById('leadDraft');
 const leadText = document.getElementById('leadText');
 const leadDst = document.getElementById('leadDst');
@@ -569,22 +738,20 @@ const byId = id => document.getElementById(id);
 const empty = byId('empty'), hideBtn = byId('hideBtn');
 const settingsPanel = byId('settingsPanel'), clearPanel = byId('clearPanel');
 const tips = {
-  mic: '点击「开始字幕」并允许使用麦克风，适合面对面交流。',
+  mic: '点击「开始字幕」并允许使用麦克风，适合现场会议。',
   mix: '选择会议标签页并勾选「分享标签页音频」，麦克风可单独授权。',
-  agent: managed ? '采集电脑播放的所有声音和麦克风，适用于会议客户端，也能听到网页。'
+  agent: managed ? '将同时采集电脑播放的所有声音和麦克风。'
     : '使用音频采集程序收音，在这里查看字幕。',
 };
 let desktopAudio = null, activeEpoch = null;
 let historyCards = [], viewCleared = false, hiddenThrough = 0;
 let configQueue = Promise.resolve(), configSequence = 0, appliedConfig = 0, healthSequence = 0;
-let wavePath = '';
-for (let i = 0; i <= 100; i++) {
-  if (Math.abs(i - 50) < 12) continue;
-  const envelope = Math.exp(-(((i - 31) / 8) ** 2)) + Math.exp(-(((i - 70) / 9) ** 2));
-  const h = Math.round(1 + (6 + 50 * envelope) * (.54 + .32 * Math.sin(i * 1.43) + .14 * Math.sin(i * 3.28)));
-  wavePath += 'M' + (6 * i) + ' ' + (80 - h) + 'v' + (2 * h);
-}
-byId('wavePath').setAttribute('d', wavePath);
+const emptyStart = byId('emptyStart');
+emptyStart.addEventListener('click', () => {
+  if (emptyStart.disabled || btn.disabled) return;
+  btn.focus({preventScroll: true});
+  btn.click();
+});
 
 function notice(text = '') {
   byId('notice').textContent = text;
@@ -629,16 +796,24 @@ function updateDesktopStatus() {
     btn.textContent = '停止收音';
     const silent = receiving && desktopAudio.signal === false;
     setStatus(!viewing ? '正在连接字幕' : !receiving ? '等待电脑声音' : silent ? '暂未检测到声音' : '电脑收音中',
-      !!receiving, !!silent);
+      !!receiving, !!silent, !receiving ? 'busy' : silent ? 'warning' : 'listening');
     showInputs(hostState.audio_inputs);
     message = hostState.audio_message;
   } else {
-    if (managed && appliedSource === 'agent' && !viewing && !watchWs && !ws)
-      btn.textContent = desktopAudio?.receiving ? '查看字幕' : '开始字幕';
+    if (managed && appliedSource === 'agent' && !viewing && !watchWs && !ws) {
+      const action = receiving ? '查看字幕' : '开始字幕';
+      if (btn.textContent !== action) {
+        btn.textContent = action;
+        syncStartAction();
+      }
+    }
     if (desktopAudio?.receiving) message = '外部程序正在采集电脑声音。请在采集终端按 Ctrl+C 停止收音。';
     if (viewing) {
       setStatus(receiving ? '正在观看' : '等待桌面收音', !!receiving, !receiving);
-      if (!viewCleared && !receiving) hint.textContent = '收音后，字幕会显示在这里。';
+      if (!viewCleared && !receiving) {
+        byId('emptyTitle').textContent = '等待电脑端开始收音';
+        hint.textContent = '收音后，字幕会显示在这里。';
+      }
     }
   }
   note.hidden = !message;
@@ -650,8 +825,16 @@ for (const close of document.querySelectorAll('.close,.closePanel')) {
   close.addEventListener('click', () => close.closest('dialog').close());
 }
 document.addEventListener('keydown', e => {
-  if (e.repeat || e.isComposing || document.querySelector('dialog[open]') || e.altKey) return;
+  if (e.repeat || e.isComposing || document.querySelector('dialog[open]')) return;
   if (e.target.matches('input,textarea,[contenteditable=true]')) return;
+  if (e.altKey) {
+    if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.target.matches('select') &&
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      stepFont(e.key === 'ArrowUp' ? 1 : -1);
+    }
+    return;
+  }
   if (e.ctrlKey && e.key === 'Enter') {
     e.preventDefault();
     btn.click();
@@ -670,9 +853,20 @@ const FONT_PRESETS = {
 function applyFontPreset(key) {
   const pair = FONT_PRESETS[key] || FONT_PRESETS.md;
   document.documentElement.dataset.size = key;
+  byId('smallerText').disabled = key === 'sm';
+  byId('largerText').disabled = key === 'lg';
   document.documentElement.style.setProperty('--src-size', pair[0]);
   document.documentElement.style.setProperty('--dst-size', pair[1]);
 }
+
+function stepFont(delta) {
+  const next = fontSel.selectedIndex + delta;
+  if (next < 0 || next >= fontSel.options.length) return;
+  fontSel.selectedIndex = next;
+  fontSel.dispatchEvent(new Event('change'));
+}
+byId('smallerText').addEventListener('click', () => stepFont(-1));
+byId('largerText').addEventListener('click', () => stepFont(1));
 
 let savedFont;
 try { savedFont = localStorage.getItem('subtitleFontSize'); } catch {}
@@ -683,15 +877,59 @@ fontSel.addEventListener('change', () => {
   changeReadingLayout(() => applyFontPreset(fontSel.value));
 });
 
-function setStatus(text, on, warn = false) {
-  statusEl.textContent = text;
-  statusEl.title = text;
-  if (!viewCleared) {
-    byId('emptyTitle').textContent = on ? '等待发言' : '准备开始会议';
-    hint.textContent = on ? '语音识别与翻译结果会在这里显示。' : tips[sourceSel.value];
-  }
+// The empty view mirrors the capture command, including watch-only windows.
+function syncStartAction() {
+  const ready = !btn.disabled && !hostOffline && !btn.classList.contains('running')
+    && !viewCleared && !exited && empty.dataset.mode === 'idle';
+  const watchOnly = btn.textContent === '查看字幕';
+  emptyStart.disabled = !ready;
+  emptyStart.setAttribute('aria-label', ready ? '在此' + btn.textContent : statusEl.textContent);
+  emptyStart.title = ready ? btn.textContent + ' (Ctrl + Enter)' : '';
+  byId('startHelp').hidden = !ready;
+  const warning = ['warning','failed'].includes(empty.dataset.mode);
+  byId('micGlyph').toggleAttribute('hidden', warning || watchOnly || viewCleared);
+  byId('warnGlyph').toggleAttribute('hidden', !warning);
+  byId('watchGlyph').toggleAttribute('hidden', warning || !(watchOnly || viewCleared));
+}
+
+let currentMode = 'idle';
+function setStatus(text, on, warn = false, mode = warn ? 'warning' : on ? 'listening' : 'idle') {
+  currentMode = mode;
+  if (statusEl.textContent !== text) statusEl.textContent = statusEl.title = text;
   dot.classList.toggle('on', !!on);
   dot.classList.toggle('warn', !!warn);
+  if (viewCleared) return;
+  empty.dataset.mode = mode;
+  let heading = '准备开始会议', help = tips[sourceSel.value];
+  if (mode === 'busy') {
+    heading = '正在准备字幕';
+    help = '连接完成后即可开始收音。';
+  } else if (mode === 'authorizing') {
+    heading = '请允许音频访问';
+    help = sourceSel.value === 'mix' ? tips.mix : '请在浏览器的权限提示中允许使用麦克风。';
+  } else if (mode === 'finishing') {
+    heading = '正在保存最后一句';
+    help = '请等字幕处理完成后再关闭窗口。';
+  } else if (mode === 'failed') {
+    heading = '字幕服务启动失败';
+  } else if (mode === 'setup') {
+    heading = '请先完成设置';
+  } else if (mode === 'exited') {
+    heading = '字幕服务已退出';
+    help = '现在可以关闭此窗口。';
+  } else if (hostOffline) {
+    heading = '暂时无法连接本地应用';
+    help = '请确认实时字幕程序正在运行，然后点击「重新连接」。';
+  } else if (on) {
+    heading = warn ? '暂时没有检测到声音' : '等待发言';
+    help = warn ? '请检查所选音源的音量和麦克风权限。' : '开始说话后，字幕会显示在这里。';
+  } else if (warn) {
+    heading = '收音暂不可用';
+    help = text.includes('请') ? text : '请检查音源或连接后重试。';
+  }
+  byId('emptyTitle').textContent = heading;
+  hint.textContent = help;
+  syncStartAction();
 }
 
 function setMtDegraded(flag) {
@@ -760,6 +998,12 @@ if (scrollLockBtn) {
   });
 }
 
+stage.addEventListener('keydown', e => {
+  if (e.key === 'End' && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    e.preventDefault();
+    scrollBtn.click();
+  }
+});
 scrollBtn.addEventListener('click', () => {
   scrollLocked = false;
   autoScroll = true;
@@ -776,6 +1020,7 @@ function buildWsUrl(path = '/asr') {
   if (path === '/asr') {
     params.set('mode', 'full');
     params.set('language', 'auto');
+    params.set('capture_stats', '1');
   }
   if (PAGE_TOKEN) params.set('token', PAGE_TOKEN);
   const q = params.toString();
@@ -908,7 +1153,7 @@ function removePending() {
     liveBar.classList.add('empty');
     liveBar.querySelector('.tag-pending').textContent = '原文';
   }
-  if (liveBarText.textContent !== '等待语音输入…') liveBarText.textContent = '等待语音输入…';
+  if (draftContent.textContent !== '等待语音输入…') draftContent.textContent = '等待语音输入…';
 }
 
 function beginSession(epoch) {
@@ -927,9 +1172,12 @@ function updateEmptyView() {
   const visible = [...sessionNodes.values()].some(row => !row.card.hidden) || historyCards.some(card => !card.hidden);
   byId('readTools').hidden = !visible && !viewCleared;
   empty.hidden = visible || sessionNodes.size > 0;
+  hideBtn.setAttribute('aria-pressed',String(viewCleared));
   hideBtn.textContent = viewCleared ? '恢复显示' : '清屏';
   hideBtn.title = viewCleared ? '恢复最近的字幕' : '暂时隐藏已显示的字幕，完整记录仍可导出';
   if (viewCleared && !visible) {
+    empty.dataset.mode = 'hidden';
+    syncStartAction();
     byId('emptyTitle').textContent = '已隐藏之前的字幕';
     hint.textContent = '新字幕会继续显示，整场记录仍可导出。';
   }
@@ -938,7 +1186,7 @@ function updateEmptyView() {
 hideBtn.addEventListener('click', () => {
   viewCleared = !viewCleared;
   hiddenThrough = viewCleared ? transcript.lines.length : 0;
-  if (!viewCleared) setStatus(statusEl.textContent, dot.classList.contains('on'), dot.classList.contains('warn'));
+  if (!viewCleared) setStatus(statusEl.textContent, dot.classList.contains('on'), dot.classList.contains('warn'), currentMode);
   for (const card of historyCards) card.hidden = viewCleared;
   for (const entry of sessionNodes.values()) entry.card.remove();
   sessionNodes.clear();
@@ -978,7 +1226,7 @@ function clearRenderedSubtitles() {
   for (const el of stage.querySelectorAll('.seg, .session-sep')) el.remove();
   updateEmptyView();
   scrollBtn.click();
-  setStatus(statusEl.textContent, dot.classList.contains('on'), dot.classList.contains('warn'));
+  setStatus(statusEl.textContent, dot.classList.contains('on'), dot.classList.contains('warn'), currentMode);
 }
 
 function applyJournalRevision(revision, clearOnFirst = false) {
@@ -1058,16 +1306,15 @@ function showDraft(pendingText) {
       : previewText(latest) ? '句末定稿' : '原文实时更新';
     const label = liveBar.querySelector('.tag-pending');
     if (label.textContent !== tag) label.textContent = tag;
-    if (liveBarText.textContent !== status) liveBarText.textContent = status;
+    if (draftContent.textContent !== status) draftContent.textContent = status;
     return;
   }
-  // CSS aligns the tail to the right when it no longer fits on one line.
+  // Keep the newest words, with a leading ellipsis when the draft does not fit.
   const tail = draft.length > 320 ? '…' + draft.slice(-320) : draft;
-  if (liveBarText.textContent !== tail) liveBarText.textContent = tail;
-  if (liveBar.classList.contains('empty')) {
-    liveBar.classList.remove('empty');
-    liveBar.querySelector('.tag-pending').textContent = '识别中';
-  }
+  if (draftContent.textContent !== tail) draftContent.textContent = tail;
+  if (liveBar.classList.contains('empty')) liveBar.classList.remove('empty');
+  const label = liveBar.querySelector('.tag-pending');
+  if (label.textContent !== '识别中') label.textContent = '识别中';
 }
 
 let liveDraft = '', ended = false, termsVersion = '';
@@ -1169,6 +1416,7 @@ function paintPairs(firstChanged) {
     if (entry.d.hidden !== originalOnly) entry.d.hidden = originalOnly;
     entry.dstClass = (dst ? 'dst' : 'dst waiting') + (pair.date_warning ? ' date-warning' : '');
     entry.warning = warning && '请核对' + (warning === '否定' ? '否定含义' : warning);
+    entry.d.toggleAttribute('data-pending', !dst && !originalOnly && !ended && !mtDegraded);
     entry.display = dst || (originalOnly ? '' : ended ? '未取得译文，已保留原文'
       : mtDegraded ? '翻译暂不可用，已保留原文' : '翻译中…');
     showSource(entry, entry === inlineEntry);
@@ -1370,7 +1618,7 @@ function stopWatch() {
 function startWatch() {
   stopWatch();
   journalRevision = null;
-  setStatus('正在连接桌面收音…', false);
+  setStatus('正在连接桌面收音…', false, false, 'busy');
   const viewer = watchWs = new WebSocket(buildWsUrl('/watch'));
   watchWs.onopen = () => {
     if (viewer !== watchWs) return;
@@ -1424,10 +1672,13 @@ async function start() {
           await pollHealth();
           if (desktopAudio?.receiving) return startWatch();
         }
-        setStatus('正在连接电脑收音…', false);
+        setStatus('正在连接电脑收音…', false, false, 'busy');
         const state = await hostCommand('audio/start');
         acceptHost(state);
-        if (!desktopRunning()) throw new Error(state.audio_message || '无法启动电脑收音。');
+        if (!desktopRunning()) {
+          setStatus('收音未启动', false, true);
+          throw new Error(state.audio_message || '无法启动电脑收音。');
+        }
         if (!watchWs) startWatch();
       }});
       return;
@@ -1438,7 +1689,7 @@ async function start() {
   stopWatch();
   requesting = true;
   updateControls();
-  setStatus('等待音频授权…', false);
+  setStatus('等待音频授权…', false, false, 'authorizing');
   const token = (globalThis.__captureToken || 0) + 1;
   const shareEnded = () => {
     if (_isCaptureStale(token)) return;
@@ -1558,6 +1809,7 @@ async function start() {
     silentGain.connect(audioCtx.destination);
     for (const s of streams) attachStream(s, mode === 'mix' && s === acquired[0] ? 'system' : 'mic');
 
+    let captureStats = false;
     const sock = new WebSocket(buildWsUrl('/asr') + (stereo ? '&channels=2' : ''));
     ws = sock;
     requesting = false;
@@ -1571,6 +1823,16 @@ async function start() {
       meter.hidden = mode === 'mix';
       if (mode === 'mix') showInputs(inputs, '网页');
       let lastSignal = performance.now(), nextCheck = 0;
+      let nextStats = lastSignal + 5000, peakBuffer = 0, lastSend = 0, peakGap = 0;
+      let statsPending = false;
+      sock.flushCaptureStats = () => {
+        if (!statsPending || sock.readyState !== WebSocket.OPEN) return;
+        // 16 kHz PCM16, 32 bytes per millisecond per channel.
+        const backlog = Math.round(peakBuffer / (stereo ? 64 : 32));
+        sock.send('c:' + backlog + ':' + Math.round(peakGap));
+        peakBuffer = peakGap = 0;
+        statsPending = false;
+      };
       const resample = createResampler(audioCtx.sampleRate);
       const resampleMic = stereo ? createResampler(audioCtx.sampleRate) : null;
       processor.onaudioprocess = (e) => {
@@ -1590,8 +1852,18 @@ async function start() {
             pcm[2*i+1] = local < 0 ? local * 0x8000 : local * 0x7fff;
           }
         }
+        if (captureStats) peakBuffer = Math.max(peakBuffer, sock.bufferedAmount);
         sock.send(pcm.buffer);
         const now = performance.now();
+        if (captureStats) {
+          if (lastSend) peakGap = Math.max(peakGap, now - lastSend);
+          lastSend = now;
+          statsPending = true;
+          if (now >= nextStats) {
+            sock.flushCaptureStats();
+            nextStats = now + 5000;
+          }
+        }
         if (peak > .003) lastSignal = now;
         if (now < nextCheck) return;
         nextCheck = now + 100;
@@ -1620,7 +1892,10 @@ async function start() {
       const msg = JSON.parse(ev.data);
       if (!applyJournalRevision(msg.journal_revision)) return;
       if ('mt_degraded' in msg) setMtDegraded(msg.mt_degraded);
-      if (msg.type === 'config') return;
+      if (msg.type === 'config') {
+        captureStats = msg.capture_stats === true;
+        return;
+      }
       if (msg.type === 'ready_to_stop') {
         if (msg.untranslated) notice('仍有 ' + msg.untranslated + ' 句没有译文，原文已保留。');
         removePending();
@@ -1672,7 +1947,8 @@ function stop(closeWs = true) {
     byId('meter').hidden = true;
     btn.textContent = '收尾中…';
     btn.disabled = true;
-    setStatus('正在完成末句翻译…', true);
+    setStatus('正在完成末句翻译…', true, false, 'finishing');
+    ws.flushCaptureStats?.();
     try { ws.send(new Uint8Array(0)); } catch (e) {}
     stopTimer = setTimeout(() => {
       setStatus('收尾超时', false, true);
@@ -1696,6 +1972,10 @@ function updateControls() {
   const reconnect = hostOffline && !ws && !requesting && !streams.length;
   btn.disabled = reconnect ? busy || checkingHost : locked || requesting || ws?.readyState === WebSocket.CONNECTING;
   if (reconnect) btn.textContent = '重新连接';
+  btn.setAttribute('aria-busy', String(btn.disabled && (busy || requesting || stopping ||
+    checkingHost || hostState?.phase === 'starting' || ws?.readyState === WebSocket.CONNECTING)));
+  byId('settingsBtn').disabled = managed && !hostState;
+  syncStartAction();
   sourceSel.disabled = locked || hostOffline;
   byId('splitBtn').disabled = locked || requesting;
   byId('channelMode').disabled = capturing() || !!watchWs || stopping;
@@ -1709,7 +1989,7 @@ function showError(message) {
 
 async function drainCurrent() {
   if (desktopRunning()) {
-    setStatus('正在完成末句翻译…', true);
+    setStatus('正在完成末句翻译…', true, false, 'finishing');
     btn.textContent = '收尾中…';
     const state = await hostCommand('audio/stop');
     if (state.audio !== 'idle') throw new Error(state.audio_message || '请等待收音结束。');
@@ -1938,7 +2218,8 @@ exportPart.onchange = () => {
 
 async function refreshExportDefaults() {
   const load = ++exportLoad;
-  exportPart.replaceChildren(new Option('当前场次', ''));
+  exportPart.replaceChildren(new Option('正在加载场次…', ''));
+  exportMsg.style.color = '';
   exportPart.disabled = exportDoBtn.disabled = true;
   currentFilename = formatDefaultFilename();
   exportRevision = undefined;
@@ -1966,6 +2247,7 @@ async function refreshExportDefaults() {
     if (load === exportLoad) exportMsg.textContent = '无法加载历史场次，仍可导出当前场次。';
   } finally {
     if (load === exportLoad) {
+      exportPart.options[0].textContent = '当前场次';
       suggestExportName();
       exportDoBtn.disabled = exportPart.disabled = false;
     }
@@ -1980,7 +2262,7 @@ exportBtn.addEventListener('click', () => {
 
 exportPickBtn.addEventListener('click', async () => {
   exportPickBtn.disabled = true;
-  exportMsg.style.color = '#94a3b8';
+  exportMsg.style.color = 'var(--soft)';
   exportMsg.textContent = '正在打开目录选择窗口…';
   try {
     const r = await fetch('/export/pick-dir' + tokenQuery(), {
@@ -1996,12 +2278,12 @@ exportPickBtn.addEventListener('click', async () => {
     } else if (r.ok && data.cancelled) {
       exportMsg.textContent = '已取消选择目录';
     } else {
-      exportMsg.style.color = '#f87171';
+      exportMsg.style.color = 'var(--bad)';
       exportMsg.textContent = data.detail || data.error || '无法打开目录选择器';
     }
   } catch (e) {
-    exportMsg.style.color = '#f87171';
-    exportMsg.textContent = '网络错误';
+    exportMsg.style.color = 'var(--bad)';
+    exportMsg.textContent = '无法连接字幕服务，请检查本地应用后重试。';
   } finally {
     exportPickBtn.disabled = false;
   }
@@ -2018,15 +2300,15 @@ exportOpenDirBtn.addEventListener('click', async () => {
     const data = await r.json().catch(() => ({}));
     if (r.ok) {
       if (!exportDir.value.trim() && data.directory) exportDir.value = data.directory;
-      exportMsg.style.color = '#94a3b8';
+      exportMsg.style.color = 'var(--soft)';
       exportMsg.textContent = `已打开目录：${data.directory}`;
     } else {
-      exportMsg.style.color = '#f87171';
+      exportMsg.style.color = 'var(--bad)';
       exportMsg.textContent = data.detail || data.error || '无法打开目录';
     }
   } catch (e) {
-    exportMsg.style.color = '#f87171';
-    exportMsg.textContent = '网络错误';
+    exportMsg.style.color = 'var(--bad)';
+    exportMsg.textContent = '无法连接字幕服务，请检查本地应用后重试。';
   } finally {
     exportOpenDirBtn.disabled = false;
   }
@@ -2035,7 +2317,7 @@ exportOpenDirBtn.addEventListener('click', async () => {
 exportDoBtn.addEventListener('click', async () => {
   const load = exportLoad;
   exportDoBtn.disabled = exportPart.disabled = true;
-  exportMsg.style.color = '#94a3b8';
+  exportMsg.style.color = 'var(--soft)';
   exportMsg.textContent = '正在导出所选场次…';
   try {
     const r = await fetch('/export' + tokenQuery(), {
@@ -2058,15 +2340,15 @@ exportDoBtn.addEventListener('click', async () => {
         exportDir.value = data.directory;
       }
       const totalCnt = data.count ?? '未知';
-      exportMsg.style.color = '#86efac';
+      exportMsg.style.color = 'var(--accent)';
       exportMsg.textContent = `已保存（共 ${totalCnt} 条）：${data.path}`;
     } else {
-      exportMsg.style.color = '#f87171';
+      exportMsg.style.color = 'var(--bad)';
       exportMsg.textContent = data.detail || data.error || '导出失败';
     }
   } catch (e) {
-    exportMsg.style.color = '#f87171';
-    if (load === exportLoad) exportMsg.textContent = '网络错误';
+    exportMsg.style.color = 'var(--bad)';
+    if (load === exportLoad) exportMsg.textContent = '无法连接字幕服务，请检查本地应用后重试。';
   } finally {
     if (load === exportLoad) exportDoBtn.disabled = exportPart.disabled = false;
   }
@@ -2104,6 +2386,7 @@ async function pollHealth() {
     const h = await r.json();
     if (seq !== healthSequence) return;
     currentHealth = h;
+    byId('engineState').dataset.state = h.engine ? 'ready' : 'loading';
     byId('engineState').querySelector('span').textContent = h.engine ? '服务就绪' : '引擎启动中';
     const speed = h.asr_rtf ? ' · 识别 1 秒音频耗时约 ' + h.asr_rtf.toFixed(2) + ' 秒' : '';
     const channels = h.dual_enabled ? '双路独立' : '双路合并';
@@ -2130,6 +2413,7 @@ async function pollHealth() {
     metaInfo.textContent = tags.filter(Boolean).join('  ·  ');
   } catch {
     if (seq === healthSequence) {
+      byId('engineState').dataset.state = 'error';
       byId('engineState').querySelector('span').textContent = '服务未连接';
       if (desktopAudio || watchWs) {
         byId('agentNote').hidden = false;
@@ -2287,6 +2571,7 @@ function refreshSettings() {
   byId('exitBtn').disabled = hostState.phase === 'installing';
   byId('setupFields').disabled = byId('applyBtn').disabled = byId('repairBtn').disabled = waiting;
   byId('progress').hidden = !waiting && !['failed','setup'].includes(hostState.phase) || !hostState.message;
+  byId('progress').dataset.state = hostState.phase;
   byId('progressText').textContent = hostState.message;
   byId('progressBar').hidden = hostState.phase !== 'installing';
   byId('progressBar').value = hostState.progress;
@@ -2380,7 +2665,7 @@ function bindSettings() {
       settingsPanel.close();
       if (switchPanel.open) switchPanel.close();
       document.body.inert = true;
-      setStatus('已退出',false);
+      setStatus('已退出',false, false, 'exited');
       notice('实时字幕已退出，可以关闭此窗口。');
       window.close();
     },
@@ -2419,7 +2704,8 @@ function acceptHost(state) {
     if (watchWs) stopWatch();
     const failed = state.phase === 'failed';
     if (failed) autoPending = false;
-    setStatus(failed ? '启动失败' : state.phase === 'setup' ? '等待配置' : '正在准备',false,failed);
+    setStatus(failed ? '启动失败' : state.phase === 'setup' ? '等待配置' : '正在准备', false, failed,
+      failed ? 'failed' : state.phase === 'setup' ? 'setup' : 'busy');
     hint.textContent = state.message || '请在设置中完成初次配置。';
     if (failed || state.phase === 'setup' || state.phase === 'installing') {
       if (!settingsPanel.open || pane === 'reading') showSettings('setup');
@@ -2502,7 +2788,7 @@ async function launch() {
   if (managed) {
     updateControls();
     bindSettings();
-    setStatus('正在连接本地应用…',false);
+    setStatus('正在连接本地应用…',false, false, 'busy');
     presence = new EventSource('/app/presence');
     try {
       const state = await hostCommand('connect');

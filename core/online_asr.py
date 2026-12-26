@@ -4,6 +4,7 @@ import asyncio
 import re
 import sys
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from threading import Lock
 
@@ -194,6 +195,7 @@ class OnlineProcessor:
         self.queue = asyncio.Queue(maxsize=24)
         self.failed = False
         self._decoded_text = {}
+        self.latency = None
 
     async def process_audio(self, data: bytes):
         if self.failed:
@@ -220,8 +222,16 @@ class OnlineProcessor:
             # sherpa for the whole transcript between steps copies the entire
             # meeting repeatedly. Keep advancing the waveform and silence clock.
             advanced = False
+            trace = self.latency
             while self.recognizer.is_ready(stream):
-                self.recognizer.decode_stream(stream)
+                # A polling packet is not a decoder step. Count each native call
+                # separately even when several steps drain in the same packet.
+                if self.track_count == 1:
+                    key = "asr_decode_mono"
+                else:
+                    key = "asr_decode_system" if stream is self.stream else "asr_decode_mic"
+                with trace.span(key) if trace else nullcontext():
+                    self.recognizer.decode_stream(stream)
                 advanced = True
             lane = id(stream)
             if pcm and not advanced and lane in self._decoded_text:
@@ -239,7 +249,16 @@ class OnlineProcessor:
             while True:
                 pcm = await self.queue.get()
                 chunks = (pcm,) if self.track_count == 1 else pcm
-                output = await asyncio.to_thread(self._decode, pcm)
+                trace = self.latency
+                # Stereo lanes share a clock. An empty EOS packet still runs a
+                # final decode, but the recognizer's padding is not meeting audio.
+                samples = len(chunks[0]) // 2
+                if trace and samples:
+                    trace.add_audio("dequeued", samples)
+                with trace.span("asr_thread") if trace else nullcontext():
+                    output = await asyncio.to_thread(self._decode, pcm)
+                if trace and samples:
+                    trace.add_audio("decoded", samples)
                 results = (output,) if self.track_count == 1 else output
                 changed = False
                 for lane, (track, full, data) in enumerate(zip(tracks, results, chunks, strict=True)):

@@ -1,6 +1,18 @@
 # 实时字幕 3.0.0
 
-面向中英文会议的本地字幕、翻译和记录工具。操作方法见[使用说明](使用说明.md)，本机验证范围见[3.0 评审](REVIEW_3.0.0.md)。
+<img src="assets/app_icon.svg" width="64" height="64" alt="实时字幕">
+
+实时字幕在本机识别中英文会议语音，显示原文与译文，支持电脑声音与麦克风独立识别，可导出 Word、Markdown 和纯文本记录。
+
+[下载 Windows x64 正式版](https://github.com/sungci/shishizimu/releases/latest) · [使用说明](使用说明.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
+
+首次使用建议下载便携 ZIP，完整解压后打开 `实时字幕3.0.0.exe`。发布附件不含模型，首次配置需要联网。升级前请退出旧版，备份 `portable.json`、`exports` 和 `glossaries`。可用 PowerShell 的 `Get-FileHash -Algorithm SHA256 <文件名>` 与 Release 中的 `SHA256SUMS.txt` 核对。
+
+## 3.0.0 正式版
+
+- 在支持 Windows CPU Sets 的混合架构处理器上优先使用性能核。启动引擎和每次开始收音时核对可用核心，尊重外部分配。系统不支持或申请失败时沿用系统调度。拥塞不再撤销性能核偏好，消费端异常退出或超时会释放收音会话。
+- 识别保留双线程。快速档在句中提供预译，句末独立定稿。可选择 X-ASR 480 ms、双路独立识别和中英双语互译，具体设置见使用说明。
+- 页面支持直接调整字号、锁定回看和返回最新字幕。查看故障时，使用本机的数字诊断日志，无需提交会议音频或转写。
 
 ## 运行链路
 
@@ -14,7 +26,7 @@
 
 在开发目录中，双击 `启动字幕.bat` 使用 `dist/实时字幕3.0.0/实时字幕3.0.0.exe`。没有离线包时，该入口使用当前项目的源码和配置。源码调试可运行 `python -B desktop_app.py --install-dir .`，配置向导可用 `安装环境.bat` 打开。需要分步启动服务时使用 `命令行菜单.bat`。验证过程文件保存在 `build/`，本机发布附件在 `dist/github-v3.0.0/`。
 
-从 [GitHub Releases](https://github.com/sungci/shishizimu/releases/tag/v3.0.0) 下载 `RealtimeSubtitle-v3.0.0-portable-win64.zip`。完整解压到可写目录，运行其中的 `实时字幕3.0.0.exe`，公开附件不含模型，按网页引导联网补齐模型和运行组件。程序、模型和日志默认跟随解压目录，会议记录和导出文档默认保存到该目录下的 `exports`。移动时请先退出程序，再整体移动文件夹。
+从 [GitHub Releases](https://github.com/sungci/shishizimu/releases/latest) 下载 `RealtimeSubtitle-v3.0.0-portable-win64.zip`。完整解压到可写目录，运行其中的 `实时字幕3.0.0.exe`，公开附件不含模型，按网页引导联网补齐模型和运行组件。程序、模型和日志默认跟随解压目录，会议记录和导出文档默认保存到该目录下的 `exports`。移动时请先退出程序，再整体移动文件夹。
 
 已有完整离线包时，模型齐全即可直接启动。使用 `--setup` 直接进入配置，`--check` 只检查组件，`--no-browser` 禁止自动打开浏览器。
 
@@ -23,7 +35,7 @@
 ## 模型与安装
 
 - [X-ASR-zh-en 模型说明](https://huggingface.co/GilgameshWind/X-ASR-zh-en) 和 [sherpa-onnx 接入说明](https://k2-fsa.github.io/sherpa/onnx/x-asr/index.html)。`core/xasr.py` 固定下载版本、校验压缩包和解压文件。启动前检查模型哈希，安装和运行使用同一目录约定。
-- `models/x-asr-160/` 和 `models/x-asr-480/` 各包含 encoder.int8.onnx、decoder.onnx、joiner.int8.onnx、tokens.txt。两档都可随包分发，内存中只使用所选识别器。CPU 使用双线程贪心解码。
+- `models/x-asr-160/` 和 `models/x-asr-480/` 各包含 encoder.int8.onnx、decoder.onnx、joiner.int8.onnx、tokens.txt。启动时只加载所选识别器。CPU 使用双线程贪心解码。
 - 本机包默认使用 `models/Hy-MT3-1.8B-StreamRevise-Q4_K_M.gguf`。安装向导可选 7B，需额外下载。低功耗选择控制识别分块，翻译模型单独选择。
 - 启动配置、术语表、模型和记录按安装目录隔离。更换电脑时优先经向导检查依赖，避免直接沿用旧的绝对路径。请妥善保管导出目录和本地会议记录。
 
@@ -36,7 +48,10 @@ python -B -m unittest discover -s tests -t .
 node tests/browser_properties.cjs
 node tests/browser_tail.cjs
 node tests/browser_smoke.cjs
+node --test tests/test_subtitle_capture.js
 ```
+
+`tests/` 内的浏览器用例用模拟消息验证分段、预译、滚动、停录和窄屏布局。运行 `python -B -m tests.benchmark_capture` 与 `python -B -m tests.benchmark_subtitles` 可另行检查采集和增量更新性能。仓库不分发真实会议录音、模型权重或私有诊断数据。
 
 Windows 便携版使用 [上游引用计数修复](https://github.com/k2-fsa/sherpa-onnx/pull/4580) 所在的官方 CI 构建 `2fc80d54` 和匹配的 ONNX Runtime 1.32.0。请从[这次构建](https://github.com/k2-fsa/sherpa-onnx/actions/runs/51717132297)取得 Windows 2022 x64 的 Python 3.11–3.14 四个 ZIP，或从已校验的 3.0.0 便携包复用 `native-runtime`。首次从四个归档准备时运行 `python -B -m tools.prepare_native_runtime <ZIP目录> build/native-runtime`。随后用 `python -B build_exe.py --native-runtime build/native-runtime` 创建启动器。已准备好依赖、模型与程序组件时，用 `python -B build_offline.py <种子目录> --native-runtime build/native-runtime --output-dir dist/实时字幕3.0.0` 建立完整本地包。种子包含 `models`、`bin`。输出目录必须尚未存在。脚本执行启动检查、依赖诊断、CRC 校验，并写出 SHA-256。
 
@@ -54,3 +69,8 @@ Windows 便携版使用 [上游引用计数修复](https://github.com/k2-fsa/she
 | `WS /asr` / `WS /watch` | 音频识别双向流 / 只读广播推送流（供 `audio_agent` 同屏看字幕） |
 
 > 默认在本机打开 `/subtitle` 后，浏览器会获得用于清空记录、配置、术语修改和导出的会话。API 客户端需配置 `ACCESS_TOKEN` 才能调用这些写接口。若需开放局域网访问，请配置 `ACCESS_TOKEN`，并使用 HTTPS。
+
+
+## 开源声明
+
+项目自有源代码和原创图标按 [Apache License 2.0](LICENSE) 授权，署名见 [NOTICE](NOTICE)。分发修改版本时请保留适用的许可和声明，并标明修改。随附运行库、第三方软件及另行下载的模型分别适用其自身条款，见 [第三方软件与模型声明](THIRD_PARTY_NOTICES.md)。用户会议数据不属于本项目的授权范围。

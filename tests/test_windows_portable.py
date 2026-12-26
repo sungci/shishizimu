@@ -13,6 +13,26 @@ OLD = "Hy-MT3-1.8B-Q4_K_M.gguf"
 
 
 class WindowsPortable(unittest.TestCase):
+    def test_release_notices_travel_with_launcher_and_portable_install(self):
+        import build_exe
+        required = {"LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES.txt"}
+        self.assertTrue(required.issubset(portable.RUNTIME_FILES))
+        self.assertTrue(required.issubset(build_exe.PORTABLE_EXTRAS))
+        self.assertFalse(any(name.startswith("REVIEW_") for name in build_exe.PORTABLE_EXTRAS))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(build_offline, "ROOT", root):
+                for name in required:
+                    source = build_offline.runtime_source(name)
+                    self.assertEqual(source.name, name)
+                    self.assertEqual(source.parent, root / "build" if name == "THIRD_PARTY_LICENSES.txt" else root)
+
+    def test_icon_only_uses_the_same_vector_generator_as_the_app(self):
+        import build_exe
+        with patch.object(build_exe.subprocess, "check_call") as run:
+            build_exe.generate_icon()
+        self.assertIn(str(build_exe.ROOT / "tools/build_icon.py"), run.call_args.args[0])
+
     def test_auto_and_18b_cannot_use_legacy_mt(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
