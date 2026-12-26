@@ -38,14 +38,18 @@ class TestPaths(unittest.TestCase):
     def test_model_dir_honours_env_override(self):
         self.assertEqual(model_dir(), self.dir.resolve())
 
-    def test_find_gguf_prefers_q4_k_m(self):
+    def test_find_gguf_prefers_streamrevise_with_old_and_new_models(self):
+        sr = self.dir / "Hy-MT3-1.8B-StreamRevise-Q4_K_M.gguf"
+        sr.write_bytes(b"fake")
         (self.dir / "Hy-MT3-7B-Q4_K_M.gguf").write_bytes(b"fake")
         (self.dir / "Hy-MT3-1.8B-Q4_K_M.gguf").write_bytes(b"fake")
         (self.dir / "Hy-MT3-1.8B-F16.gguf").write_bytes(b"fake")
         chosen = find_gguf()
         self.assertIsNotNone(chosen)
-        self.assertEqual(chosen.name, "Hy-MT3-1.8B-Q4_K_M.gguf")
-        self.assertIn("q4_k_m", chosen.name.lower())
+        self.assertEqual(chosen, sr)
+        self.assertEqual(find_gguf("1.8b"), sr)
+        legacy = "Hy-MT3-1.8B-Q4_K_M.gguf"
+        self.assertEqual(find_gguf(legacy), self.dir / legacy)
 
     def test_find_gguf_explicit_name_has_highest_priority(self):
         (self.dir / "Hy-MT3-1.8B-Q4_K_M.gguf").write_bytes(b"fake")
@@ -54,17 +58,19 @@ class TestPaths(unittest.TestCase):
         self.assertIsNotNone(chosen)
         self.assertEqual(chosen.name, "Hy-MT3-7B-Q4_K_M.gguf")
 
-    def test_find_gguf_falls_back_when_name_not_matched(self):
+    def test_find_gguf_missing_tier_never_falls_back_to_another_model(self):
+        (self.dir / "Hy-MT3-1.8B-Q4_K_M.gguf").write_bytes(b"legacy")
+        self.assertIsNone(find_gguf("7b"))
         (self.dir / "Hy-MT3-7B-Q4_K_M.gguf").write_bytes(b"fake")
-        chosen = find_gguf("nonexistent-model")
-        self.assertIsNotNone(chosen)
-        self.assertEqual(chosen.name, "Hy-MT3-7B-Q4_K_M.gguf")
+        self.assertIsNone(find_gguf("1.8b"))
+        self.assertIsNone(find_gguf())
+        self.assertIsNone(find_gguf("nonexistent-model"))
 
-    def test_find_gguf_accepts_any_gguf_when_no_quantized_file(self):
-        (self.dir / "custom-model-F16.gguf").write_bytes(b"fake")
-        chosen = find_gguf()
-        self.assertIsNotNone(chosen)
-        self.assertEqual(chosen.name, "custom-model-F16.gguf")
+    def test_find_gguf_accepts_explicit_custom_model(self):
+        custom = self.dir / "custom-model-F16.gguf"
+        custom.write_bytes(b"fake")
+        self.assertIsNone(find_gguf())
+        self.assertEqual(find_gguf(custom.name), custom)
 
     def test_find_gguf_returns_none_for_empty_or_missing_dir(self):
         self.assertIsNone(find_gguf())
@@ -78,7 +84,8 @@ class TestPaths(unittest.TestCase):
 
         (self.dir / "Hy-MT3-1.8B-Q4_K_M.gguf").write_bytes(b"mt1.8")
         (self.dir / "qwen2.5-3b-instruct-q4_k_m.gguf").write_bytes(b"refine3")
-        self.assertEqual(find_gguf("1.8b").name, "Hy-MT3-1.8B-Q4_K_M.gguf")
+        self.assertIsNone(find_gguf("1.8b"))
+        self.assertEqual(find_gguf("Hy-MT3-1.8B-Q4_K_M.gguf").read_bytes(), b"mt1.8")
         self.assertEqual(find_refine_gguf("1.5b").name, "qwen2.5-1.5b-instruct-q4_k_m.gguf")
         self.assertEqual(find_refine_gguf("3b").name, "qwen2.5-3b-instruct-q4_k_m.gguf")
         self.assertIsNone(find_refine_gguf("none"))

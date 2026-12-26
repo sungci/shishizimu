@@ -1,4 +1,4 @@
-"""将「实时字幕 2.1.0」打包为可移植 Windows 桌面端 exe（PyInstaller 单文件 + 便携目录）。
+"""将「实时字幕」打包为可移植 Windows 桌面端 exe（PyInstaller 单文件 + 便携目录）。
 
 用法：
     python build_exe.py                         # 生成单文件 exe 与轻量便携目录
@@ -18,8 +18,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from build_offline import portable_config
-from core import EXE_NAME, __version__
+from build_offline import portable_config, release_native_files, verify_launcher
+from core import EXE_NAME, __version__, streamrevise
 
 ROOT = Path(__file__).resolve().parent
 ASSETS_DIR = ROOT / "assets"
@@ -28,7 +28,7 @@ DIST_DIR = ROOT / "dist"
 PORTABLE_DIR = DIST_DIR / f"实时字幕{__version__}-便携版"
 BIN_CACHE_ROOT = ROOT / "build" / "portable_bin"
 APP_EXE_NAME = EXE_NAME
-PORTABLE_EXTRAS = ("使用说明.md", "REVIEW_2.1.0.md", ".env.example")
+PORTABLE_EXTRAS = ("使用说明.md", f"REVIEW_{__version__}.md", ".env.example")
 
 
 def check_output_folder(folder: Path, marker: str) -> None:
@@ -210,7 +210,12 @@ def build_exe(
     bin_mode: str = "vulkan",
     create_zip: bool | None = None,
     refresh_bin: bool = False,
+    native_runtime: Path | None = None,
 ) -> Path:
+    native = (native_runtime or ROOT / "native-runtime").resolve()
+    native_payload = release_native_files(native)
+    if include_models and not streamrevise.verify_model(ROOT / "models" / streamrevise.MODEL_FILE):
+        raise ValueError(f"需要已校验的 {streamrevise.MODEL_FILE}")
     icon = ICON_PATH if ICON_PATH.is_file() else generate_icon()
     marker = json.dumps(portable_config(), ensure_ascii=False, indent=2)
     check_output_folder(PORTABLE_DIR, marker)
@@ -233,6 +238,7 @@ def build_exe(
         sys.executable, "-m", "PyInstaller",
         "--noconfirm",
         "--onefile",
+        "--noupx",
         "--windowed",
         "--name", Path(EXE_NAME).stem,
         "--icon", str(icon),
@@ -244,6 +250,10 @@ def build_exe(
         src = ROOT / f
         if src.is_file():
             cmd.extend(["--add-data", f"{src}{add_data_sep}."])
+    # Keep every ABI in its package directory rather than importing the builder's installed wheel.
+    for name in native_payload:
+        target = Path("native-runtime") / Path(name).parent
+        cmd.extend(["--add-data", f"{native / name}{add_data_sep}{target}"])
     # Only ship the runtime source. Local bytecode caches may contain stale modules.
     for module in sorted((ROOT / "core").glob("*.py")):
         cmd.extend(["--add-data", f"{module}{add_data_sep}core"])
@@ -256,7 +266,7 @@ def build_exe(
     for mod in (
         "torch", "torchaudio", "torchvision", "faster_whisper", "whisperlivekit",
         "ctranslate2", "numpy", "scipy", "fastapi", "uvicorn", "starlette",
-        "httpx", "soundcard", "PIL", "cv2", "matplotlib", "pytest",
+        "httpx", "soundcard", "PIL", "cv2", "matplotlib", "pytest", "sherpa_onnx", "onnxruntime",
     ):
         cmd.extend(["--exclude-module", mod])
 
@@ -273,6 +283,7 @@ def build_exe(
     if not built_exe.is_file():
         raise FileNotFoundError(f"打包未生成目标 exe：{built_exe}")
 
+    verify_launcher(built_exe, native)
     # 组装开箱即用的便携发布文件夹
     PORTABLE_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copy2(built_exe, PORTABLE_DIR / APP_EXE_NAME)
@@ -302,14 +313,15 @@ def build_exe(
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Build portable desktop exe for 实时字幕 2.1.0")
+    ap = argparse.ArgumentParser(description=f"Build portable desktop exe for 实时字幕 {__version__}")
+    ap.add_argument("--native-runtime", type=Path, help="verified native-runtime directory for CPython 3.11–3.14")
     ap.add_argument("--icon-only", action="store_true", help="only regenerate app_icon.ico")
     ap.add_argument("--prepare-bin", action="store_true", help="prepare and verify portable bin/ (ffmpeg + llama-server) without building exe")
     ap.add_argument("--include-models", action="store_true", help="bundle local models/ & verified bin/ into portable folder")
     ap.add_argument("--include-bin", action="store_true", help="auto-prepare verified bin/ (ffmpeg + llama-server) into portable folder")
     ap.add_argument("--bin-mode", choices=("vulkan", "cpu", "cuda"), default="vulkan", help="llama-server flavor for --include-bin/--prepare-bin (default: vulkan)")
     ap.add_argument("--refresh-bin", action="store_true", help="re-download/rebuild portable bin/ cache instead of reusing")
-    ap.add_argument("--zip", dest="zip_flag", action="store_true", default=None, help="also pack dist/实时字幕2.1.0-便携版.zip")
+    ap.add_argument("--zip", dest="zip_flag", action="store_true", default=None, help=f"also pack dist/实时字幕{__version__}-便携版.zip")
     ap.add_argument("--no-zip", dest="zip_flag", action="store_false", help="skip generating .zip archive")
     args = ap.parse_args()
 
@@ -326,6 +338,7 @@ def main() -> None:
         bin_mode=args.bin_mode,
         create_zip=args.zip_flag,
         refresh_bin=args.refresh_bin,
+        native_runtime=args.native_runtime,
     )
 
 

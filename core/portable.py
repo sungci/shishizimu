@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from . import APP_DISPLAY_NAME, EXE_NAME, __version__, xasr
+from .streamrevise import is_streamrevise
 from .env import load_env
 from .hardware import Hardware, detect
 from .net_speed import normalize_download_source, race_endpoints, select_fastest_urls
@@ -40,6 +41,12 @@ from .paths import (
 )
 
 CONFIG_FILENAME = "portable.json"
+
+# Windows CI run 51717132297. The same 2.0.4 version string also exists on
+# older, leaking bindings, so pin the actual build and its complete manifest.
+SHERPA_REVISION = "2fc80d54"
+ORT_VERSION = "1.32.0"
+NATIVE_MANIFEST_SHA256 = "0a1448d70beed0cbffed053bad9ca830af11d07dff8616cbe32b64f60274ebd6"
 
 REQUIRED_MODULES: tuple[tuple[str, str], ...] = (
     ("sherpa_onnx", "sherpa-onnx"),
@@ -378,13 +385,20 @@ def probe_python_packages(python_exe: str | Path) -> dict[str, bool]:
     """在目标 Python 运行时内用 find_spec 检测包就绪情况（不真正 import torch 等重库）。"""
     mods = [m for m, _ in REQUIRED_MODULES]
     code = (
-        "import importlib.util, json; "
-        f"mods={mods!r}; "
-        "print(json.dumps({m: importlib.util.find_spec(m) is not None for m in mods}))"
+        "import importlib.util, json\n"
+        f"mods={mods!r}\n"
+        "packages={m: importlib.util.find_spec(m) is not None for m in mods}\n"
+        "if packages['onnxruntime'] and " + repr(is_windows()) + ":\n"
+        "    try:\n"
+        "        import onnxruntime as ort\n"
+        f"        packages['onnxruntime']=ort.__version__ == {ORT_VERSION!r}\n"
+        "    except (ImportError, OSError, RuntimeError, AttributeError):\n"
+        "        packages['onnxruntime']=False\n"
+        "print(json.dumps(packages))"
     )
     try:
         out = subprocess.check_output(
-            [str(python_exe), "-c", code],
+            [str(python_exe), "-B", "-c", code],
             text=True,
             encoding="utf-8",
             errors="replace",
@@ -511,6 +525,8 @@ def _matching_gguf_in_dir(
     if not filtered:
         return None
     norm = (tier or "").strip().lower()
+    if not refine and norm in ("", "auto", "1.8b"):
+        return next((str(f) for f in filtered if f.is_file() and is_streamrevise(f)), None)
     if norm and norm not in ("auto", "none"):
         for f in filtered:
             if norm in f.name.lower():
@@ -551,6 +567,11 @@ def quick_check_installation(
     rt_py = inst / "runtime" / ("python.exe" if is_windows() else "bin/python")
     if not (venv_py.is_file() or rt_py.is_file() or (saved_py and Path(saved_py).is_file())):
         missing.append("运行环境")
+    if is_windows():
+        try:
+            native_files(inst / "native-runtime")
+        except ValueError:
+            missing.append("语音识别运行库")
 
     local_ff = inst / "bin" / ("ffmpeg.exe" if is_windows() else "ffmpeg")
     if not (local_ff.is_file() or shutil.which("ffmpeg")):
@@ -572,9 +593,9 @@ def quick_check_installation(
     target_tier = tier if tier in ("1.8b", "7b") else (str(cfg.get("tier") or "") if cfg.get("tier") in ("1.8b", "7b") else None)
     models_dir = data / "models"
     gguf_path = _matching_gguf_in_dir(models_dir, target_tier, refine=False)
-    if not gguf_path:
+    if not gguf_path and target_tier == "7b":
         found_gguf = find_gguf(target_tier)
-        if found_gguf and (not target_tier or target_tier in found_gguf.name.lower()):
+        if found_gguf and target_tier in found_gguf.name.lower():
             gguf_path = str(found_gguf)
     if not gguf_path:
         missing.append("翻译模型")
@@ -655,8 +676,8 @@ def probe_environment(
             py_exe, py_ver, py_kind = find_best_python(inst)
             pkgs = probe_python_packages(py_exe) if py_exe else {m: False for m, _ in REQUIRED_MODULES}
 
-            if py_exe and _bundled_sherpa(inst, py_exe):
-                pkgs["sherpa_onnx"] = True
+            if is_windows() and py_exe:
+                pkgs["sherpa_onnx"] = _bundled_sherpa(inst, py_exe)
             seed_bin = _exe_seed_bin_dir()
             ff_name = "ffmpeg.exe" if is_windows() else "ffmpeg"
             local_ffmpeg = inst / "bin" / ff_name
@@ -682,9 +703,9 @@ def probe_environment(
             target_tier = tier if tier in ("1.8b", "7b") else (str(cfg.get("tier") or "") if cfg.get("tier") in ("1.8b", "7b") else None)
             models_dir = data / "models"
             gguf = _matching_gguf_in_dir(models_dir, target_tier, refine=False)
-            if not gguf:
+            if not gguf and target_tier == "7b":
                 found_gguf = find_gguf(target_tier)
-                if found_gguf and (not target_tier or target_tier in found_gguf.name.lower()):
+                if found_gguf and target_tier in found_gguf.name.lower():
                     gguf = str(found_gguf)
 
             eff_refine = refine_tier if refine_tier in ("none", "1.5b", "3b") else (
@@ -1194,18 +1215,42 @@ def ensure_vcredist_installed(*, log: LogFn = lambda _m: None) -> bool:
     return vcredist_available()
 
 
-def _bundled_sherpa(inst: Path, python_exe) -> bool:
-    lib = inst / "native-runtime" / "sherpa_onnx" / "lib"
-    if not lib.is_dir():
-        return False
-    # The desktop host and service Python can use different ABIs.
+def native_files(root: Path) -> dict[str, str]:
+    """Validate the exact release bundle, including all four ABIs, before use."""
+    manifest = root / "checksums.json"
     try:
-        code = ("import importlib.machinery as m, pathlib, sys; "
-                "p = pathlib.Path(sys.argv[1]); "
-                "print(int(any((p / ('_sherpa_onnx' + s)).is_file() for s in m.EXTENSION_SUFFIXES)))")
-        return subprocess.check_output([str(python_exe), "-c", code, str(lib)],
-                                       timeout=8, creationflags=_win_flags()).strip() == b"1"
-    except (OSError, subprocess.SubprocessError):
+        if xasr.digest(manifest) != NATIVE_MANIFEST_SHA256:
+            raise ValueError("native-runtime 清单与发布版本不符")
+        files = json.loads(manifest.read_text("utf8"))["files"]
+        files["checksums.json"] = NATIVE_MANIFEST_SHA256
+        for name, expected in files.items():
+            path = root / name
+            if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()) or xasr.digest(path) != expected:
+                raise ValueError(f"native-runtime 校验失败 {name}")
+    except OSError as exc:
+        raise ValueError(f"无法读取 native-runtime 文件 {exc.filename}") from exc
+    return files
+
+
+def _bundled_sherpa(inst: Path, python_exe) -> bool:
+    """The target interpreter must load the patched binding, not a user install."""
+    native = inst / "native-runtime"
+    code = (
+        "import pathlib,sys; root=pathlib.Path(sys.argv[1]).resolve(); "
+        "sys.path.insert(0,str(root)); "
+        "from sherpa_onnx.lib import _sherpa_onnx as binding; "
+        "p=pathlib.Path(binding.__file__).resolve(); "
+        "abi=f'cp{sys.version_info.major}{sys.version_info.minor}'; "
+        "expected=root/'sherpa_onnx'/'lib'/f'_sherpa_onnx.{abi}-win_amd64.pyd'; "
+        "print(int(p==expected and binding.git_sha1==sys.argv[2]))"
+    )
+    try:
+        native_files(native)
+        return subprocess.check_output(
+            [str(python_exe), "-B", "-c", code, str(native), SHERPA_REVISION],
+            timeout=15, creationflags=_win_flags(), stderr=subprocess.PIPE,
+        ).strip() == b"1"
+    except (OSError, ValueError, subprocess.SubprocessError):
         return False
 
 
@@ -1223,8 +1268,6 @@ def install_python_dependencies(
     pkgs = probe_python_packages(python_exe)
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
-    if _bundled_sherpa(inst, python_exe):
-        pkgs["sherpa_onnx"] = True
     eff_mode = normalize_download_source(mirror_mode if mirror_mode is not None else mirror)
 
     if eff_mode == "auto":
@@ -1239,6 +1282,8 @@ def install_python_dependencies(
         if not missing:
             log(f"{label} 已全部安装，跳过。")
             return
+        if is_windows():
+            missing = [f"onnxruntime=={ORT_VERSION}" if name == "onnxruntime" else name for name in missing]
         log(f"{label} 正在安装：{' '.join(missing)}")
         rc = 1
         for idx_i, idx_url in enumerate(pypi_order):
@@ -1253,7 +1298,14 @@ def install_python_dependencies(
 
     _run_pip(LIGHT_PKGS, "[依赖 1/2] 轻量核心库")
 
-    _run_pip(HEAVY_PKGS, "[依赖 2/2] 流式识别与声纹")
+    if is_windows():
+        if not _bundled_sherpa(inst, python_exe):
+            raise RuntimeError("请用完整的 3.0 发行包修复 native-runtime，并确认使用 64 位 Python 3.11–3.14。")
+        _run_pip(("onnxruntime",), "[依赖 2/2] 声纹")
+        if not pkgs.get("onnxruntime") and not probe_python_packages(python_exe).get("onnxruntime"):
+            raise RuntimeError(f"无法加载 ONNX Runtime {ORT_VERSION}，请检查运行环境。")
+    else:
+        _run_pip(HEAVY_PKGS, "[依赖 2/2] 流式识别与声纹")
 
 
 def _install_ffmpeg_from_pypi_wheel(

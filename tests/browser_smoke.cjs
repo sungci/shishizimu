@@ -441,7 +441,7 @@ async function run() {
     await page.goto('http://127.0.0.1:7999/subtitle');
     await page.locator('#checkResult').filter({hasText:'已就绪'}).waitFor();
     const details = await page.locator('#checkResult').textContent();
-    for (const text of ['X-ASR 160 ms','Hy-MT3 1.8B Q4_K_M','RTX 4060']) assert.ok(details.includes(text));
+    for (const text of ['X-ASR 160 ms','Hy-MT3 1.8B StreamRevise Q4_K_M','RTX 4060']) assert.ok(details.includes(text));
     assert.equal(await page.locator('#setupPane #channelMode, #setupPane [name=denoise]').count(),2);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#settingsPanel').isVisible(),true);

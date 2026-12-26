@@ -41,7 +41,7 @@ class TestHardwareRecommend(unittest.TestCase):
     def test_gpu_default_is_latency_optimized_1_8b_full_offload(self):
         rec = make_hw(16, "RTX 4060", 8.0).recommend()
         self.assertEqual(rec["tier"], "1.8b")
-        self.assertEqual(rec["model_file"], "Hy-MT3-1.8B-Q4_K_M.gguf")
+        self.assertEqual(rec["model_file"], "Hy-MT3-1.8B-StreamRevise-Q4_K_M.gguf")
         self.assertEqual(rec["ngl"], 99)
         self.assertEqual(rec["asr_model"], "x-asr-160")
         self.assertIn("full GPU offload", rec["note"])

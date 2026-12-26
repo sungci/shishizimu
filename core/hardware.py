@@ -10,6 +10,7 @@ import sys
 from dataclasses import dataclass
 
 from .paths import find_gguf, is_macos, is_windows
+from .streamrevise import MODEL_FILE
 
 
 @dataclass
@@ -48,13 +49,13 @@ class Hardware:
             note = "Quality-first + VRAM>=6GB: 7B Q4_K_M, higher BLEU but ~2x latency."
         elif self.has_gpu and self.vram_gb >= 3.5:
             tier, ngl, asr_model = "1.8b", 99, self.balanced_cpu_asr
-            note = "GPU >=3.5GB: 1.8B Q4_K_M full GPU offload - best latency for subtitles."
+            note = "GPU >=3.5GB: StreamRevise 1.8B Q4_K_M full GPU offload - best latency for subtitles."
         else:
             tier, ngl, asr_model = "1.8b", 0, self.balanced_cpu_asr
-            note = f"CPU mode: 1.8B with {asr_model} ASR, selected for {self.ram_gb:.1f} GB RAM."
+            note = f"CPU mode: StreamRevise 1.8B with {asr_model} ASR, selected for {self.ram_gb:.1f} GB RAM."
         return {
             "tier": tier,
-            "model_file": f"Hy-MT3-{('7B' if tier == '7b' else '1.8B')}-Q4_K_M.gguf",
+            "model_file": "Hy-MT3-7B-Q4_K_M.gguf" if tier == "7b" else MODEL_FILE,
             "ngl": ngl,
             "asr_model": asr_model,
             "note": note,

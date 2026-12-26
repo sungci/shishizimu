@@ -268,7 +268,7 @@ def run_checks() -> list[dict[str, str]]:
         "" if server else install_hint()))
 
     # 5. GGUF 模型
-    gguf = find_gguf()
+    gguf = find_gguf() or find_gguf("7b")
     tier = recommended_tier()
     checks.append(make_check(
         "gguf", "GGUF 翻译模型", OK if gguf else MISSING,

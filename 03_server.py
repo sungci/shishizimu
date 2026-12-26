@@ -101,6 +101,7 @@ MT_MAX_TOKENS = int(os.getenv("MT_MAX_TOKENS", "320"))
 MT_TIMEOUT = float(os.getenv("MT_TIMEOUT", "15.0"))
 MT_RETRIES = int(os.getenv("MT_RETRIES", "1"))
 MT_STREAM = True
+MT_STREAMREVISE = os.getenv("MT_STREAMREVISE", "0") == "1"
 MT_MAX_CONCURRENCY = int(os.getenv("MT_MAX_CONCURRENCY", "2"))
 MT_DEBOUNCE = float(os.getenv("MT_DEBOUNCE", "0.18"))
 _TAIL_MAX_WAIT = 0.6
@@ -451,6 +452,8 @@ class MTState:
     failed: int = 0
     retries: int = 0
     term_misses: int = 0
+    preview_failures: int = 0
+    preview_pause_until: float = 0.0
     refine_ok: int = 0
     refine_failed: int = 0
     latencies: deque = field(default_factory=lambda: deque(maxlen=200))
@@ -540,6 +543,8 @@ def build_prompt(
     target_lang: str | None = None,
     *,
     snapshot: GlossarySnapshot | None = None,
+    previous: str | None = None,
+    streamrevise: bool = False,
 ) -> str:
     tgt = target_lang or TARGET_LANG_FULL
     if tgt in ("简体中文", "中文"):
@@ -554,6 +559,20 @@ def build_prompt(
         except TypeError:
             prefix = get_terms_prompt()
     prefix = _day_period_hint(source_text, tgt, prefix)
+    if streamrevise:
+        parts = ["〖背景信息〗\n这是实时语音字幕翻译：结合上下文与上一版译文，尽量沿用仍然正确的前缀；"
+                 "进行中可输出半句且不猜后文，本句结束时补全结尾。"]
+        if prefix:
+            parts.append(prefix.strip())
+        if previous:
+            parts.append("上一版译文：\n" + previous)
+        # None selects an independent final, "" is the first preview of a row.
+        status = "本句结束" if previous is None else "进行中"
+        language = "中文" if _is_zh_target(tgt) else tgt_desc
+        parts.extend((f"状态：{status}",
+                      f"请结合背景信息将以下文本翻译为{language}，注意只需要输出翻译后的结果，不要额外解释。",
+                      "〖待翻译文本〗\n" + source_text))
+        return "\n\n".join(parts)
     return (f"{prefix}"
             f"将以下文本翻译为{tgt_desc}，注意只需要输出翻译后的结果，不要额外解释：\n"
             f"{source_text}")
@@ -721,8 +740,9 @@ async def translate_one(
     snapshot: GlossarySnapshot | None = None,
     on_partial=None,
     stream=False,
+    previous: str | None = None,
 ) -> str:
-    """Translate one committed sentence. Never raises; reports via mt_state."""
+    """Translate a complete input or one stable revision of an unfinished row."""
     global _mt_client
     if not text or not text.strip():
         return ""
@@ -736,16 +756,22 @@ async def translate_one(
     t0 = time.monotonic()
     correction = ""
     prior_result = ""
-    for attempt in range(MT_RETRIES + 1):
+    draft = MT_STREAMREVISE and previous is not None
+    retries = 0 if draft else MT_RETRIES
+    for attempt in range(retries + 1):
         try:
             payload = {
                 "model": MT_MODEL,
-                "messages": [{"role": "user", "content": correction + build_prompt(text, effective_target, snapshot=snap)}],
+                "messages": [{"role": "user", "content": correction + build_prompt(
+                    text, effective_target, snapshot=snap, previous=previous, streamrevise=MT_STREAMREVISE)}],
                 "temperature": 0.7,
                 "top_p": 0.6,
                 "max_tokens": MT_MAX_TOKENS,
                 "stream": MT_STREAM and (stream or on_partial is not None) and not attempt,
             }
+            if MT_STREAMREVISE:
+                payload.update(temperature=0, top_k=1, top_p=1, repeat_penalty=1.0,
+                               seed=42, cache_prompt=True, max_tokens=min(160, MT_MAX_TOKENS))
             async with mt_sem:
                 result = await _mt_completion(payload, on_partial)
             if not result:
@@ -753,17 +779,18 @@ async def translate_one(
             if SIMPLIFY_ZH and _is_zh_target(effective_target):
                 result = to_simplified(result)
             conflict = conflicting_day(text, result, effective_target)
-            if conflict and attempt < MT_RETRIES and not correction:
+            if conflict and attempt < retries and not correction:
                 prior_result = result
                 correction = f"请保留原文的相对日期，{conflict[0]} 对应 {conflict[1]}。\n"
                 mt_state.retries += 1
                 continue
             mt_state.latencies.append(time.monotonic() - t0)
             mt_state.ok += 1
-            mt_state.consecutive_failures = 0
+            if not draft:
+                mt_state.consecutive_failures = 0
             return result
         except Exception as exc:
-            if attempt < MT_RETRIES:
+            if attempt < retries:
                 mt_state.retries += 1
                 await asyncio.sleep(0.2)
                 continue
@@ -772,6 +799,11 @@ async def translate_one(
                 # Keep the first response visibly flagged if retranslation fails.
                 return prior_result
     mt_state.failed += 1
+    if draft:
+        # Preview failures must not trip the circuit breaker for final sentences.
+        mt_state.preview_failures += 1
+        mt_state.preview_pause_until = time.monotonic() + 2
+        return ""
     mt_state.consecutive_failures += 1
     if mt_state.consecutive_failures >= CIRCUIT_THRESHOLD:
         mt_state.degraded_until = time.monotonic() + CIRCUIT_COOLDOWN
@@ -1068,6 +1100,18 @@ class TailWork:
 
 
 @dataclass
+class RevisionLane:
+    """At most one active call, one newer prefix and one visible draft per track."""
+    identity: tuple
+    current: str = ""
+    requested: str = ""
+    pending: str = ""
+    source: str = ""
+    translation: str = ""
+    worker: asyncio.Task | None = None
+
+
+@dataclass
 class SessionState:
     text_translations: OrderedDict[tuple, tuple[str, str]] = field(default_factory=OrderedDict)
     finalized_results: OrderedDict = field(default_factory=OrderedDict)
@@ -1076,6 +1120,8 @@ class SessionState:
     early_task: asyncio.Task | None = None
     early_key: tuple | None = None
     early_last: float = 0.
+    revisions: dict[str, RevisionLane] = field(default_factory=dict)
+    revision_tasks: set[asyncio.Task] = field(default_factory=set)
     congested: bool = False
     completed: int = 0
     latest_payload: dict = field(default_factory=dict)
@@ -1435,6 +1481,11 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
             # Only the decoder can seal a clause, even during the final drain.
             line.pop("translation", None)
             line.pop("same_lang", None)
+            lane = state.revisions.get(line.get("track", "system"))
+            if (lane and MT_STREAMREVISE and not state.input_ended and not mt_state.degraded
+                    and lane.identity == _revision_id(line, speech_offset + speech_idx, src, tgt, ver)
+                    and _safe_extension(lane.source, src) and lane.translation):
+                line["preview"] = {"text": lane.source, "translation": lane.translation}
             continue
 
         fin = _lookup_finalized(state, stable_key, src)
@@ -1447,7 +1498,7 @@ def fill_translations(payload: dict, state: SessionState, *, speech_offset: int 
             line["translation"] = ""
             continue
         tkey = _text_cache_key(src, target_lang=tgt, version=ver)
-        if (line.get("confirmed") and state.early_task and state.early_task.done()
+        if (not MT_STREAMREVISE and line.get("confirmed") and state.early_task and state.early_task.done()
                 and state.early_key == _prediction_key(src, tgt, snap)):
             global _early_hits
             answer = state.early_task.result()
@@ -2003,6 +2054,85 @@ def _schedule_latest(lines: list[dict], state: SessionState, speech_offset: int,
     return tail_ctx.text_key in state.scheduled
 
 
+def _revision_id(line, idx, src, language, version):
+    return (_journal_revision, language, version, idx, _stable_line_id(line, idx),
+            resolve_target_lang(src, language))
+
+
+def _retire_revision(state, track):
+    lane = state.revisions.pop(track)
+    if lane.worker and not lane.worker.done():
+        lane.worker.cancel()
+
+
+def _clear_revisions(state):
+    for track in list(state.revisions):
+        _retire_revision(state, track)
+
+
+async def _revise_track(state, lane, snapshot):
+    # Previews never enter text_translations, finalized_results or the journal.
+    target = lane.identity[-1]
+    while lane.pending and not state.input_ended:
+        src, lane.pending = lane.pending, ""
+        if state.congested or mt_state.degraded or state.pending_lines:
+            lane.requested = lane.source
+            return
+        if not _safe_extension(src, lane.current):
+            continue
+        spans = _clause_spans(src, target, snapshot)
+        if len(spans) != 1:
+            continue
+        prior = lane.translation if _safe_extension(lane.source, src) else ""
+        answer = await translate_one(corrected_input(spans[0], snapshot.entries), target,
+                                     snapshot=snapshot, stream=True, previous=prior)
+        if answer and not state.input_ended and _safe_extension(src, lane.current):
+            lane.source, lane.translation = src, answer
+            state.dirty.set()
+
+
+def _revision_done(state, task):
+    state.revision_tasks.discard(task)
+    if not task.cancelled() and task.exception():
+        log.warning("译文预览失败，句末将独立翻译", exc_info=task.exception())
+
+
+def _schedule_revisions(state, lines, offset, snapshot, target):
+    if state.input_ended or mt_state.degraded or not FAST_LIVE:
+        _clear_revisions(state)
+        return
+    # A long opposite-track utterance can keep multiple sealed rows in this suffix.
+    live = {line.get("track", "system"): (idx, line)
+            for idx, line in enumerate(lines, offset) if line.get("confirmed") is False}
+    for track in state.revisions.keys() - live.keys():
+        _retire_revision(state, track)
+    for track, (idx, line) in live.items():
+        src = line["text"].strip()
+        identity = _revision_id(line, idx, src, target, snapshot.cache_version)
+        lane = state.revisions.get(track)
+        if lane and (lane.identity != identity or not _safe_extension(lane.requested, src)):
+            _retire_revision(state, track)
+            lane = None
+        if lane:
+            lane.current = src
+        if (not line.get("stable") or state.congested or state.pending_lines
+                or time.monotonic() < mt_state.preview_pause_until
+                or len(state.inflight) >= MT_MAX_CONCURRENCY
+                or (mt_state.latencies and mt_state.latencies[-1] > 3.5)
+                or (lane and lane.requested == src)
+                or _already_in_target_language(src, identity[-1])):
+            continue
+        if len(re.findall(r"[A-Za-z]+", src)) < 3 and len(re.findall(r"[一-鿿]", src)) < 6:
+            continue
+        if not lane:
+            lane = state.revisions[track] = RevisionLane(identity, current=src)
+        lane.requested = lane.pending = src
+        if not lane.worker or lane.worker.done():
+            lane.worker = asyncio.create_task(_revise_track(state, lane, snapshot))
+            state.revision_tasks.add(lane.worker)
+            lane.worker.add_done_callback(lambda task: _revision_done(state, task))
+
+
 def _prediction_key(src, target, snapshot):
     # Only a final declarative stop may differ. Keep decimals, case and questions.
     return (_journal_revision, target, snapshot.cache_version, re.sub(r"(?<![.。])[.。]$", "", src))
@@ -2096,7 +2226,7 @@ def _schedule_clauses(state, lines, offset, snap, target):
             return
         state.scheduled.add(ctx.text_key)
         prediction = None
-        if state.early_task and state.early_key == _prediction_key(ctx.source, target, snap):
+        if not MT_STREAMREVISE and state.early_task and state.early_key == _prediction_key(ctx.source, target, snap):
             prediction = state.early_task
             state.early_task = state.early_key = None
         task = asyncio.create_task(_translate_clause(state, ctx, prediction))
@@ -2112,7 +2242,8 @@ def _schedule_clauses(state, lines, offset, snap, target):
         if len(state.inflight) >= capacity:
             break
         queue(i, line)
-    _prefetch(state, lines, snap, target)
+    if not MT_STREAMREVISE:
+        _prefetch(state, lines, snap, target)
 
 
 def schedule_translations(payload: dict, state: SessionState, *, speech_offset: int = 0) -> None:
@@ -2122,6 +2253,8 @@ def schedule_translations(payload: dict, state: SessionState, *, speech_offset: 
     lines = _speech_lines(payload)
     if any("confirmed" in line for line in lines):
         _schedule_clauses(state, lines, speech_offset, snap, tgt)
+        if MT_STREAMREVISE:
+            _schedule_revisions(state, lines, speech_offset, snap, tgt)
         return
     _schedule_interim(state, payload, lines, speech_offset, snap)
     live = FAST_LIVE and not state.input_ended and len(state.pending_lines) + len(lines) > 2
@@ -2533,13 +2666,14 @@ _latest_desktop: dict = {}
 
 
 def _public_frame(payload):
-    """Provisional MT stays in memory, including when replaying older frames."""
+    """Expose only aligned, track-specific StreamRevise drafts to live viewers."""
     out = {k: v for k, v in payload.items() if k not in ("buffer_translation", "buffer_translation_source", "buffer_streaming")}
-    # A preview is confined to the active speech tail.
+    # StreamRevise attaches aligned drafts only to open ASR rows. Other engines
+    # keep their speculative translations private, including during replay.
     for i in range(len(out["lines"]) - 1, -1, -1):
         row = out["lines"][i]
         if row.get("speaker") != -2:
-            if "preview" in row:
+            if "preview" in row and not (MT_STREAMREVISE and row.get("confirmed") is False):
                 out["lines"] = out["lines"].copy()
                 out["lines"][i] = {k: v for k, v in row.items() if k != "preview"}
             break
@@ -2597,6 +2731,25 @@ async def _broadcast_watchers(payload: dict, offset: int = 0, *,
             dead.append(ws)
     for ws in dead:
         _watchers.discard(ws)
+
+
+async def _withdraw_previews(epoch):
+    """A reconnecting viewer must not see an unfinished translation after an error."""
+    global _latest_desktop
+    for payload in (_latest_broadcast, _latest_desktop):
+        if payload.get("session_epoch") != epoch:
+            continue
+        lines = payload.get("lines", ())
+        if not any("preview" in line for line in lines):
+            continue
+        clean = {**payload, "lines": [
+            {k: v for k, v in line.items() if k != "preview"} if "preview" in line else line
+            for line in lines
+        ]}
+        if payload is _latest_desktop:
+            _latest_desktop = clean
+        if payload is _latest_broadcast:
+            await _broadcast_watchers(clean)
 
 
 def token_ok(request: Request | WebSocket) -> bool:
@@ -2685,7 +2838,7 @@ async def health():
         "asr_model": ASR_MODEL,
         "asr_auto": ASR_AUTO, "asr_rtf": _asr_rtf,
         "channel_mode": CHANNEL_MODE, "dual_enabled": _dual_enabled(),
-        "early_hits": _early_hits, "mt_acceleration": os.getenv("MT_ACCELERATION", ""),
+        "early_hits": _early_hits, "streamrevise": MT_STREAMREVISE, "mt_acceleration": os.getenv("MT_ACCELERATION", ""),
         "asr_lang": ASR_LANG,
         "asr_profiles": [m for m in xasr.MODELS if online_asr.available(m)],
         "source": SOURCE_LANG_FULL,
@@ -2822,6 +2975,7 @@ async def metrics():
         "mt_failed": mt_state.failed,
         "mt_retries": mt_state.retries,
         "mt_term_misses": mt_state.term_misses,
+        "mt_preview_failures": mt_state.preview_failures,
         "refine_ok": mt_state.refine_ok,
         "refine_failed": mt_state.refine_failed,
         "mt_latency_p50_ms": mt_state.pct(0.5),
@@ -2950,6 +3104,7 @@ async def clear_live_journal(request: Request):
         _cancel_debounce(state)
         _sync_tail(state, None)
         _drop_interim(state)
+        _clear_revisions(state)
         if state.early_task:
             state.early_task.cancel()
             state.early_task = state.early_key = None
@@ -3220,6 +3375,9 @@ async def _finish_translations(state: SessionState) -> None:
     """
     state.input_ended = True
     _drop_interim(state)
+    _clear_revisions(state)
+    if state.revision_tasks:
+        await asyncio.gather(*state.revision_tasks, return_exceptions=True)
     if state.tail_work and state.tail_work.prefix:
         task = state.tail_work.task
         task.cancel()
@@ -3235,8 +3393,13 @@ async def _finish_translations(state: SessionState) -> None:
         pending = [task for task in state.inflight if not task.done()]
         remaining = deadline - time.monotonic()
         if not pending or remaining <= 0:
+            # A final may have completed while cancellation of a preview was draining.
+            async with state.send_lock:
+                if state.latest_payload:
+                    _update_frame(state, _refresh_frame(state))
             return
         before = state.completed
+        attempted = {key[:2] for key in state.scheduled}
         _, waiting = await asyncio.wait(pending, timeout=remaining)
         if waiting:
             return
@@ -3244,7 +3407,11 @@ async def _finish_translations(state: SessionState) -> None:
             if state.latest_payload:
                 _update_frame(state, _refresh_frame(state))
         if before == state.completed:
-            return
+            # Discarded jobs for an older target/glossary may have held every slot.
+            # Give the current version its first try, but never loop on failed work.
+            current = (TARGET_LANG_FULL, _get_glossary_snapshot().cache_version)
+            if not attempted or attempted == {current}:
+                return
 
 
 async def flusher(state: SessionState, websocket: WebSocket, stop: asyncio.Event):
@@ -3261,6 +3428,11 @@ async def flusher(state: SessionState, websocket: WebSocket, stop: asyncio.Event
             active = state.active_frame()
             if _has_unscheduled_work(active, state, include_tail=True, speech_offset=state.fixed_speech):
                 schedule_translations(active, state, speech_offset=state.fixed_speech)
+            elif MT_STREAMREVISE and not state.input_ended:
+                # A track emits a stable prefix only once. Retry it after a
+                # final on the opposite track releases the translation slots.
+                _schedule_revisions(state, _speech_lines(active), state.fixed_speech,
+                                    _get_glossary_snapshot(), TARGET_LANG_FULL)
         was_degraded = cur_degraded
         try:
             await asyncio.wait_for(state.dirty.wait(), timeout=0.2)
@@ -3399,6 +3571,9 @@ async def websocket_endpoint(websocket: WebSocket):
                 message = preprocessor.process_pcm_bytes(message)
             if not message:
                 state.input_ended = True
+                if state.revisions:
+                    _clear_revisions(state)
+                    state.dirty.set()
                 if state.interim_work or state.interim:
                     _drop_interim(state)
                     state.dirty.set()
@@ -3456,11 +3631,6 @@ async def websocket_endpoint(websocket: WebSocket):
             pass
     except (WebSocketDisconnect, StarletteWebSocketDisconnect) as exc:
         _diag("socket_closed", error=exc, session=state.epoch, packets=packets)
-        if (state.preview or state.interim) and state.latest_payload and _latest_broadcast.get("session_epoch") == state.epoch:
-            state.input_ended = True
-            async with state.send_lock:
-                if state.latest_payload and _update_frame(state, _refresh_frame(state)) is not None:
-                    await _broadcast_watchers(state.latest_payload)
         log.info("Client disconnected")
     except Exception as exc:
         _diag("server_error", error=exc, session=state.epoch)
@@ -3468,24 +3638,30 @@ async def websocket_endpoint(websocket: WebSocket):
     finally:
         _diag("session_exit", session=state.epoch, elapsed_ms=int((time.monotonic()-started)*1000),
               rows=state.raw_line_count, packets=packets, bytes=audio_bytes, close_requested=state.input_ended)
-        _active_sessions.pop(state.epoch, None)
-        journal.end_recording()
+        state.input_ended = True
         if stop:
             stop.set()
+        producers = [task for task in (result_task, flush_task) if task and not task.done()]
+        for task in producers:
+            task.cancel()
+        if producers:
+            await asyncio.gather(*producers, return_exceptions=True)
+        await _withdraw_previews(state.epoch)
+        _active_sessions.pop(state.epoch, None)
+        journal.end_recording()
         _cancel_debounce(state)
         _drop_interim(state)
+        _clear_revisions(state)
         if state.early_task:
             state.early_task.cancel()
             await asyncio.gather(state.early_task, return_exceptions=True)
+        if state.revision_tasks:
+            await asyncio.gather(*state.revision_tasks, return_exceptions=True)
         for task in list(state.inflight):
             if not task.done():
                 task.cancel()
         if state.inflight:
             await asyncio.gather(*state.inflight, return_exceptions=True)
-        for task in (result_task, flush_task):
-            if task and not task.done():
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
         try:
             if processor:
                 await processor.cleanup()

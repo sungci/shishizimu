@@ -1,6 +1,6 @@
-# 实时字幕 2.1.0
+# 实时字幕 3.0.0
 
-面向中英文会议的本地字幕、翻译和记录工具。操作方法见[使用说明](使用说明.md)，本机验证范围见[2.1 评审](REVIEW_2.1.0.md)。
+面向中英文会议的本地字幕、翻译和记录工具。操作方法见[使用说明](使用说明.md)，本机验证范围见[3.0 评审](REVIEW_3.0.0.md)。
 
 ## 运行链路
 
@@ -8,13 +8,13 @@
 2. `core/online_asr.py` 用一个 CPU X-ASR 中英文转导器处理所有音频，独立模式下每路有单独的解码流、断句时钟和降噪状态。自动模式启动时实测 160 ms 档，仅麦克风时处理耗时超过音频时长 70% 就尝试 480 ms。默认音源有两路时，超过 37.5% 就先测速 480 ms，争取保留双路独立识别。选定档位的耗时占比不超过 37.5% 才默认双路独立，否则合并。数字是分块毫秒数，不能用作用户可见延迟。请在“启动配置”中选择识别档位和双路模式，停收后保存并重启。
 3. `03_server.py` 直接读取增量原文，无需在首次收音时导入旧识别引擎。按完整句末标点断句，逗号和分号保留在句内，停顿、无标点超长发言和停收仍有收尾机制。声纹使用 CAMP++ 或轻量声学特征，配色由发言人编号决定。独立模式保留编号 8 给麦克风。同一音轨中重叠的多人仍难区分。
 4. `core/translation_route.py` 按方向分派已确认的句子。默认英译中，中文夹杂常见缩写不翻译，混说时译文栏只翻译提取的英文短语。中译英和双语互译均可选。术语表启用时，单独出现且译法唯一的 HSR 等词可直接查表。英文匹配支持常见复数、连字符和专业别名。送译前只纠正白名单中的易混专业词。缩写区分大小写，AT 还需匹配供电语境。术语检查仅统计已确认译文中缺少首选译法的次数，见 `/metrics` 中的 `mt_term_misses`。语言判断使用文本规则，专名、短语、缩写存在歧义。
-5. HY-MT 优先用本机 llama-server 的 Vulkan 后端，启动失败退回 CPU。模型接收术语提示并流式生成。服务端收集完整回复，按原文、翻译方向和术语版本缓存。识别文字短暂稳定时，若没有待处理的正式翻译，后台可提前计算一条。仅当原文匹配（允许末尾句号变化）、译向、词表和记录版本不变时复用。浏览器只接收完整译文。补译按稀疏行更新，前端保留最近 120 段，完整会议由本地记录提供。分场要用户确认。
+5. 默认使用 [StreamRevise 1.8B](https://huggingface.co/febilly/Hy-MT3-1.8B-StreamRevise-GGUF) 量化模型。快速档在每个声道维护一个在途预览和一个最新待译前缀。预览只在原文仍匹配时显示。句末独立翻译不传入预译文本，完整句子按原文、译向和术语版本缓存。只有定稿进入记录和导出。预览失败会暂停预览，仍可继续定稿。llama-server 使用两个并发槽，提示缓存上限为 256 MiB。7B 继续使用旧的整句路径。
 
 ## 本机使用
 
-在开发目录中，双击 `启动字幕.bat` 使用 `dist/实时字幕2.1.0/实时字幕2.1.0.exe`。没有离线包时，该入口使用当前项目的源码和配置。源码调试可运行 `python -B desktop_app.py --install-dir .`，配置向导可用 `安装环境.bat` 打开。需要分步启动服务时使用 `命令行菜单.bat`。验证过程文件保存在 `build/`，本机发布附件在 `dist/github-v2.1.0/`。
+在开发目录中，双击 `启动字幕.bat` 使用 `dist/实时字幕3.0.0/实时字幕3.0.0.exe`。没有离线包时，该入口使用当前项目的源码和配置。源码调试可运行 `python -B desktop_app.py --install-dir .`，配置向导可用 `安装环境.bat` 打开。需要分步启动服务时使用 `命令行菜单.bat`。验证过程文件保存在 `build/`，本机发布附件在 `dist/github-v3.0.0/`。
 
-从 [GitHub Releases](https://github.com/sungci/shishizimu/releases/tag/v2.1.0) 下载 `RealtimeSubtitle-v2.1.0-portable-win64.zip`。完整解压到可写目录，运行其中的 `实时字幕2.1.0.exe`，按网页引导联网补齐模型和运行组件。程序、模型和日志默认跟随解压目录，会议记录和导出文档默认保存到该目录下的 `exports`。移动时请先退出程序，再整体移动文件夹。
+从 [GitHub Releases](https://github.com/sungci/shishizimu/releases/tag/v3.0.0) 下载 `RealtimeSubtitle-v3.0.0-portable-win64.zip`。完整解压到可写目录，运行其中的 `实时字幕3.0.0.exe`，公开附件不含模型，按网页引导联网补齐模型和运行组件。程序、模型和日志默认跟随解压目录，会议记录和导出文档默认保存到该目录下的 `exports`。移动时请先退出程序，再整体移动文件夹。
 
 已有完整离线包时，模型齐全即可直接启动。使用 `--setup` 直接进入配置，`--check` 只检查组件，`--no-browser` 禁止自动打开浏览器。
 
@@ -24,7 +24,7 @@
 
 - [X-ASR-zh-en 模型说明](https://huggingface.co/GilgameshWind/X-ASR-zh-en) 和 [sherpa-onnx 接入说明](https://k2-fsa.github.io/sherpa/onnx/x-asr/index.html)。`core/xasr.py` 固定下载版本、校验压缩包和解压文件。启动前检查模型哈希，安装和运行使用同一目录约定。
 - `models/x-asr-160/` 和 `models/x-asr-480/` 各包含 encoder.int8.onnx、decoder.onnx、joiner.int8.onnx、tokens.txt。两档都可随包分发，内存中只使用所选识别器。CPU 使用双线程贪心解码。
-- 本机包默认使用 `models/Hy-MT3-1.8B-Q4_K_M.gguf`。安装向导可选 7B，需额外下载。低功耗选择控制识别分块，翻译模型单独选择。
+- 本机包默认使用 `models/Hy-MT3-1.8B-StreamRevise-Q4_K_M.gguf`。安装向导可选 7B，需额外下载。低功耗选择控制识别分块，翻译模型单独选择。
 - 启动配置、术语表、模型和记录按安装目录隔离。更换电脑时优先经向导检查依赖，避免直接沿用旧的绝对路径。请妥善保管导出目录和本地会议记录。
 
 ## 开发验证
@@ -38,13 +38,13 @@ node tests/browser_tail.cjs
 node tests/browser_smoke.cjs
 ```
 
-Windows 使用 `python build_exe.py --no-zip` 生成启动器。在已有完整依赖的 Windows x64 Python 环境中运行 `python build_offline.py <模型及运行库种子目录>` 构建新的离线目录及 ZIP。种子目录提供 `models`、`bin` 和 `native-runtime`。输出目录必须尚未存在。脚本执行启动检查、依赖诊断、CRC 校验，并写出 SHA-256。
+Windows 便携版使用 [上游引用计数修复](https://github.com/k2-fsa/sherpa-onnx/pull/4580) 所在的官方 CI 构建 `2fc80d54` 和匹配的 ONNX Runtime 1.32.0。请从[这次构建](https://github.com/k2-fsa/sherpa-onnx/actions/runs/51717132297)取得 Windows 2022 x64 的 Python 3.11–3.14 四个 ZIP，或从已校验的 3.0.0 便携包复用 `native-runtime`。首次从四个归档准备时运行 `python -B -m tools.prepare_native_runtime <ZIP目录> build/native-runtime`。随后用 `python -B build_exe.py --native-runtime build/native-runtime` 创建启动器。已准备好依赖、模型与程序组件时，用 `python -B build_offline.py <种子目录> --native-runtime build/native-runtime --output-dir dist/实时字幕3.0.0` 建立完整本地包。种子包含 `models`、`bin`。输出目录必须尚未存在。脚本执行启动检查、依赖诊断、CRC 校验，并写出 SHA-256。
 
 ## 本机接口
 
 | 端点 | 用途 |
 |------|------|
-| `GET /health` | 含 `mt_degraded`、`mt_ok/mt_failed`、`asr_model`、`asr_rtf`、`dual_enabled`、`early_hits`、`target`、`denoise` |
+| `GET /health` | 含 `mt_degraded`、`mt_ok/mt_failed`、`asr_model`、`asr_rtf`、`dual_enabled`、`streamrevise`、`early_hits`、`target`、`denoise` |
 | `GET /metrics` | MT 请求数、成功率、P50/P95 延迟、熔断状态 |
 | `GET /config` / `POST /config` | 读取或运行时热切换 `asr_model`、`channel_mode`（`auto` / `dual` / `mix`）、`target_lang`、`denoise`、`agc` |
 | `GET /terms` / `POST /terms` / `DELETE /terms` | 查看、运行时追加或删除术语 |

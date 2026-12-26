@@ -5,6 +5,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from .streamrevise import MODEL_FILE
+
 def _resolve_bundle_dir() -> Path:
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         return Path(sys._MEIPASS)  # type: ignore[attr-defined]
@@ -56,21 +58,18 @@ def _is_refine_gguf_name(name: str) -> bool:
 
 
 def find_gguf(model_name: str | None = None) -> Path | None:
-    """Find a translation GGUF file (strictly excludes refine-only Qwen LLMs)."""
+    """Resolve a requested tier or explicit filename without changing model family."""
     d = model_dir()
-    if not d.exists():
-        return None
-    mt_files = sorted(f for f in d.glob("*.gguf") if not _is_refine_gguf_name(f.name))
-    if not mt_files:
-        return None
-    if model_name:
-        for f in mt_files:
-            if model_name.lower() in f.name.lower():
-                return f
-    for f in mt_files:
-        if "q4_k_m" in f.name.lower():
+    key = (model_name or "").strip().casefold()
+    if key in ("", "auto", "1.8b"):
+        key = MODEL_FILE.casefold()
+    for f in sorted(d.glob("*.gguf")):
+        if not f.is_file() or _is_refine_gguf_name(f.name):
+            continue
+        name = f.name.casefold()
+        if name == key or (key == "7b" and "7b" in name and "1.8b" not in name):
             return f
-    return mt_files[0]
+    return None
 
 
 def find_refine_gguf(refine_tier: str | None = None) -> Path | None:

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>实时字幕 2.1.0 · 双语会议</title>
+<title>实时字幕 3.0.0 · 双语会议</title>
 <style>
 :root {
   --bg: #101419; --panel: #1b222b; --edge: #303944; --text: #f2f5f8;
@@ -106,6 +106,9 @@ main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction
 .src,.dst { min-width: 0; grid-column: 2; }
 .src { font-size: var(--src-size); color: var(--soft); line-height: 1.55; }
 .dst,.same-lang .src { font-size: var(--dst-size); line-height: var(--dst-leading,1.53); font-weight: 550; color: var(--text); }
+.preview .dst { color: #b8e3db; }
+.preview .dst::before { content: "预译"; margin-right: .6em; padding-right: .6em; border-right: 1px solid #527974;
+  color: var(--accent); font-size: max(.72em, 13px); font-weight: 600; white-space: nowrap; }
 .dst[data-warning]::after { content: attr(data-warning); display: inline-block; margin-left: .6em; color: var(--warn); font-size: 14px; }
 .waiting { color: var(--warn); font-weight: normal; font-size: 13px; padding-top: 2px; }
 .translation-first .translated .src { display: none; }
@@ -314,7 +317,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
 <header>
   <div class="brand">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4.5-9v14M12 2v20m4.5-15v10M21 9v6"/></svg>
-    <h1>实时字幕</h1><span class="version">2.1.0</span>
+    <h1>实时字幕</h1><span class="version">3.0.0</span>
   </div>
   <div class="statusLine" role="status"><span id="dot"></span><span id="status">待开始</span><span id="meter" hidden aria-hidden="true"><i></i></span>
     <span id="signals" hidden><i id="systemInput">电脑</i><i id="micInput">麦克风</i></span>
@@ -352,7 +355,7 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
     </div>
     <div class="tools">
       <div class="tools" id="readTools" hidden>
-        <button id="translationBtn" aria-pressed="false" title="优先显示译文，待译和需要核对的段落保留原文">译文优先</button>
+        <button id="translationBtn" aria-pressed="false" title="优先显示定稿译文，预译、待译和需要核对的段落保留原文">译文优先</button>
         <button id="scrollLockBtn" aria-pressed="false" title="暂停或恢复自动滚动">锁定位置</button>
         <button id="hideBtn" title="暂时隐藏已显示的字幕，完整记录仍可导出">清屏</button>
       </div>
@@ -438,8 +441,8 @@ dialog .close { font: 24px/1 sans-serif; width: 40px; }
       <details id="advancedSetup" class="hosted">
         <summary>模型、下载与存储位置</summary>
         <div class="formGrid">
-          <label>离线翻译 · Hy-MT<select name="custom_tier">
-            <option value="auto">根据设备自动选择</option><option value="1.8b">1.8B · 低延迟</option><option value="7b">7B · 高精度</option>
+          <label>离线翻译 · Hy-MT3<select name="custom_tier" title="默认 1.8B StreamRevise 支持边说边译，句末重新翻译整句">
+            <option value="auto">根据设备自动选择</option><option value="1.8b">1.8B · StreamRevise</option><option value="7b">7B · 高精度</option>
           </select></label>
           <label>下载通道<select name="download_source">
             <option value="auto">自动测速</option><option value="mirror">国内镜像优先</option><option value="official">官方直连优先</option>
@@ -1031,6 +1034,14 @@ function showInterim(draft) {
   }
 }
 
+// A live translation may cover only a prefix. Keep the full ASR text visible
+// and discard a preview when its source is revised or the session ends.
+function previewText(line) {
+  if (ended || mtDegraded || line.confirmed !== false || line.same_lang || targetLangSel.value === '不翻译') return '';
+  const prefix = line.preview?.text?.trim();
+  return prefix && line.text.trim().startsWith(prefix) ? line.preview.translation?.trim() || '' : '';
+}
+
 function showDraft(pendingText) {
   const draft = String(pendingText || '').replace(/\s+/g, ' ').trim();
   // A single unstable hypothesis can be hundreds of characters long.
@@ -1043,7 +1054,8 @@ function showDraft(pendingText) {
     liveBar.classList.remove('empty');
     const tag = latest.confirmed ? '已断句' : '识别中';
     const status = latest.confirmed ? (latest.same_lang ? '原文已记录' :
-      latest.translation ? '译文已补齐' : mtDegraded ? '翻译暂不可用' : '正在翻译…') : '原文实时更新';
+      latest.translation ? '译文已补齐' : mtDegraded ? '翻译暂不可用' : '正在翻译…')
+      : previewText(latest) ? '句末定稿' : '原文实时更新';
     const label = liveBar.querySelector('.tag-pending');
     if (label.textContent !== tag) label.textContent = tag;
     if (liveBarText.textContent !== status) liveBarText.textContent = status;
@@ -1122,8 +1134,10 @@ function paintPairs(firstChanged) {
     // existing source, translation and layout until their own result arrives.
     if (entry && idx < firstChanged && entry.line === line && !statusChanged) continue;
     const raw = line.text.trim();
+    const draft = previewText(line);
     const translated = line.confirmed === false ? '' : line.translation?.trim() || '';
-    const originalOnly = !translated && (line.confirmed === false || !!line.same_lang || targetLangSel.value === '不翻译');
+    const mono = !translated && (line.same_lang || targetLangSel.value === '不翻译');
+    const originalOnly = mono || (line.confirmed === false && !draft);
     if (!entry) {
       const card = document.createElement('article');
       const spkEl = document.createElement('span');
@@ -1142,12 +1156,13 @@ function paintPairs(firstChanged) {
       setSpeaker(entry, speaker, line.start, line.track);
     entry.line = line;
     entry.index = groups[idx].index;
-    const src = raw, dst = translated, pair = line;
+    const src = raw, dst = translated || draft, pair = draft ? line.preview : line;
     // Older services may attach glossary suggestions to the fact-check field.
     const warning = pair.date_warning ? '日期' :
       (pair.fact_warning?.startsWith('术语') ? '' : pair.fact_warning);
-    const cls = 'seg seg-spk-' + speakerSlot(speaker) + (originalOnly ? ' same-lang' : '')
-      + (dst && !warning ? ' translated' : '');
+    // Keep the same source column while a preview is pending or being revised.
+    const cls = 'seg seg-spk-' + speakerSlot(speaker) + (mono ? ' same-lang' : '')
+      + (draft ? ' preview' : translated && !warning ? ' translated' : '');
     entry.raw = raw;
     entry.src = src;
     entry.cls = cls;
@@ -1872,6 +1887,12 @@ if (!managed) {
 }
 
 targetLangSel.addEventListener('change', () => {
+  // The active previews belong to the previous translation direction.
+  const edits = [];
+  for (const {line,index} of transcript.groups) {
+    if (line.confirmed === false && line.preview) edits.push([index, {...line, preview: undefined}]);
+  }
+  if (edits.length) paintPairs(updateTranscript([], transcript.lines.length, edits));
   pushConfig({ target_lang: targetLangSel.value });
 });
 
@@ -2206,7 +2227,8 @@ function showProbe(p, target) {
   heading('模型');
   row('语音识别','X-ASR ' + (model === 'x-asr-480' ? '480' : '160') + ' ms',
       live ? (live.engine ? '已就绪' : '启动中') : available(p.asr_ready,'语音模型'));
-  row('离线翻译','Hy-MT3 ' + p.tier.toUpperCase() + ' Q4_K_M',
+  const mtName = p.tier.toLowerCase() === '1.8b' && live?.streamrevise !== false ? '1.8B StreamRevise' : p.tier.toUpperCase();
+  row('离线翻译','Hy-MT3 ' + mtName + ' Q4_K_M',
       (live?.target || target) === '不翻译' ? '已关闭' : live?.mt_degraded ? '暂不可用'
       : available(p.mt_ready && !missing.includes('翻译引擎') || (p.mt_ready == null && p.ready),'翻译模型'));
   heading('电脑配置');

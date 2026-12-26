@@ -249,7 +249,8 @@ class TestDesktopAppHelpers(unittest.TestCase):
 
             # 有 1.8B 模型时切换目标档位为 7b 应判定翻译模型尚未就绪
             (inst / "models").mkdir(parents=True, exist_ok=True)
-            (inst / "models" / "Hy-MT3-1.8B-Q4_K_M.gguf").write_bytes(b"1.8b")
+            from core.streamrevise import MODEL_FILE
+            (inst / "models" / MODEL_FILE).write_bytes(b"1.8b")
             _, miss_18 = portable.quick_check_installation(inst, inst, tier="1.8b")
             _, miss_7b = portable.quick_check_installation(inst, inst, tier="7b")
             self.assertNotIn("翻译模型", miss_18)
@@ -421,6 +422,7 @@ class TestFreshPcResilience(unittest.TestCase):
         hw = Hardware(ram_gb=16.0, gpu_name="RTX 4060", vram_gb=8.0, cpu_cores=8, platform="win32")
         pkgs = {m: True for m, _ in portable.REQUIRED_MODULES}
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(portable, "probe_python_packages", return_value=pkgs), \
+                mock.patch.object(portable, "_bundled_sherpa", return_value=True), \
                 mock.patch.object(portable, "_stream_cmd") as run:
             portable.install_python_dependencies("python.exe", tmp, mirror_mode="official", hw=hw)
             run.assert_not_called()

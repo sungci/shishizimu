@@ -1,5 +1,6 @@
 """menu.py 的纯函数与启动前拦截逻辑测试（无子进程、无真实服务）。"""
 import unittest
+from core import APP_DISPLAY_NAME
 
 import doctor
 import menu
@@ -30,7 +31,7 @@ class TestMenuPureFunctions(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertIn(f"[{key}]", text)
                 self.assertIn(label, text)
-        self.assertIn("实时字幕 2.1.0", text)
+        self.assertIn(APP_DISPLAY_NAME, text)
 
     def test_docs_text_contains_subtitle_urls(self):
         self.assertIn("http://localhost:8000/subtitle", menu.DOCS_TEXT)

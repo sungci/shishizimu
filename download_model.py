@@ -17,6 +17,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from core import streamrevise
 from core.hardware import detect
 from core.net_speed import normalize_download_source, race_endpoints
 from core.paths import hf_hub_cache_dir, hf_model_cached, hf_repo_dir_name, model_dir
@@ -25,7 +26,7 @@ HF_OFFICIAL = "https://huggingface.co"
 HF_MIRROR = "https://hf-mirror.com"
 
 REPOS = {
-    "1.8b": "tencent/Hy-MT3-1.8B-GGUF",
+    "1.8b": streamrevise.MODEL_REPO,
     "7b": "tencent/Hy-MT3-7B-GGUF",
 }
 REFINE_REPOS = {
@@ -40,6 +41,7 @@ MODELSCOPE_FILES: dict[str, tuple[str, str]] = {
 }
 MODELSCOPE_REPOS = {k: v[0] for k, v in MODELSCOPE_FILES.items()}
 DEFAULT_GGUF_FILENAMES = {k: v[1] for k, v in MODELSCOPE_FILES.items()}
+DEFAULT_GGUF_FILENAMES["1.8b"] = streamrevise.MODEL_FILE
 SPEAKER_ONNX_FILENAME = "speaker-campplus.onnx"
 SPEAKER_ONNX_CANDIDATES: tuple[tuple[str, str], ...] = (
     (
@@ -525,11 +527,14 @@ def _select_download_routes(
     refine_tier: str = "",
 ) -> list[tuple[str, str]]:
     """对当前机器并发测速所有可用下载路径，返回按真实速度由快到慢排列的通道列表。"""
+    is_sr = repo == streamrevise.MODEL_REPO
+    ref = streamrevise.MODEL_REVISION if is_sr else "main"
     candidates: list[tuple[str, str]] = [
-        ("HuggingFace 官方", f"{HF_OFFICIAL}/{repo}/resolve/main/{filename}"),
-        ("HF-Mirror 国内镜像", f"{HF_MIRROR}/{repo}/resolve/main/{filename}"),
+        ("HuggingFace 官方", f"{HF_OFFICIAL}/{repo}/resolve/{ref}/{filename}"),
+        ("HF-Mirror 国内镜像", f"{HF_MIRROR}/{repo}/resolve/{ref}/{filename}"),
     ]
-    ms_key = _infer_modelscope_key(repo, tier=tier, refine_tier=refine_tier)
+    # The legacy ModelScope 1.8B file is a different model.
+    ms_key = "" if is_sr else _infer_modelscope_key(repo, tier=tier, refine_tier=refine_tier)
     if ms_key and ms_key in MODELSCOPE_FILES:
         ms_repo, ms_name = MODELSCOPE_FILES[ms_key]
         candidates.append(("魔搭 ModelScope", f"https://www.modelscope.cn/models/{ms_repo}/resolve/master/{ms_name}"))
@@ -653,6 +658,27 @@ def download_asr_model(asr_model: str, source: str, *, force: bool = False) -> P
     return None
 
 
+def download_streamrevise(out: Path, source: str, *, force: bool = False) -> Path:
+    """Validate the pinned weights before publishing the GGUF filename."""
+    dest = out / streamrevise.MODEL_FILE
+    if not force and streamrevise.verify_model(dest):
+        print(f"[*] StreamRevise 已验证 {dest.name}", flush=True)
+        return dest
+    print(f"[*] Selected: {dest.name}", flush=True)
+    routes = _select_download_routes(streamrevise.MODEL_REPO, dest.name, source, tier="1.8b")
+    for label, url in routes:
+        candidate = download_from_url(label, url, out, dest.name + ".download")
+        if candidate is None:
+            continue
+        if not streamrevise.verify_model(candidate):
+            print(f"[提示] {label} 返回的 StreamRevise 文件未通过大小或 SHA-256 校验。", flush=True)
+            continue
+        candidate.replace(dest)
+        print(f"[OK] StreamRevise 已下载并验证 {dest}", flush=True)
+        return dest
+    raise SystemExit("StreamRevise 下载失败或 SHA-256 校验失败，请检查网络和可用磁盘空间。")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Download Hy-MT3 / Qwen2.5 GGUF, ASR or speaker ONNX model")
     ap.add_argument("--model", choices=["auto", "1.8b", "7b"], default="auto")
@@ -685,19 +711,22 @@ def main():
             raise SystemExit(f"Abort: ASR model {args.asr} download failed.")
         return
 
+    tier = args.refine or resolve_tier(args.model)
+    if tier == "1.8b":
+        download_streamrevise(out, source, force=args.force)
+        return
+
     try:
         from huggingface_hub import HfApi, hf_hub_download
     except ImportError:
         raise SystemExit("huggingface_hub missing. Run: python -m pip install huggingface_hub")
 
     if args.refine:
-        tier = args.refine
         repo = REFINE_REPOS[tier]
         key = f"qwen2.5-{tier}"
     else:
-        tier = resolve_tier(args.model)
         repo = REPOS[tier]
-        key = "1.8b" if tier == "1.8b" else "7b"
+        key = tier
     print(f"[*] Tier: {tier}\n[*] Repo: {repo}\n[*] Source mode: {source}\n[*] Output: {out}", flush=True)
 
     existing = [p for p in out.glob("*.gguf") if key in p.name.lower()]

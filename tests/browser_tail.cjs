@@ -21,6 +21,7 @@ async function run() {
   try {
     const context = await browser.newContext({serviceWorkers:'block', viewport:{width:864, height:1488}});
     const failures = [];
+    let exported;
     const config = {asr_lang:'auto',asr_model:'x-asr-160',mt_stream:true};
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
@@ -34,6 +35,12 @@ async function run() {
           engine:true, asr_lang:'auto', asr_device:'cpu', asr_model:'small', target:'双语互译',
           mt_degraded:false, glossaries:[], ...config,
         }});
+      }
+      if (url.origin === 'http://127.0.0.1:7999' && url.pathname === '/export/defaults')
+        return route.fulfill({json:{directory:'test', parts:[], has_current:true}});
+      if (url.origin === 'http://127.0.0.1:7999' && url.pathname === '/export' && route.request().method() === 'POST') {
+        exported = route.request().postDataJSON();
+        return route.fulfill({json:{ok:true, count:1, path:'test.docx'}});
       }
       failures.push('unexpected HTTP request ' + url.pathname);
       return route.abort();
@@ -76,8 +83,8 @@ async function run() {
         const {rows}=await read();
         assert.ok(matches(rows[0],opening));
         assert.equal(rows[1].src,line.text);
-        assert.equal(rows[1].dst,'');
-        assert.equal(rows[1].preview,false);
+        assert.equal(rows[1].dst,original.translation);
+        assert.equal(rows[1].preview,true);
         assert.ok(!await page.locator('#stage').innerText().then(t=>t.includes('隐藏草译')));
       }
       await edit({...final,confirmed:true,translation:''});
@@ -87,6 +94,83 @@ async function run() {
       await finish();
       assert.ok(matches((await read()).rows[1],final));
       await reset(width+1);
+      const remote = {speaker:1, track:'system', start:'00:01:00', text:'We will meet on Friday',
+        confirmed:false, preview:{text:'We will meet',translation:'我们将开会'}};
+      const local = {speaker:8, track:'mic', start:'00:01:01', text:'请检查两条线路', confirmed:false,
+        preview:{text:'请检查两条线路',translation:'Check both lines'}};
+      await render([{...remote,preview:undefined},local]);
+      const pendingWidth = await page.locator('.seg .src').first().evaluate(n=>n.getBoundingClientRect().width);
+      await render([remote,local]);
+      assert.equal(await page.locator('.seg .src').first().evaluate(n=>n.getBoundingClientRect().width),pendingWidth);
+      assert.ok(await page.evaluate(() => liveBarText.getBoundingClientRect().left >=
+        byId('draftWindow').getBoundingClientRect().left - 1), 'Preview status must fit the reading bar');
+      await page.evaluate(() => {
+        window.savedRows = [...stage.querySelectorAll('.seg')];
+        window.savedSrc = savedRows[0].querySelector('.src');
+        window.savedLocal = savedRows[1].innerHTML;
+        window.srcWidth = savedSrc.getBoundingClientRect().width;
+      });
+      const remoteUpdate = {...remote, text:remote.text+' morning',
+        preview:{text:remote.text,translation:'我们周五开会'}};
+      await page.evaluate(() => preferTranslation(true));
+      await render([], '', 2, [[0,remoteUpdate]]);
+      const paired = (await read()).rows;
+      assert.deepEqual(paired.map(r=>[r.src,r.dst,r.preview]),[
+        [remoteUpdate.text,remoteUpdate.preview.translation,true],
+        [local.text,local.preview.translation,true],
+      ]);
+      assert.ok(await page.evaluate(() => {
+        const rows = [...stage.querySelectorAll('.seg')];
+        return rows.every((r,i) => savedRows[i] === r) && savedSrc === rows[0].querySelector('.src') &&
+          savedLocal === rows[1].innerHTML && savedSrc.getBoundingClientRect().width === srcWidth &&
+          rows.every(r => r.scrollWidth <= r.clientWidth + 1 &&
+            getComputedStyle(r.querySelector('.dst'), '::before').content.includes('预译'));
+      }), 'A sparse preview update must preserve both cards, label and source columns');
+      await render([], '', 2, [[0,{...remoteUpdate,text:'We will not meet'}]]);
+      const corrected=(await read()).rows[0];
+      assert.equal(corrected.src,'We will not meet');
+      assert.equal(corrected.dst,'');
+      assert.equal(corrected.preview,false);
+      await render([], '', 2, [[0,{...remoteUpdate,confirmed:true}]]);
+      const waiting = (await read()).rows[0];
+      assert.ok(waiting.waiting && !waiting.preview && waiting.src === remoteUpdate.text);
+      await render([], '', 2, [[0,{...remoteUpdate,confirmed:true,translation:'我们周五上午开会。'}]]);
+      const sealed = (await read()).rows[0];
+      assert.deepEqual([sealed.src,sealed.dst,sealed.preview],['','我们周五上午开会。',false]);
+      await page.evaluate(() => preferTranslation(false));
+      assert.equal((await read()).rows[0].src,remoteUpdate.text);
+      if (width===1366) {
+        const defaults = page.waitForResponse('**/export/defaults');
+        await page.evaluate(() => exportBtn.click());
+        await defaults;
+        await page.waitForFunction(() => !exportDoBtn.disabled, null, {polling:50});
+        const saved = page.waitForResponse('**/export');
+        await page.evaluate(() => exportDoBtn.click());
+        await saved;
+        assert.deepEqual(exported.records,[]);
+        assert.ok(exported.use_journal && !JSON.stringify(exported).includes(local.preview.translation));
+        await page.evaluate(() => exportPanel.close());
+      }
+      await finish();
+      const stopped=(await read()).rows[1];
+      assert.deepEqual([stopped.src,stopped.dst,stopped.preview],[local.text,'',false]);
+      await page.evaluate(() => beginSession('next'));
+      assert.ok(!(await page.locator('#stage').innerText()).includes(local.preview.translation));
+      await reset(width+3);
+      await render([{...remote,preview:{text:'',translation:'过时预译'}}]);
+      assert.equal((await read()).rows[0].dst,'');
+      await render([{...remote,confirmed:undefined}]);
+      assert.ok((await read()).rows[0].waiting, 'Legacy draft fields must stay hidden');
+      await render([local]);
+      await page.evaluate(() => setMtDegraded(true));
+      assert.equal((await read()).rows[0].preview,false);
+      await page.evaluate(() => setMtDegraded(false));
+      await page.selectOption('#targetLang','不翻译');
+      await page.evaluate(()=>configQueue);
+      assert.equal((await read()).rows[0].dst,'');
+      await page.selectOption('#targetLang','双语互译');
+      await page.evaluate(()=>configQueue);
+      await reset(width+4);
       const labels = Array.from({length:8}, (_,i)=>({...opening,speaker:i+1,text:'Text '+i}));
       await render(labels);
       const colors=()=>page.locator('.seg .spk').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).color));
@@ -104,13 +188,15 @@ async function run() {
       await render([{...opening,text:'使用 API',same_lang:true,translation:''}]);
       assert.equal((await read()).rows[0].dst,'');
     }
+    assert.ok((await page.title()).includes('3.0.0'));
+    assert.ok((await page.locator('[name="custom_tier"] option[value="1.8b"]').textContent()).includes('StreamRevise'));
     assert.equal(await page.locator('#asrLang').count(),0);
     assert.equal(await page.locator('header select').count(),2);
     await page.selectOption('#targetLang','英语');
     await page.evaluate(()=>configQueue);
     assert.equal(config.target_lang,'英语');
     assert.deepEqual(failures, []);
-    console.log('Caption 2.1 replay passed for all widths, hidden drafts, sparse updates, eight speakers and language controls.');
+    console.log('Caption 3.0 replay passed for dual previews, source retention, final transitions and legacy frames.');
   } finally {
     await browser.close();
   }

@@ -27,7 +27,7 @@ from typing import Callable, Sequence
 from core.asr_runtime import (
     WHISPER_MODEL_SHA256, default_whisper_cache_dir, sha256_matches,
 )
-from core import xasr
+from core import streamrevise, xasr
 from core.paths import model_dir
 from core.env import load_env
 from core.hardware import detect, describe
@@ -731,6 +731,23 @@ def probe_layers(server, tier, flags):
     return 0
 
 
+def configure_mt_model(env: dict, gguf: str | Path) -> None:
+    """Tell the subtitle service which prompts the selected model supports."""
+    enabled = streamrevise.is_streamrevise(gguf)
+    if enabled and not streamrevise.verify_model(Path(gguf).expanduser()):
+        raise SystemExit(
+            "[error] StreamRevise 文件大小或 SHA-256 校验失败，请运行 python download_model.py --model 1.8b"
+        )
+    env["MT_STREAMREVISE"] = "1" if enabled else "0"
+
+
+def mt_generation_args(env: dict) -> list[str]:
+    common = ["-c", "1024", "-np", "2", "-ctk", "q8_0", "-ctv", "q8_0", "--jinja"]
+    if env["MT_STREAMREVISE"] == "1":
+        return common + ["--cache-ram", "256", "--temp", "0", "--seed", "42", "--no-webui"]
+    return common + ["--temp", "0.7", "--top-p", "0.6"]
+
+
 def main():
     n = load_env()
     prepend_bin_to_path()
@@ -755,7 +772,7 @@ def main():
     rec = hw.recommend(quality_first=args.quality_first)
     if args.tier != "auto":
         rec["tier"] = args.tier
-        rec["model_file"] = f"Hy-MT3-{('7B' if args.tier == '7b' else '1.8B')}-Q4_K_M.gguf"
+        rec["model_file"] = "Hy-MT3-7B-Q4_K_M.gguf" if args.tier == "7b" else streamrevise.MODEL_FILE
         if args.tier == "7b" and not hw.gpu_vram_enough_7b:
             print("[warn] 7B selected with low VRAM; expect slow inference.", flush=True)
             rec["ngl"] = 0
@@ -780,6 +797,7 @@ def main():
         print(f"\n[mt]    {server}\n[model] {gguf}", flush=True)
 
     env = build_env(args, xasr.DEFAULT, gpu=hw.has_nvidia)
+    configure_mt_model(env, gguf)
     if env["ASR_MODEL"] not in xasr.MODELS:
         env["ASR_MODEL"] = xasr.DEFAULT
     env.update(ASR_LANG="auto", ASR_DEVICE="cpu", ASR_REFINE="0", REFINE_TIER="none", REFINE_URL="")
@@ -813,9 +831,7 @@ def main():
             layers = probe_layers(server, rec["tier"], flags)
             env["MT_ACCELERATION"] = "Vulkan" if layers else "CPU"
             cmd = [server, "-m", mt_model_arg, "--host", "127.0.0.1", "--port", str(mt_port),
-                   "-ngl", str(layers), "-c", "1024", "-np", "2",
-                   "-ctk", "q8_0", "-ctv", "q8_0", "--jinja",
-                   "--temp", "0.7", "--top-p", "0.6"]
+                   "-ngl", str(layers), *mt_generation_args(env)]
             for attempt in range(2):
                 mt = subprocess.Popen(cmd, cwd=str(mt_cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                       env=env, creationflags=flags)

@@ -26,11 +26,21 @@ def load(model=xasr.DEFAULT):
     if not xasr.ready(root, model, verify=True):
         raise RuntimeError(f"语音模型 {model} 缺少文件或校验失败，请在启动配置中修复。")
     with _lock:
+        bundled = sys.platform == "win32" and (APP_DIR / "portable.json").is_file()
+        if bundled:
+            from core.portable import SHERPA_REVISION, native_files
+            native_files(_RUNTIME)
         sys.path.insert(0, str(_RUNTIME))
         try:
             import sherpa_onnx
         finally:
             sys.path.remove(str(_RUNTIME))
+        if bundled:
+            from pathlib import Path
+            binding = sherpa_onnx.lib._sherpa_onnx
+            if (binding.git_sha1 != SHERPA_REVISION
+                    or not Path(binding.__file__).resolve().is_relative_to(_RUNTIME.resolve())):
+                raise RuntimeError("识别组件与便携版不匹配，请用启动配置修复原生运行库。")
         folder = root / model
         recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
             tokens=str(folder / "tokens.txt"),

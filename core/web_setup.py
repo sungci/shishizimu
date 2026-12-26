@@ -187,7 +187,7 @@ def ready(cfg: dict | None) -> tuple[bool, list[str]]:
         if asr not in _ASR_MODELS:
             asr = cfg.get("asr_model") or xasr.DEFAULT
         if asr not in _ASR_MODELS:
-            return False, ["请为 2.1 选择 X-ASR 识别档位"]
+            return False, ["请选择 X-ASR 识别档位"]
         tier = cfg.get("custom_tier")
         if tier not in _TIERS:
             tier = cfg.get("tier")

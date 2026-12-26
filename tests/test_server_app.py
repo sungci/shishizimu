@@ -9,6 +9,7 @@ import importlib.util
 import sys
 import tempfile
 import unittest
+from core import APP_DISPLAY_NAME
 from pathlib import Path
 from unittest import mock
 
@@ -147,7 +148,7 @@ class TestServerApp(unittest.TestCase):
 
             sub = client.get("/subtitle")
             self.assertEqual(sub.status_code, 200)
-            self.assertIn("实时字幕 2.1.0", sub.text)
+            self.assertIn(APP_DISPLAY_NAME, sub.text)
             self.assertIn("mt_degraded", sub.text)
 
     def test_local_subtitle_page_establishes_write_session(self):

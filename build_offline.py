@@ -1,5 +1,6 @@
 """Build the Windows x64 offline edition without copying a user's Python profile."""
 import argparse
+import hashlib
 import importlib.metadata as metadata
 import json
 from pathlib import Path
@@ -9,11 +10,27 @@ import sys
 import zipfile
 
 from packaging.requirements import Requirement
-from core import EXE_NAME, __version__, xasr
-from core.portable import RUNTIME_FILES, REQUIRED_MODULES
+from core import EXE_NAME, __version__, xasr, streamrevise
+from core.portable import ORT_VERSION, RUNTIME_FILES, REQUIRED_MODULES, native_files
 
 ROOT = Path(__file__).resolve().parent
 EDITION = ROOT / "dist" / f"实时字幕{__version__}-离线版"
+SPEAKER_SHA256 = "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b"
+NATIVE_LICENSES = {
+    "NOTICE.txt": "ba19cf4caecb83e2847fcf1d2cdb2be8e84bcc5c84493537f25e26c5a6126856",
+    "ONNX-Runtime-LICENSE.txt": "c250d6278f0b47a6439fb7592b08b58a55eb9f535aa49a1db63211c3f982b674",
+    "ONNX-Runtime-ThirdPartyNotices.txt": "bf8073fd6a112ac2a656bb60799652127e881689e51d37ad20df446cd5188b2d",
+}
+
+
+def release_native_files(native: Path):
+    """Explicit list only. Never ship other binaries or cache files from a seed."""
+    files = native_files(native)
+    for name, expected in NATIVE_LICENSES.items():
+        path = native / name
+        if path.is_symlink() or not path.is_file() or xasr.digest(path) != expected:
+            raise ValueError(f"native-runtime 许可文件不符 {name}")
+    return files | NATIVE_LICENSES
 
 
 def portable_config():
@@ -26,7 +43,7 @@ def portable_config():
 
 def runtime_paths():
     # Windows ._pth isolation disables the registry, user site and PYTHONPATH.
-    return ["Lib", "DLLs", ".", "Lib/site-packages", "../native-runtime", ".."]
+    return ["Lib", "DLLs", ".", "../native-runtime", "Lib/site-packages", ".."]
 
 
 def dependencies():
@@ -41,12 +58,14 @@ def dependencies():
             continue
         seen[dist.name] = dist
         pending.extend(dist.requires or ())
+    if seen["onnxruntime"].version != ORT_VERSION:
+        raise ValueError(f"声纹模型需要 onnxruntime=={ORT_VERSION}")
     return seen
 
 
 def bundle_runtime(out):
-    if sys.platform != "win32" or sys.maxsize < 2**32:
-        raise RuntimeError("请用 Windows x64 Python 构建。")
+    if sys.platform != "win32" or sys.maxsize < 2**32 or not (3, 11) <= sys.version_info[:2] <= (3, 14):
+        raise RuntimeError("请用 Windows x64 Python 3.11–3.14 构建。")
     base = Path(sys.base_prefix)
     abi = f"python{sys.version_info.major}{sys.version_info.minor}"
     out.mkdir(parents=True, exist_ok=True)
@@ -74,10 +93,19 @@ def bundle_runtime(out):
                                                   indent=2, sort_keys=True), "utf8")
 
 
-def stage(root, seed):
+def stage(root, seed, native=None):
+    native = native or seed / "native-runtime"
+    allowed = release_native_files(native)
+    if not streamrevise.verify_model(seed / "models" / streamrevise.MODEL_FILE):
+        raise ValueError(f"需要已校验的 {streamrevise.MODEL_FILE}")
+    if xasr.digest(seed / "models/speaker-campplus.onnx") != SPEAKER_SHA256:
+        raise ValueError("说话人模型校验失败")
     root.mkdir(parents=True, exist_ok=False)
-    for folder in ("bin", "native-runtime"):
-        shutil.copytree(seed / folder, root / folder, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copytree(seed / "bin", root / "bin", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    for name in allowed:
+        dest = root / "native-runtime" / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(native / name, dest)
     for profile in xasr.MODELS:
         if not xasr.ready(seed / "models", profile, verify=True):
             raise ValueError(f"无效模型 {profile}")
@@ -87,24 +115,39 @@ def stage(root, seed):
             src = seed / "models" / profile / name
             if src.is_file():
                 shutil.copyfile(src, dst / name)
-    for name in ("speaker-campplus.onnx", "Hy-MT3-1.8B-Q4_K_M.gguf"):
+    for name in ("speaker-campplus.onnx", streamrevise.MODEL_FILE):
         shutil.copyfile(seed / "models" / name, root / "models" / name)
-    if (seed / "模型来源.txt").is_file():
-        shutil.copyfile(seed / "模型来源.txt", root / "模型来源.txt")
+    (root / "模型来源.txt").write_text(
+        f"实时字幕 {__version__} · Windows x64\n"
+        f"{streamrevise.MODEL_FILE}\n{streamrevise.MODEL_URL}\nSHA-256 {streamrevise.MODEL_SHA256}\n"
+        "X-ASR-zh-en 流式识别 160 / 480 ms INT8\n"
+        "https://huggingface.co/GilgameshWind/X-ASR-zh-en\n"
+        "https://k2-fsa.github.io/sherpa/onnx/x-asr/index.html\n"
+        "各档位压缩包及 SHA-256 见 core/xasr.py。\n"
+        f"声纹识别 CAMP++ SHA-256 {SPEAKER_SHA256}\n"
+        "sherpa-onnx 及 ONNX Runtime 许可声明见 native-runtime/。\n"
+        "包含 FFmpeg 和 llama-server，请遵循各组件的授权条件。\n", "utf8")
     bundle_runtime(root / "runtime")
     (root / "portable.json").write_text(json.dumps(portable_config(), ensure_ascii=False, indent=2), "utf8")
 
 
-def verify_launcher(exe):
-    # The controller serves the page from its PyInstaller archive.
+def verify_launcher(exe, native):
+    """Check both the deployed files and the bytes inside the one-file archive."""
     from PyInstaller.archive.readers import CArchiveReader
-    if CArchiveReader(str(exe)).extract("subtitle.html") != (ROOT / "subtitle.html").read_bytes():
-        raise ValueError("启动器内嵌页面与当前源码不一致，请先重新运行 build_exe.py。")
+    exe_archive = CArchiveReader(str(exe))
+    expected = {f"native-runtime/{name}": digest for name, digest in release_native_files(native).items()}
+    for path in [ROOT / name for name in RUNTIME_FILES] + list((ROOT / "core").glob("*.py")):
+        if path.is_file():
+            expected[path.relative_to(ROOT).as_posix()] = xasr.digest(path)
+    for rel, digest in expected.items():
+        name = str(Path(rel))
+        if name not in exe_archive.toc or hashlib.sha256(exe_archive.extract(name)).hexdigest() != digest:
+            raise ValueError(f"启动器内嵌文件与当前版本不一致 {rel}，请重新运行 build_exe.py。")
 
 
 def complete(root, launcher=None):
     launcher = launcher or ROOT / "dist" / EXE_NAME
-    verify_launcher(launcher)
+    verify_launcher(launcher, root / "native-runtime")
     if not (root / "runtime/packages.json").exists() or any((root / f).exists() for f in
             ("exports", ".env", ".running_pids.json")):
         raise ValueError("请使用独立的离线构建目录，不能写入使用中的安装。")
@@ -149,7 +192,11 @@ def archive(root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("seed", type=Path, help="已校验 bin、模型和 native-runtime 的目录")
+    parser.add_argument("--native-runtime", type=Path, help="覆盖 seed 下的 native-runtime")
+    parser.add_argument("--output-dir", type=Path, default=EDITION, help="新建的离线包目录")
+    parser.add_argument("--launcher", type=Path, help="配套的单文件启动器")
     args = parser.parse_args()
-    stage(EDITION, args.seed)
-    complete(EDITION)
-    archive(EDITION)
+    output = args.output_dir.resolve()
+    stage(output, args.seed.resolve(), args.native_runtime)
+    complete(output, args.launcher)
+    archive(output)
