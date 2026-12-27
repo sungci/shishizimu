@@ -56,10 +56,10 @@ from core.glossary import (
     format_terms_prompt,
     list_glossaries,
     load_glossary_file,
-    match_terms_for_text,
+    match_terms_for_text, term_spans,
     normalize_glossary_id,
     remove_glossary_entry,
-    resolve_glossary_path,
+    resolve_glossary_path, selected_category,
 )
 from core.paths import default_glossaries_dir, default_terms_path, prepend_bin_to_path
 from core.speaker import SpeakerDiarizer
@@ -306,15 +306,15 @@ def _reload_glossary_if_needed(*, force: bool = False) -> GlossarySnapshot:
         ):
             return _glossary_snapshot
 
-        info = load_glossary_file(path)
-        entries = tuple(dict(e) for e in info["entries"])
+        info = load_glossary_file(path, selection=ACTIVE_GLOSSARY)
+        entries = info["entries"]
         asr_hints = tuple(str(h) for h in info["asr_hints"])
         name = str(info["name"])
         full_prompt = format_terms_prompt(entries, "英语")
         cache_ver = _compute_file_cache_version(ACTIVE_GLOSSARY, path, mtime)
 
         _glossary_rev_seq += 1
-        _terms_entries = [dict(e) for e in entries]
+        _terms_entries = list(entries)
         _terms_asr_hints = list(asr_hints)
         _terms_name = name
         _terms_prompt = full_prompt
@@ -339,6 +339,9 @@ def _reload_glossary_if_needed(*, force: bool = False) -> GlossarySnapshot:
 def _apply_glossary_switch_sync(req_glossary: str) -> tuple[bool, GlossarySnapshot]:
     global ACTIVE_GLOSSARY, _glossary_override, _terms_source_key, _terms_mtime
     prev_ver = _get_glossary_snapshot().cache_version
+    if req_glossary == ACTIVE_GLOSSARY and (_glossary_override or TERMS_FILE == _DEFAULT_TERMS_FILE):
+        snap = _reload_glossary_if_needed()
+        return snap.cache_version != prev_ver, snap
     with _terms_lock:
         if req_glossary == NONE_GLOSSARY_ID:
             ACTIVE_GLOSSARY = NONE_GLOSSARY_ID
@@ -350,7 +353,12 @@ def _apply_glossary_switch_sync(req_glossary: str) -> tuple[bool, GlossarySnapsh
             resolved = resolve_glossary_path(req_glossary, GLOSSARIES_DIR, legacy_file=extra)
             if resolved is None:
                 return False, _glossary_snapshot
-            ACTIVE_GLOSSARY = resolved.stem
+            if selected_category(req_glossary):
+                if not any(item["id"] == req_glossary for item in _cached_glossaries_list):
+                    return False, _glossary_snapshot
+                ACTIVE_GLOSSARY = req_glossary
+            else:
+                ACTIVE_GLOSSARY = resolved.stem
             _glossary_override = True
             _terms_source_key = None
             _terms_mtime = 0.0
@@ -361,7 +369,7 @@ def _apply_glossary_switch_sync(req_glossary: str) -> tuple[bool, GlossarySnapsh
 def _append_term_and_reload_sync(src: str, dst: str, note: str) -> tuple[str, GlossarySnapshot]:
     with _terms_lock:
         target_path = str(_current_glossary_path() or TERMS_FILE)
-        append_glossary_entry(target_path, src, dst, note)
+        append_glossary_entry(target_path, src, dst, selected_category(ACTIVE_GLOSSARY) or note)
         global _terms_mtime, _terms_source_key
         _terms_mtime = 0.0
         _terms_source_key = None
@@ -372,7 +380,7 @@ def _append_term_and_reload_sync(src: str, dst: str, note: str) -> tuple[str, Gl
 def _remove_term_and_reload_sync(src: str) -> tuple[int, GlossarySnapshot]:
     with _terms_lock:
         target_path = str(_current_glossary_path() or TERMS_FILE)
-        removed = remove_glossary_entry(target_path, src)
+        removed = remove_glossary_entry(target_path, src, category=selected_category(ACTIVE_GLOSSARY))
         if removed:
             global _terms_mtime, _terms_source_key
             _terms_mtime = 0.0
@@ -435,7 +443,7 @@ def get_terms_prompt(
         return snap.full_prompt
     tgt = target_lang or TARGET_LANG_FULL
     matched = match_terms_for_text(source_text, snap.entries, tgt, max_terms=12)
-    return format_terms_prompt(matched, tgt)
+    return format_terms_prompt(matched, tgt, max_chars=220)
 
 
 _reload_glossary_if_needed(force=True)
@@ -949,14 +957,8 @@ def _live_zh_pieces(text: str) -> list[str]:
     protected = set()
     for match in _ZH_LITERAL.finditer(text):
         protected.update(range(match.start() + 1, match.end()))
-    for term in _get_glossary_snapshot().entries:
-        word = term.get("src", "").strip()
-        if len(word) < 2 or word not in text:
-            continue
-        pos = text.find(word)
-        while pos >= 0:
-            protected.update(range(pos + 1, pos + len(word)))
-            pos = text.find(word, pos + 1)
+    for start, end in term_spans(text, _get_glossary_snapshot().entries, chinese_only=True):
+        protected.update(range(start + 1, end))
 
     pieces = []
     start = 0
@@ -1672,10 +1674,7 @@ def _phrase_end(text: str, ctx: TranslationTaskContext, target: str) -> int:
     if not candidates:
         return 0
     # Keep matched multi-word terms intact in both translation directions.
-    terms = match_terms_for_text(text, ctx.snapshot.entries, target, max_terms=12)
-    spans = [match.span() for term in terms for field in ("src", "dst")
-             for value in term[field].split(";") if len(value.strip()) > 1
-             for match in re.finditer(re.escape(value.strip()), text, re.I)]
+    spans = tuple(term_spans(text, ctx.snapshot.entries))
     return next((end for _, _, end in sorted(candidates)
                  if not any(start < end < stop for start, stop in spans)), 0)
 
@@ -2664,7 +2663,7 @@ async def _engine_lifespan(app: FastAPI):
              _asr_backend, ASR_MODEL, _asr_policy, ASR_LANG,
              AUDIO_DENOISE, AUDIO_AGC)
     log.info("MT endpoint: %s target=%s token_auth=%s", MT_URL, TARGET_LANG_FULL, bool(ACCESS_TOKEN))
-    await asyncio.to_thread(_reload_glossary_if_needed, force=True)
+    await asyncio.to_thread(_reload_glossary_if_needed)
     watch_stop = asyncio.Event()
     watch_task = asyncio.create_task(_glossary_watch_loop(watch_stop)) if GLOSSARY_WATCH_INTERVAL > 0 else None
     try:

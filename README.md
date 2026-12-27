@@ -1,4 +1,4 @@
-# 实时字幕 3.0.0
+# 实时字幕 3.1.0 本地版
 
 <img src="assets/app_icon.svg" width="64" height="64" alt="实时字幕">
 
@@ -6,7 +6,15 @@
 
 [下载 Windows x64 正式版](https://github.com/sungci/shishizimu/releases/latest) · [使用说明](使用说明.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
-首次使用建议下载便携 ZIP，完整解压后打开 `实时字幕3.0.0.exe`。发布附件不含模型，首次配置需要联网。升级前请退出旧版，备份 `portable.json`、`exports` 和 `glossaries`。可用 PowerShell 的 `Get-FileHash -Algorithm SHA256 <文件名>` 与 Release 中的 `SHA256SUMS.txt` 核对。
+## 3.1.0 本地词库升级
+
+本地离线目录中的入口为 `实时字幕3.1.0.exe`。交通工程词库按专业分类。在“设置 → 启动配置 → 术语表”选“交通工程”时使用全部专业，也可按会议主题只选一个专业。选项后的数字是主词条数量，别名不重复计数。保留原有识别与翻译模型、双路处理方式和推理参数。
+
+词表采用 UTF-8 文本，按 Tab 分列。前两列为中文词、首选英文。内置词表随后可填专业、中文别名、英文别名和歧义标记，同列别名用 `|` 分隔。自定义 CSV 仍支持原来的词对和备注。专业筛选只在内置表头声明 `# @categories: enabled` 时启用。选择专业后，词条增删限定于该专业。中英文整词按方向和长度匹配，首选词优先于别名。`guard` 需领域语境，`ambiguous` 对英文匹配额外要求专业语境，未能消除的同名歧义跳过。每次送译只提供当前话段的相关词，最多 12 条、220 字符，过长的词条整体跳过。原始识别内容保留。
+
+本地词库含个人提供的参考资料整理结果，限本地使用，未随下方公开版本发布。对外分发前需单独确认授权范围。
+
+公开的 3.0.0 版可下载便携 ZIP，完整解压后打开 `实时字幕3.0.0.exe`。发布附件不含模型，首次配置需要联网。升级前请退出旧版，备份 `portable.json`、`exports` 和 `glossaries`。可用 PowerShell 的 `Get-FileHash -Algorithm SHA256 <文件名>` 与 Release 中的 `SHA256SUMS.txt` 核对。
 
 ## 3.0.0 正式版
 
@@ -24,7 +32,7 @@
 
 ## 本机使用
 
-在开发目录中，双击 `启动字幕.bat` 使用 `dist/实时字幕3.0.0/实时字幕3.0.0.exe`。没有离线包时，该入口使用当前项目的源码和配置。源码调试可运行 `python -B desktop_app.py --install-dir .`，配置向导可用 `安装环境.bat` 打开。需要分步启动服务时使用 `命令行菜单.bat`。验证过程文件保存在 `build/`，本机发布附件在 `dist/github-v3.0.0/`。
+在开发目录中，双击 `启动字幕.bat` 使用 `dist/实时字幕3.1.0/实时字幕3.1.0.exe`。没有离线包时，该入口使用当前项目的源码和配置。源码调试可运行 `python -B desktop_app.py --install-dir .`，配置向导可用 `安装环境.bat` 打开。需要分步启动服务时使用 `命令行菜单.bat`。验证过程文件保存在 `build/`，本机发布附件在 `dist/github-v3.0.0/`。
 
 从 [GitHub Releases](https://github.com/sungci/shishizimu/releases/latest) 下载 `RealtimeSubtitle-v3.0.0-portable-win64.zip`。完整解压到可写目录，运行其中的 `实时字幕3.0.0.exe`，公开附件不含模型，按网页引导联网补齐模型和运行组件。程序、模型和日志默认跟随解压目录，会议记录和导出文档默认保存到该目录下的 `exports`。移动时请先退出程序，再整体移动文件夹。
 

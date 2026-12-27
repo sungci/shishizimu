@@ -188,7 +188,17 @@ async function run() {
       await render([{...opening,text:'使用 API',same_lang:true,translation:''}]);
       assert.equal((await read()).rows[0].dst,'');
     }
-    assert.ok((await page.title()).includes('3.0.0'));
+    const version = fs.readFileSync(path.join(__dirname, '..', 'core', '__init__.py'), 'utf8')
+      .match(/^__version__\s*=\s*["']([0-9]+\.[0-9]+\.[0-9]+)["']/m)[1];
+    assert.ok((await page.title()).includes(version));
+    assert.equal(await page.locator('.version').first().innerText(), version);
+    await page.evaluate(() => syncGlossaryOptions([
+      {id:'交通工程',name:'交通工程',count:16842},
+      {id:'交通工程::轨道',name:'交通工程 · 轨道',count:354},
+      {id:'none',name:'不使用术语表',count:0},
+    ], '交通工程::轨道'));
+    assert.equal(await page.locator('#glossarySel').inputValue(), '交通工程::轨道');
+    assert.equal(await page.locator('#glossarySel option:checked').textContent(), '交通工程 · 轨道（354 条）');
     assert.ok((await page.locator('[name="custom_tier"] option[value="1.8b"]').textContent()).includes('StreamRevise'));
     assert.equal(await page.locator('#asrLang').count(),0);
     assert.equal(await page.locator('header select').count(),2);
@@ -196,7 +206,7 @@ async function run() {
     await page.evaluate(()=>configQueue);
     assert.equal(config.target_lang,'英语');
     assert.deepEqual(failures, []);
-    console.log('Caption 3.0 replay passed for dual previews, source retention, final transitions and legacy frames.');
+    console.log('Caption replay passed for dual previews, source retention, final transitions and legacy frames.');
   } finally {
     await browser.close();
   }

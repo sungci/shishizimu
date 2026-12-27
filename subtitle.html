@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>实时字幕 3.0.0 · 双语会议</title>
+<title>实时字幕 3.1.0 · 双语会议</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2215%22%20fill%3D%22%2371e6ce%22%2F%3E%3Cpath%20fill%3D%22%23092923%22%20d%3D%22M19%2012H45A10%2010%200%200%201%2055%2022V37A10%2010%200%200%201%2045%2047H29L17%2055V47A10%2010%200%200%201%209%2037V22A10%2010%200%200%201%2019%2012Z%22%2F%3E%3Cpath%20d%3D%22M18%2026V33M25%2021V38M32%2017V42M39%2023V36M46%2026V33%22%20stroke%3D%22%2371e6ce%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E">
 <style>
 :root {
@@ -456,7 +456,7 @@ dialog .close { width: 40px; padding: 0; }
 <header>
   <div class="brand">
     <svg aria-hidden="true" viewBox="0 0 64 64" class="appMark"><rect width="64" height="64" rx="15" fill="#71e6ce"/><path fill="#092923" d="M19 12H45A10 10 0 0 1 55 22V37A10 10 0 0 1 45 47H29L17 55V47A10 10 0 0 1 9 37V22A10 10 0 0 1 19 12Z"/><path d="M18 26V33M25 21V38M32 17V42M39 23V36M46 26V33" stroke="#71e6ce" stroke-width="4" stroke-linecap="round"/></svg>
-    <h1>实时字幕</h1><span class="version">3.0.0</span>
+    <h1>实时字幕</h1><span class="version">3.1.0</span>
   </div>
   <div class="statusLine" role="status"><span id="dot"></span><span id="status">待开始</span><span id="meter" hidden aria-hidden="true"><i></i></span>
     <span id="signals" hidden><i id="systemInput">电脑</i><i id="micInput">麦克风</i></span>
@@ -2357,14 +2357,14 @@ exportDoBtn.addEventListener('click', async () => {
 let lastGlossariesSig = '';
 function syncGlossaryOptions(list, activeId) {
   if (!Array.isArray(list) || !list.length) return;
-  const sig = list.map((g) => `${g.id}:${g.name}`).join('|');
+  const sig = list.map((g) => `${g.id}:${g.name}:${g.count}`).join('|');
   if (sig !== lastGlossariesSig) {
     lastGlossariesSig = sig;
     glossarySel.textContent = '';
     for (const item of list) {
       const opt = document.createElement('option');
       opt.value = item.id;
-      opt.textContent = item.name;
+      opt.textContent = item.count ? `${item.name}（${item.count} 条）` : item.name;
       glossarySel.appendChild(opt);
     }
   }

@@ -4,12 +4,14 @@
 """
 from __future__ import annotations
 
+from collections import Counter
 import csv
 import io
 import os
 import re
+import unicodedata
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -20,8 +22,7 @@ SUPPORTED_GLOSSARY_EXTS: tuple[str, ...] = (".txt", ".csv")
 
 _ZH_HEADER_TOKENS = frozenset({"src", "source", "zh", "cn", "原文", "中文", "源词", "术语", "中文术语"})
 _EN_HEADER_TOKENS = frozenset({"dst", "target", "en", "译文", "英文", "目标词", "译法", "英文译名"})
-_ASCII_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s\-./+()]*$")
-_PAREN_ACRONYM_RE = re.compile(r"\(([A-Z][A-Z0-9\-]{1,10})\)")
+_PAREN_ACRONYM_RE = re.compile(r"\(([A-Z][A-Z0-9\-]{1,10})\)$")
 _CLEAN_ZH_TGT = frozenset({"简体中文", "中文"})
 
 
@@ -38,6 +39,13 @@ class GlossarySnapshot:
     entries: tuple[dict[str, str], ...]
     asr_hints: tuple[str, ...]
     full_prompt: str
+
+    def __post_init__(self):
+        if self.entries:
+            entries = self.entries if isinstance(self.entries, IndexedTerms) else IndexedTerms(self.entries)
+            # Compile on the reload thread, before publishing this version.
+            _ = entries.lookup
+            object.__setattr__(self, "entries", entries)
 
 
 def _is_header_pair(src: str, dst: str) -> bool:
@@ -95,6 +103,8 @@ def parse_glossary_text(
                 name_val = directive.split(":", 1)[1].strip()
                 if name_val:
                     meta["name"] = name_val
+            elif low_dir == "@categories: enabled":
+                meta["categories"] = True
             elif low_dir.startswith("@asr_hints:") or low_dir.startswith("asr_hints:"):
                 hints_raw = directive.split(":", 1)[1].strip()
                 hints = [h.strip() for h in re.split(r"[,，、;；|]+", hints_raw) if h.strip()]
@@ -116,12 +126,24 @@ def parse_glossary_text(
         if dedup_key in seen:
             continue
         seen.add(dedup_key)
-        entries.append({"src": src, "dst": dst, "note": note})
+        entry = {"src": src, "dst": dst, "note": note}
+        if not prefer_csv:
+            for field, value in zip(("zh_aliases", "en_aliases", "risk"), cols[3:6]):
+                if value:
+                    entry[field] = value
+        entries.append(entry)
 
     return meta, entries
 
 
-def load_glossary_file(path: Path | str) -> dict[str, Any]:
+_SCOPE = DEFAULT_GLOSSARY_ID + "::"
+
+
+def selected_category(gid: str) -> str:
+    return gid[len(_SCOPE):] if gid.startswith(_SCOPE) else ""
+
+
+def load_glossary_file(path: Path | str, *, selection: str = "") -> dict[str, Any]:
     """读取单个术语表文件并返回元数据、词条与 mtime。"""
     p = Path(path)
     if not p.is_file():
@@ -137,14 +159,23 @@ def load_glossary_file(path: Path | str) -> dict[str, Any]:
     mtime = os.path.getmtime(p)
     raw_text = p.read_text(encoding="utf-8-sig", errors="replace")
     meta, entries = parse_glossary_text(raw_text, default_name=p.stem, prefer_csv=(p.suffix.lower() == ".csv"))
-    hints = list(dict.fromkeys(meta.get("asr_hints") or [e["src"] for e in entries[:16]]))
+    name = str(meta.get("name") or p.stem)
+    groups = {}
+    if meta.get("categories") and p.stem == DEFAULT_GLOSSARY_ID:
+        groups = Counter(e["note"] for e in entries if e["note"])
+    group = selected_category(selection)
+    if group:
+        entries = [e for e in entries if group in groups and e["note"] == group]
+        name = f"{name} · {group}"
+    hints = list(dict.fromkeys((not group and meta.get("asr_hints")) or [e["src"] for e in entries[:16]]))
     return {
         "id": p.stem,
-        "name": str(meta.get("name") or p.stem),
+        "name": name,
+        "categories": groups,
         "path": str(p),
         "mtime": mtime,
         "asr_hints": hints,
-        "entries": entries,
+        "entries": IndexedTerms(entries),
         "count": len(entries),
     }
 
@@ -177,7 +208,7 @@ def append_glossary_entry(path: Path | str, src: str, dst: str, note: str = "") 
         wf.write(payload)
 
 
-def remove_glossary_entry(path: Path | str, src: str) -> int:
+def remove_glossary_entry(path: Path | str, src: str, *, category: str = "") -> int:
     """按文件实际格式解析源词并删除匹配记录，保留其余记录、表头、注释与元数据。"""
     p = Path(path)
     target_src = (src or "").strip()
@@ -203,10 +234,10 @@ def remove_glossary_entry(path: Path | str, src: str) -> int:
             continue
         if len(cols) >= 2 and cols[0] and cols[1]:
             seen_data = True
-            if cols[0] == target_src:
+            if cols[0] == target_src and (not category or len(cols) > 2 and cols[2] == category):
                 removed += 1
                 continue
-        elif cols and cols[0] == target_src:
+        elif not category and cols and cols[0] == target_src:
             removed += 1
             continue
         kept_lines.append(raw_line)
@@ -249,6 +280,13 @@ def list_glossaries(
                 "builtin": info["id"] == DEFAULT_GLOSSARY_ID,
             })
 
+            for group, count in info.get("categories", {}).items():
+                items.append({
+                    "id": _SCOPE + group, "name": f"{info['name']} · {group}",
+                    "path": info["path"], "count": count, "mtime": info["mtime"],
+                    "builtin": True, "category": group,
+                })
+
     if extra_file:
         ep = Path(extra_file)
         if ep.is_file() and ep.stem not in seen_ids and ep.stem != NONE_GLOSSARY_ID:
@@ -285,6 +323,8 @@ def resolve_glossary_path(
     gid = normalize_glossary_id(glossary_id, fallback=DEFAULT_GLOSSARY_ID)
     if gid == NONE_GLOSSARY_ID:
         return None
+    if selected_category(gid):
+        gid = DEFAULT_GLOSSARY_ID
 
     gdir = Path(glossaries_dir)
     if gdir.is_dir():
@@ -313,7 +353,7 @@ def resolve_glossary_path(
 def _english_variants(dst: str) -> list[str]:
     """拆分英文译名中的分号备选词及括号缩写，用于 EN->ZH 匹配。"""
     variants: list[str] = []
-    for part in re.split(r"[;/]+", dst):
+    for part in re.split(r"[;；]+|\s+/\s+", dst):
         clean = part.strip()
         if not clean:
             continue
@@ -339,7 +379,7 @@ _ASR_FORMS = {"无渣轨道": "无砟轨道", "无碴轨道": "无砟轨道", "�
               "隧道仰供": "隧道仰拱", "隧道仰弓": "隧道仰拱"}
 _GAP = re.compile(r"[\s‐‑‒–—−-]+")
 _SEPARATED = re.compile(r"(?<![A-Za-z0-9])(?:[A-Z][. ]+){1,5}[A-Z](?![A-Za-z0-9])")
-_ACRONYM = re.compile(r"[A-Z][A-Z0-9]{1,9}")
+_ACRONYM = re.compile(r"(?=.{2,16}$)[A-Z][A-Z0-9]*(?:[-/][A-Z0-9]+)*")
 _AT_ELECTRICAL = re.compile(
     r"\s*(?:(?:traction power|power supply|feeder|substation|transformer|autotransformer|neutral section)\b"
     r"|供电|馈线|变电所|变压器|所址|牵引|中性点|自耦)", re.I)
@@ -348,7 +388,9 @@ _AT_PREPOSITION = re.compile(r"\b(?:look(?:ed|ing|s)?|meet(?:ing)?|arrive[ds]?|s
 
 def _surface(text):
     """Keep case and token boundaries until acronym disambiguation is complete."""
+    text = unicodedata.normalize("NFKC", text)
     text = _GAP.sub(" ", text).strip()
+    text = re.sub(r"\b(CRTS) (?=I{1,3}型)", r"\1", text, flags=re.I)
     return _SEPARATED.sub(lambda m: re.sub(r"[. ]", "", m[0]), text)
 
 
@@ -357,13 +399,14 @@ def _normalize(text):
 
 
 def _term_key(term):
-    return term if _ACRONYM.fullmatch(term) else _normalize(term)
+    # Normalize separators on both sides but keep the case constraint on
+    # structured abbreviations, e.g. IS-IS must never match the words “is is”.
+    return _surface(term) if _ACRONYM.fullmatch(term) else _normalize(term)
 
 
-@lru_cache(maxsize=2048)
-def _forms(src, dst):
+@lru_cache(maxsize=4096)
+def _forms(dst):
     variants = set(_english_variants(dst))
-    variants.update(_ALIASES.get((src, dst), ()))
     forms = set()
     for raw in variants:
         key = _term_key(raw)
@@ -379,36 +422,311 @@ def _forms(src, dst):
     return frozenset(forms)
 
 
+def _aliases(entry, field):
+    return (s for part in entry.get(field, "").split("|") if (s := part.strip()))
+
+
+def _entry_forms(entry):
+    yield from _forms(entry["dst"])
+    yield from _entry_alias_forms(entry)
+
+
+class IndexedTerms(tuple):
+    """An immutable sequence per reload. The viewer, drafts and finals share one index."""
+
+    @cached_property
+    def lookup(self):
+        # A reload replaces the sequence, never mutates the active index.
+        return _TermIndex(self)
+
+
+def _lookup(entries):
+    if isinstance(entries, IndexedTerms):
+        return entries.lookup
+    return _TermIndex(entries)
+
+
+# Only the copy sent to MT is corrected. Keep the transcript and journal intact.
+_CONTEXT_REPAIRS = (
+    (re.compile(r"道岔|钢轨|扣件|铁路|铺轨|轨道|道床|车站"), re.compile(r"鬼枕|轨诊|鬼诊"), "轨枕"),
+    (re.compile(r"隧道|铺设|铁路|道床|板式|双块式|轨枕"), re.compile(r"无闸轨道|无扎轨道"), "无砟轨道"),
+    (re.compile(r"设计速度|线路方案|列车|铁路工程"), re.compile(r"成绩铁路"), "城际铁路"),
+)
+
+
 def corrected_input(text, entries):
     """Only repair allowlisted ASR variants in the translation copy."""
-    if entries and any(key in text for key in _ASR_FORMS):
-        enabled = {e["src"] for e in entries}
+    if not entries:
+        return text
+    enabled = _lookup(entries).sources
+    if any(key in text for key in _ASR_FORMS):
         for heard, term in _ASR_FORMS.items():
             if term in enabled and heard not in enabled:
                 text = text.replace(heard, term)
+    for context, variants, correct in _CONTEXT_REPAIRS:
+        if correct in enabled and variants.search(text) and context.search(text):
+            text = variants.sub(lambda m: m[0] if m[0] in enabled else correct, text)
     return text
+
+
+def _ascii_word(s):
+    return s.isascii() and s.isalnum()
 
 
 def _positions(key, text, *, boundary):
     pos = text.find(key)
     while pos >= 0:
         end = pos + len(key)
-        left, right = text[max(0,pos-1):pos], text[end:end+1]
-        if not boundary or not any(c.isascii() and c.isalnum() for c in (left, right)):
-            if key not in ("turnout", "turnouts") or not text[:pos].endswith(("voter ", "electoral ", "election ")):
-                yield pos
+        if not boundary or _boundary_ok(key, pos, end, text):
+            yield pos
         pos = text.find(key, pos + 1)
+
+
+_NON_RAIL_TURNOUT = re.compile(
+    r"\b(?:voters?|electoral|elections?|voting|polls?|ballots?|attendance|"
+    r"(?:record|low|high|great|excellent|good|huge|strong|poor) turnout|turnout (?:rate|at the polls))\b")
+_NON_RAIL_SLEEPER = re.compile(r"\b(?:(?:light|heavy|deep|sound|poor) sleepers?|sleeper (?:hits?|agents?|sofas?|trains?|coaches|coach|cars?))\b")
+_SUNROOF = re.compile(r"汽车|轿车|开车|车顶|全景天窗|电动天窗|天窗玻璃|关闭?天窗")
+
+
+# These expressions also mask spurious cues before granting context to nearby terms.
+_NON_ENGINEERING = re.compile(
+    r"\b(?:bridge (?:the |a )?gap|(?:gained?|gains?|gaining|losing|lost|getting|gets?) (?:some |more )?traction|"
+    r"concrete (?:example|information|answer|evidence|step|proposal|idea|plan|detail|result|action|suggestion)s?)\b"
+    r"|(?:网络|数字|在线|电商|软件|交易|开发|服务|云)平台", re.I)
+
+
+def _boundary_ok(key, pos, end, text):
+    if (_ascii_word(key[0]) and pos and _ascii_word(text[pos - 1])
+            or _ascii_word(key[-1]) and end < len(text) and _ascii_word(text[end])):
+        return False
+    if key in ("turnout", "turnouts") and _NON_RAIL_TURNOUT.search(text):
+        return False
+    if key in ("sleeper", "sleepers") and _NON_RAIL_SLEEPER.search(text):
+        return False
+    if key == "天窗" and _SUNROOF.search(text):
+        return False
+    return True
+
+
+def _at_ok(surface, pos):
+    return not _AT_PREPOSITION.search(surface[:pos]) and _AT_ELECTRICAL.match(surface, pos + 2)
 
 
 def _term_positions(key, surface, folded):
     text = surface if key.isupper() else folded
     for pos in _positions(key, text, boundary=True):
-        if key == "AT":
-            # Even a fully capitalized transcript may contain the preposition.
-            if (_AT_PREPOSITION.search(surface[:pos])
-                    or not _AT_ELECTRICAL.match(surface, pos + len(key))):
+        if key != "AT" or _at_ok(surface, pos):
+            yield pos
+
+
+# Short words shared with office, software and finance conversations need
+# independent evidence in the same utterance before they can steer the model.
+_DOMAIN = re.compile(
+    r"铁路|高铁|动车|车站|列车|机车|站台|站场|道岔|隧道|路基|轨道|钢轨|轨枕|"
+    r"受电弓|接触网|接触线|桥梁|桥墩|桥台|桥面|斜拉桥|涵洞|地铁|公路|路面|高速公路|"
+    r"联锁|信号机|调车|行车|闭塞|牵引|变电|供电|电气化|变压器|勘测|测绘|"
+    r"基坑|围岩|桩基|地质|水文|边坡|断层|钻孔|混凝土|施工|衬砌|初期支护|工程量|"
+    r"土工|碎石|摊铺|沥青|桥跨|主跨|合龙|梁端|预应力|承台|桩身|围堰|桥桩|基床|"
+    r"泄漏电流|电缆|绝缘子|避雷器|转向架|轮对|牵引电机|车钩|制动机|制动缸|踏面|"
+    r"轨距|轨面|轨腰|道钉|扣件|岔区|人行天桥|过街天桥|限速|股道|坡道|脱轨|水准测量|测量组|水准点|高程|基准点|桥跨|钢筋|道床|道砟|维修天窗|天窗作业|曲线半径|设计速度|里程桩|限界|绝缘接头|既有线|客运|货运|客流|通信机房|"
+    r"\b(?:railways?|railroads?|rails?|turnouts?|sleepers?|ballast(?:less)?|metro|"
+    r"subways?|viaducts?|bridges?|abutments?|piers?|tunnels?|culverts?|embankments?|"
+    r"pantographs?|catenary|interlocking|trackside|traction|substations?|locomotives?|signalling|"
+    r"geotechnical|geological|boreholes?|concrete|excavation|chainage|surveying|"
+    r"bogies|bogie|wheelsets?|trainsets?|brake cylinders?|couplers?|axle loads?|rolling stock|"
+    r"speed restrictions?|crossovers?|switch rails?|points machines?|track bed|surge arresters?|"
+    r"pile caps?|prestressed|asphalt|girders?|caissons?|cofferdams?|"
+    r"soil liquefaction|rock mass|rock bolts?|shotcrete|tunnel lining|survey crew|control points?|geogrids?|geotextiles?|wheel flanges?|fishplates?|mileposts?|"
+    r"marshalling yard|freight yard|wagons?|passenger service|rail yard|track circuits?|design speed|contact wire|primary support|water inflow|passenger train|freight train|track gauge|rail gauge|"
+    r"overhead contact system|railway station|train control|HSR|CTCS|ETCS|CRTS|OCS)\b", re.I)
+_CONTEXT_EN = frozenset((
+    "bearing clip cohesion crossing crossover crown deflection drilling dropper fastening gradient "
+    "heading monitoring pile replacement segment stagger transformer "
+    "alignment bank base block box branch bridge budget cable capacity carrier channel circuit "
+    "class client code connection control cost cut cutting data design development device document "
+    "draft drive earth equipment file flow grade ground group head hub input interface joint key "
+    "level line link load loop loss maintenance material model module network node number operation "
+    "output page path phase pipe pipeline plan platform point port power pressure process project "
+    "range rate record reference release report request review route section service signal site "
+    "source span speed standard station storage structure support switch system table target team "
+    "terminal test track train training transfer transmission transport user version work window"
+).split())
+_CONTEXT_ZH = frozenset("天窗 平台 系统 数据 网络 接口 节点 管道 开关 站点 线路 信号 计划 设计 结构 施工单位 记录 维护 运输 成本 费用 容量 工程".split())
+_DIRECT_EXCLUDE = frozenset(("api", "usb", "cpu", "gpu", "sdk", "it", "ip", "ai"))
+# Standalone generic fragments of a technical phrase often have unrelated senses
+# even when a railway is mentioned elsewhere in the sentence. Permit compounds.
+_GENERIC_FRAGMENTS = frozenset((
+    "call calls sign signs record records inspection inspections maintenance repair repairs "
+    "testing test tests report reports check checks review reviews design designs work works "
+    "operation operations access reference processing support supports construction "
+    "system systems plan plans phase phases channel channels contact contacts gauge gauges "
+    "记录 维护 测试 检查 检验 报告 施工 维修 设计 处理 调用 测量 运行 专业"
+).split())
+_PREFERRED = {
+    "light rail": "轻轨", "ballast shoulder": "砟肩", "ballast shoulders": "砟肩",
+    "pedestrian bridge": "人行天桥", "pedestrian bridges": "人行天桥",
+    "railway station": "铁路车站", "railway stations": "铁路车站",
+    "ATO": "列车自动运行", "ATP": "列车超速防护",
+    "GNSS": "全球导航卫星系统", "global navigation satellite system": "全球导航卫星系统",
+    "maintenance window": "天窗", "maintenance windows": "天窗",
+    "water inflow": "涌水量", "water inflows": "涌水量",
+    "tunnel invert": "隧道仰拱", "tunnel inverts": "隧道仰拱",
+    "railway alignment": "线形", "railway alignments": "线形",
+    "chinese train control system": "列控系统", "CTCS": "列控系统",
+    "tunnel boring machine (tbm) method": "掘进机法",
+}
+
+
+def _preferred(key, context):
+    if key in ("expansion joint", "expansion joints"):
+        if re.search(r"\b(?:bridges?|viaducts?|decks?|concrete|slabs?)\b", context):
+            return "伸缩缝"
+        return ""
+    if key in ("platform", "platforms"):
+        if re.search(r"\b(?:railway|railroad|train|station|passenger|metro|subway)s?\b", context):
+            return "站台"
+        return ""
+    if key in ("refuge", "refuges"):
+        bridge = re.search(r"\bbridges?\b|桥", context)
+        tunnel = re.search(r"\btunnels?\b|隧道", context)
+        if bool(bridge) != bool(tunnel):
+            return "避车台" if bridge else "避车洞"
+        return ""
+    return _PREFERRED.get(key, "")
+
+
+def _needs_context(key, english):
+    if not english:
+        return key in _CONTEXT_ZH
+    if key in ("maintenance window", "maintenance windows"):
+        return True
+    if key.isupper():
+        # Two-letter initials routinely occur in project names and speech.
+        # AT has a stricter electrical-context check at its own position.
+        return (len(key) == 2 and key != "AT") or key.lower() in _DIRECT_EXCLUDE
+    base = key.removesuffix("s")
+    return (key in _CONTEXT_EN or base in _CONTEXT_EN or
+            key.endswith("es") and key[:-2] in _CONTEXT_EN or
+            key.endswith("ies") and key[:-3] + "y" in _CONTEXT_EN)
+
+
+class _TermIndex:
+    """Prefix and length buckets avoid an O(dictionary size) scan per audio update."""
+
+    def __init__(self, entries):
+        self.sources = set()
+        self.forms = {}
+        lengths = {}
+        for idx, entry in enumerate(entries):
+            src, dst = entry["src"], entry["dst"]
+            if not src or not dst:
                 continue
-        yield pos
+            self.sources.add(src)
+            for language, variants in (
+                (0, (src,)), (1, _aliases(entry, "zh_aliases")),
+                (2, _forms(dst)), (3, _entry_alias_forms(entry)),
+            ):
+                for value in variants:
+                    key = _term_key(value) if language < 2 else value
+                    if not key:
+                        continue
+                    folded = key.lower()
+                    self.forms.setdefault(folded, []).append((language, idx, key))
+                    lengths.setdefault(folded[:2], set()).add(len(folded))
+        self.lengths = {k: tuple(sorted(v, reverse=True)) for k, v in lengths.items()}
+        self.single = any(len(k) == 1 for k in lengths)
+
+    def scan(self, surface):
+        text = surface.lower()
+        for pos, char in enumerate(text):
+            if pos and _ascii_word(char) and _ascii_word(text[pos - 1]):
+                continue
+            lengths = self.lengths.get(text[pos:pos+2], ())
+            if self.single and pos + 1 < len(text) and char in self.lengths:
+                lengths += (1,)
+            for size in lengths:
+                end = pos + size
+                if end > len(text):
+                    continue
+                word = text[pos:end]
+                forms = self.forms.get(word)
+                if forms and _boundary_ok(word, pos, end, text):
+                    yield pos, end, forms
+
+
+def _entry_alias_forms(entry):
+    for alias in _ALIASES.get((entry["src"], entry["dst"]), ()):
+        yield from _forms(alias)
+    for name in _aliases(entry, "en_aliases"):
+        yield from _forms(name)
+
+
+def _raw_offsets(text, surface):
+    """Map normalized match offsets back to raw text without a quadratic diff."""
+    if text == surface:
+        return range(len(text))
+    # NFKC may expand a Roman numeral. _surface then only folds separators
+    # and removes spaces or periods from acronyms.
+    offsets = []
+    for pos, char in enumerate(text):
+        for unit in unicodedata.normalize("NFKC", char):
+            if len(offsets) < len(surface) and _GAP.sub(" ", unit) == surface[len(offsets)]:
+                offsets.append(pos)
+    return offsets if len(offsets) == len(surface) else None
+
+
+def term_spans(text, entries, *, chinese_only=False):
+    """Return spans in original caption coordinates for both clause splitters."""
+    if not entries:
+        return
+    surface = _surface(text)
+    offsets = _raw_offsets(text, surface)
+    if offsets is None:  # e.g. a composed combining accent
+        surface, offsets = text, range(len(text))
+    for pos, end, forms in _lookup(entries).scan(surface):
+        if end - pos < 2:
+            continue
+        if any((not chinese_only or kind < 2) and (not key.isupper() or surface[pos:end] == key)
+               for kind, _, key in forms):
+            yield offsets[pos], offsets[end - 1] + 1
+
+
+def _choose(forms, entries, surface, pos, end, to_zh, domain, *, isolated=False):
+    # A literal canonical form outranks an alias. Never break ties by file order.
+    actual = surface[pos:end]
+    options = {}
+    for kind, idx, key in forms:
+        english = kind >= 2
+        if key.isupper() and key != actual:
+            continue
+        if key == "AT" and not _at_ok(surface, pos):
+            continue
+        if (isolated and not english) or (english and not to_zh and len(key) < 3):
+            continue
+        item = entries[idx]
+        risk = item.get("risk")
+        if risk and (key in _GENERIC_FRAGMENTS or key == "far end"):
+            continue
+        if (isolated or not domain) and (
+                risk == "guard" or (risk == "ambiguous" and (english or len(key) <= 2))
+                or _needs_context(key, english)):
+            continue
+        rank = (english != to_zh, kind % 2)
+        if idx not in options or rank < options[idx][0]:
+            options[idx] = (rank, key, english)
+    if not options:
+        return None
+    rank = min(opt[0] for opt in options.values())
+    best = [idx for idx, opt in options.items() if opt[0] == rank]
+    if len(best) > 1:
+        preferred = _preferred(options[best[0]][1], surface.lower())
+        best = [idx for idx in best if entries[idx]["src"] == preferred]
+        if len(best) != 1:
+            return None
+    idx = best[0]
+    rank, key, english = options[idx]
+    return rank[0], idx, key, english
 
 
 def match_terms_for_text(source_text, entries, target_lang="英语", *, max_terms=12):
@@ -416,29 +734,32 @@ def match_terms_for_text(source_text, entries, target_lang="英语", *, max_term
     if not source_text or not entries or max_terms <= 0:
         return []
     surface = _surface(corrected_input(source_text, entries))
-    text = surface.lower()
     to_zh = target_lang in _CLEAN_ZH_TGT
+    index = _lookup(entries)
+    # Preserve offsets and longer compounds while suppressing unrelated short senses.
+    folded = surface.lower()
+    masked = [(m.start(), m.end()) for rx in (_NON_ENGINEERING, _NON_RAIL_TURNOUT, _NON_RAIL_SLEEPER)
+              for m in rx.finditer(folded)]
+    evidence = surface
+    for lo, hi in masked:
+        evidence = evidence[:lo] + " " * (hi - lo) + evidence[hi:]
+    domain = bool(_DOMAIN.search(evidence))
     candidates = []
-    for i, e in enumerate(entries):
-        src, dst = e["src"], e["dst"]
-        if not src or not dst:
+    for pos, end, forms in index.scan(surface):
+        if masked and any(lo <= pos and end <= hi for lo, hi in masked):
             continue
-        if to_zh and src == "转辙器" and dst == "Railway switch":
-            # A switch alone could be an electrical or network device.
-            for m in re.finditer(r"\bswitch(?:es)?\b(?=\s*(?:,|and|or)\s*turnouts?\b)", text):
-                candidates.append((False, -len(m[0]), m.start(), i, m[0]))
-        for key in _forms(src, dst):
-            if key and (to_zh or len(key) >= 3) and key in (surface if key.isupper() else text):
-                for pos in _term_positions(key, surface, text):
-                    candidates.append((not to_zh, -len(key), pos, i, key))
-        key = _term_key(src) if src.isascii() else src.lower()
-        if key in (surface if key.isupper() else text):
-            positions = (_term_positions(key, surface, text) if key.isascii()
-                         else _positions(key, text, boundary=False))
-            for pos in positions:
-                candidates.append((to_zh, -len(key), pos, i, key))
+        choice = _choose(forms, entries, surface, pos, end, to_zh, domain)
+        if choice:
+            secondary, idx, key, english = choice
+            candidates.append((secondary, pos - end, pos, idx, key, english))
+    if to_zh and "转辙器" in index.sources:
+        for m in re.finditer(r"\bswitch(?:es)?\b(?=\s*(?:,|and|or)\s*turnouts?\b)", surface, re.I):
+            for kind, idx, _ in index.forms.get("railway switch", ()):
+                if kind >= 2 and entries[idx]["src"] == "转辙器":
+                    candidates.append((False, -len(m[0]), m.start(), idx, m[0], True))
+
     selected, occupied, seen = [], [], set()
-    for secondary, neg_len, pos, idx, key in sorted(candidates):
+    for _, neg_len, pos, idx, key, english in sorted(candidates):
         end = pos - neg_len
         if any(start < end and pos < stop for start, stop in occupied):
             continue
@@ -447,46 +768,48 @@ def match_terms_for_text(source_text, entries, target_lang="英语", *, max_term
             continue
         seen.add(idx)
         entry = entries[idx]
-        if to_zh and not secondary and _normalize(entry["dst"]) != key:
+        if to_zh and english and _normalize(entry["dst"]) != key:
             entry = dict(entry, matched=key)
+        elif not to_zh and not english and _term_key(entry["src"]) != key:
+            entry = dict(entry, matched_zh=surface[pos:end])
         selected.append(entry)
-        if len(selected) >= max_terms:
+        if len(selected) == max_terms:
             break
     return selected
 
 
 def standalone_term(source, entries):
-    """An isolated known railway term can bypass the general acronym filter."""
+    """Only direct-translate a unique, unambiguous standalone English form."""
+    if not entries:
+        return ""
     surface = _surface(source.strip(" \t\n.。!?！？"))
-    key = _term_key(surface)
-    if not entries or not key or not key.isascii() or len(key) > 80 or key == "AT":
+    if not surface or not surface.isascii() or len(surface) > 80 or surface.lower() in _DIRECT_EXCLUDE:
         return ""
-    if key.lower() in ("api", "usb", "cpu", "gpu", "sdk", "it", "ip", "ai"):
-        return ""
-    # Fold a capitalized common word, but never promote a lowercase abbreviation.
-    keys = {key, key.lower()}
-    hits = {e["src"] for e in entries if not keys.isdisjoint(_forms(e["src"], e["dst"]))}
-    return hits.pop() if len(hits) == 1 else ""
+    forms = _lookup(entries).forms.get(surface.lower(), ())
+    hit = _choose(forms, entries, surface, 0, len(surface), True, False, isolated=True)
+    return entries[hit[1]]["src"] if hit else ""
 
 
 def missing_translation(source, translation, target, entries):
-    """Check preferred terms locally without modifying the published translation."""
+    """Check preferred terms and accepted variants, without rewriting the output."""
     to_zh = target in _CLEAN_ZH_TGT
     surface = _surface(translation)
     output = surface.lower()
+    original = _normalize(corrected_input(source, entries))
     for e in match_terms_for_text(source, entries, target):
         src, dst = e["src"], e["dst"]
+        names = (src, *_aliases(e, "zh_aliases"))
         if to_zh:
-            if src in source or src in translation:
+            if any(_normalize(n) in original or _normalize(n) in output for n in names):
                 continue
             if src == "高速铁路" and "高铁" in translation:
                 continue
             if src == "轨道" and "轨" in translation:
                 continue
             return src
-        if src in corrected_input(source, entries) and not any(
+        if any(_normalize(n) in original for n in names) and not any(
                 next(_term_positions(key, surface, output), None) is not None
-                for key in _forms(src, dst)):
+                for key in _entry_forms(e)):
             return dst
     return ""
 
@@ -494,24 +817,28 @@ def missing_translation(source, translation, target, entries):
 def format_terms_prompt(
     entries: Sequence[dict[str, str]],
     target_lang: str = "英语",
+    *,
+    max_chars: int | None = None,
 ) -> str:
-    """将匹配到的词条格式化为本地 MT 模型前置提示词。"""
+    """Format whole hints only. Live requests have a budget, full exports do not."""
     if not entries:
         return ""
     to_zh = (target_lang or "").strip() in _CLEAN_ZH_TGT
     lines: list[str] = []
+    header = "参考下面的翻译：\n"
+    used = len(header)
     for entry in entries:
         src = entry.get("src", "").strip()
         dst = entry.get("dst", "").strip()
         if not src or not dst:
             continue
-        if to_zh:
-            lines.append(f"{entry.get('matched', dst)} 翻译成 {src}")
-        else:
-            lines.append(f"{src} 翻译成 {dst}")
-    if not lines:
-        return ""
-    return "参考下面的翻译：\n" + "\n".join(lines) + "\n"
+        line = (f"{entry.get('matched', dst)} 翻译成 {src}" if to_zh
+                else f"{entry.get('matched_zh', src)} 翻译成 {dst}")
+        if max_chars is not None and used + len(line) + 1 > max_chars:
+            continue
+        lines.append(line)
+        used += len(line) + 1
+    return header + "\n".join(lines) + "\n" if lines else ""
 
 
 def format_refine_glossary_hint(

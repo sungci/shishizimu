@@ -293,6 +293,38 @@ class TestServerApp(unittest.TestCase):
             self.assertEqual(r_del.json()["removed"], 1)
             self.assertEqual(len(client.get("/terms").json()["entries"]), 1)
 
+    def test_scoped_traffic_glossary_reload_isolation_and_write_filter(self):
+        srv = self.srv
+        gdir = Path(self._tmp.name) / "scoped"
+        gdir.mkdir()
+        table = gdir / "交通工程.txt"
+        table.write_text("# @categories: enabled\n道岔\tTurnout\t轨道\n桥墩\tPier\t桥涵\n", "utf-8")
+        srv.GLOSSARIES_DIR = str(gdir)
+        srv.TERMS_FILE = srv._DEFAULT_TERMS_FILE
+        srv.ACTIVE_GLOSSARY = "交通工程"
+        srv._glossary_override = False
+        srv._terms_source_key = None
+        srv.ACCESS_TOKEN = ""
+        client, _ = self._make_client()
+        with client:
+            self.assertEqual(client.get("/subtitle").status_code, 200)
+            system = client.get("/glossaries").json()
+            self.assertEqual([x["count"] for x in system["glossaries"]], [2, 1, 1, 0])
+            key_all = srv._text_cache_key("桥墩")
+            scope = "交通工程::轨道"
+            self.assertEqual(client.post("/config", json={"glossary": scope}).json()["glossary"], scope)
+            self.assertNotEqual(srv._text_cache_key("桥墩"), key_all)
+            self.assertNotIn("Pier", srv.build_prompt("桥墩", "英语"))
+            self.assertIn("Turnout", srv.build_prompt("道岔", "英语"))
+            invalid = client.post("/config", json={"glossary": "交通工程::无此专业"})
+            self.assertEqual(invalid.json()["glossary"], scope)
+            self.assertEqual(client.post("/terms", json={"src": "轨枕", "dst": "Sleeper"}).json()["count"], 2)
+            cross = client.request("DELETE", "/terms", json={"src": "桥墩"})
+            self.assertEqual(cross.json()["removed"], 0)
+            self.assertEqual(client.get("/health").json()["glossary_count"], 2)
+            self.assertEqual(client.post("/config", json={"glossary": "交通工程"}).json()["glossary_count"], 3)
+            self.assertIn("Pier", srv.build_prompt("桥墩", "英语"))
+
     def test_glossaries_listing_switching_and_cache_isolation(self):
         gdir = Path(self._tmp.name) / "glossaries"
         gdir.mkdir()
