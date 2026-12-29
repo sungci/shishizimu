@@ -21,7 +21,7 @@ class BrowserStats(unittest.IsolatedAsyncioTestCase):
             async def process_audio(self, data):
                 observed.append(data)
 
-        with tempfile.TemporaryDirectory(dir="build") as folder, patch.dict(os.environ, {
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
                 "CAPTION_DIAG_DIR": folder, "LIVE_JOURNAL_FILE": str(Path(folder) / "live.jsonl")}):
             srv = _load_server_module()
             srv.AudioProcessor = Recorder
