@@ -59,7 +59,7 @@ def load_pure_functions() -> dict:
     nodes.extend(node for node in tree.body if isinstance(node, ast.Assign)
                  and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
                  and node.targets[0].id in {"_DAY_PERIOD", "_RELATIVE_DAY"})
-    default_file = str(ROOT / "glossaries" / "交通工程.txt")
+    default_file = str(ROOT / "glossaries" / "铁道工程.txt")
     namespace = {
         "os": os,
         "re": re,

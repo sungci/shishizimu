@@ -7,7 +7,22 @@ import time
 from pathlib import Path
 
 
+# Stable numeric identifiers keep user-controlled child output out of the log.
+STARTUP_IDS = {
+    "desktop_start": 1, "launcher_spawn": 2, "service_ready": 3,
+    "prewarm_spawn": 4, "prewarm_ready": 5, "audio_request": 6,
+    "audio_dispatch": 7, "audio_active": 8,
+    "launcher_imports": 10, "launcher_hardware": 11, "launcher_models": 12,
+    "launcher_ports": 13, "launcher_probe": 14, "launcher_mt_started": 15,
+    "launcher_sub_started": 16, "launcher_mt_ready": 17, "launcher_sub_ready": 18,
+    "launcher_fallback": 19, "launcher_ready": 20,
+    "server_imports": 30, "server_glossary": 31, "server_journal": 32,
+    "server_routes": 33, "server_lifespan": 34, "server_audio": 35,
+    "server_asr": 36, "server_ready": 37,
+}
+
 _NUMERIC = frozenset("""
+    stage_ms stage_id
     code frames packets bytes elapsed_ms duration_ms read_ms send_ms queue wait_ms gap_ms
     rows retry system mic timeout_ms session resumed confirmed stereo dual stalled exit_code
     pressure processor_ms ready ok close_requested interrupted inflight threshold_ms pending
@@ -19,7 +34,7 @@ _EVENTS = frozenset("""
     socket_open socket_error socket_closed server_error stalled drain_start drained drain_timeout
     process_start process_exit user_stop retry_start retry_failed monitor_timeout
     session_start session_exit queue_timeout input_timeout result_error watcher_timeout
-    service_exit window_disconnect window_reconnect app_exit
+    startup service_exit window_disconnect window_reconnect app_exit
 """.split())
 
 

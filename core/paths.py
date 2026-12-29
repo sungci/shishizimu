@@ -43,7 +43,7 @@ def default_glossaries_dir() -> str:
 
 def default_terms_path() -> str:
     """Return path to the default embedded glossary file."""
-    return str(APP_DIR / "glossaries" / "交通工程.txt")
+    return str(APP_DIR / "glossaries" / "铁道工程.txt")
 
 
 def model_dir() -> Path:

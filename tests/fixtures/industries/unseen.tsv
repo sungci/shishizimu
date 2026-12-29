@@ -1,0 +1,96 @@
+rail|context|+|coaches|车厢/客车/客运车/旅客列车/客运列车/客运车辆/车节|教练/长途汽车/大巴|Two extra coaches will be attached for the weekend.|The express train is already full on Friday.
+rail|context|-|coaches|教练|客运车/铁路客车/车厢/客运列车|The swimming coaches asked the children to warm up.|We discussed the seating plan for the passenger train.
+rail|context|+|yard|编组场/调车场/铁路货场/货场/站场/车场/车辆段/机务段/停车场/铁路场站|院子/庭院/后院/码长|The yard can hold another six freight trains.|The arrival tracks lead straight into the classification yard.
+rail|context|-|yard|院子/庭院/后院/花园/院中|编组场/调车场/货场/站场/车辆段/机务段|Our dog buried its toy in the back yard.|A freight train has just entered the rail yard.
+rail|context|+|wagons|货车/货运车/货运列车车厢/货厢/货运车辆/车皮/车厢/敞车/铁路车辆|马车/旅行车/手推车|Thirty wagons are waiting to be unloaded.|A heavy freight train arrived at the coal terminal.
+rail|context|-|wagons|马车/篷车/大车|铁路货车/车皮/货运车辆/货运车厢|Horses pulled the wooden wagons across the prairie.|We are discussing the opening of a new freight line.
+rail|pronunciation|+|brake pipe/brake pipes|制动管/制动风管/列车管/制动主管/刹车管/制动气管/制动管路/刹车气管|管道破裂/破管/休息管|The driver reported a pressure drop in the brake pipe.
+rail|pronunciation|-|break|休息/暂停/间歇/歇一会|制动管/刹车管/制动主管/制动风管|Take a short break before fixing the leaking pipe.
+rail|compound|+|traction substation|牵引变电所/牵引变电站/牵引供电所/牵引站|拖车站/牵引力分站|The traction substation supplies power to both tracks.
+rail|compound|-|traction|抓地力/牵引力/附着力/防滑|牵引变电站/牵引变电所/牵引供电所|Winter tires give the car better traction on ice.
+rail|pronunciation|+|wheelset/wheel set|轮对/车轮组/轮组/车轮对/轮轴组|方向盘/转向轮|The workshop found a damaged axle on the second wheelset.
+rail|pronunciation|-|wheel|车轮/轮子/转盘/轮子上/轮盘|轮对/车轮对/轮轴组|A spinning wheel set the wooden toy in motion.
+rail|sense|+|rail joint/rail joints|钢轨接头/钢轨接缝/轨缝/接轨处/轨道接头/轨道接缝/轨道连接处/钢轨连接处/铁轨接头/铁轨接缝/钢轨连接点|关节/联合体|Measure the gap at each rail joint after installation.
+rail|sense|-|joint|关节/膝部|钢轨接头/轨缝/轨道接头/钢轨接缝|The doctor checked the injured knee joint for swelling.
+rail|compound|+|freight train/freight trains|货运列车/货物列车/货运火车/货车/运货列车/运货火车|客运列车/旅客列车|The revised timetable allows one more freight train per hour.
+rail|compound|-|train|训练/培训/培养/教会/教导|货运列车/货物列车/客运列车/火车|We train new staff to answer customer calls.
+traffic|context|+|cycle|周期/信号循环/灯控循环/循环时间/循环时长/信号灯循环/循环为/循环持续|自行车/单车/骑车|Each cycle lasts exactly ninety seconds.|We reviewed the traffic signal timing at the main junction.
+traffic|context|-|cycle|骑车/骑行/骑自行车/骑单车|信号周期/周期时长/信号循环/配时周期|My friends cycle along the lake every Sunday.|The intersection uses a fixed signal cycle at night.
+traffic|context|+|queue|车队/车辆排队/排队/队列/车龙/等候车辆/堵车/拥堵/车流积压|排队的人/行人队伍|The queue now extends to the previous intersection.|A traffic camera recorded vehicles waiting at the stop line.
+traffic|context|-|queue|队伍/排队/队列/长队|车辆排队/车龙/等候车辆/排队车辆/车流积压|We joined the queue for ice cream outside the theater.|Drivers waited in a long line at the traffic signal.
+traffic|context|+|median|中央分隔/中央隔离/中间隔离/分隔带/隔离带/中央分离/中央分道/中央绿化带/道路中间带/中央带/中分带/中间带/中隔带|中位数/中值/中线值|The median is four meters wide at this point.|The highway has three lanes in each direction.
+traffic|context|-|median|中位数/中值/中位值|分隔带/隔离带/中分带/中央带|Please calculate the median of these nine prices.|The highway has a raised median between the carriageways.
+traffic|pronunciation|+|lane width/lane widths|车道宽/行车道宽/车道的宽/行车道的宽/车道净宽/车道标准宽|巷子宽/巷道宽|The survey found a lane width of just three meters.
+traffic|pronunciation|-|lain|躺/卧/放置/搁置/摆放/放在|车道宽/行车道宽/车道的宽|That old suitcase has lain under the bed for years.
+traffic|compound|+|pedestrian overpass/footbridge|人行天桥/行人天桥/过街天桥/跨街天桥/人行立交桥/行人立交桥/行人过街桥/行人过街天桥/人行过街桥/人行高架桥/行人高架桥/人行桥|地下通道/行人隧道|The pedestrian overpass will connect the school to the park.
+traffic|compound|-|overpass|立交桥/高架桥/跨线桥/桥下/天桥|人行天桥/行人天桥/过街天桥/人行过街桥|We sheltered from the rain under the motorway overpass.
+traffic|pronunciation|+|toll road/toll roads|收费公路/收费道路/收费高速/收费路/付费公路/付费道路/收费的公路/有偿公路/收费道|高架公路/高个子|The proposed toll road would bypass three villages.
+traffic|pronunciation|-|tall|高大/高个/很高/高高/高树/高耸/高的/高树木|收费公路/收费道路/收费路/收费高速|Tall trees line the road to our holiday cottage.
+traffic|sense|+|speed limit/speed limits|限速/速度限制/最高车速/速度上限/车速限制/车速上限/最高时速|限制速度为零/最低时速|The new speed limit near the primary school starts on Monday.
+traffic|sense|-|limit|限制/限额/上限/限量/最多|车速限制/最高车速/限速/速度上限|There is a limit of two tickets per person.
+traffic|compound|+|parking space/parking spaces|停车位/泊位/车位/停车空间/停车场地/停车位置/停车的地方/停车空位|停机坪/太空|The revised layout provides twelve additional parking spaces.
+traffic|compound|-|space|空间/空位/空地方/地方/位置/空隙|车位/停车位/停车空间/泊位|Leave enough space between the chairs for a stroller.
+ict|context|+|terminal|终端/终端机/终端设备/终端站/终端用户设备|航站楼/候机楼/码头/末期|The terminal sends a short request to the server.|Each user signs in from a computer on the local network.
+ict|context|-|terminal|航站/候机楼/机场大厅/候机厅/站楼/机场大楼|用户终端/终端机/计算机终端/终端设备|The shuttle bus stops outside the international terminal.|The network administrator restarted our computer terminal.
+ict|context|+|node|节点/结点/网络站点/网元|绳结/淋巴结/树节|A single node handles all incoming requests.|The distributed network has six processing nodes.
+ict|context|-|node|淋巴结/淋巴腺|网络节点/网络结点/计算节点/网元/路由节点|The nurse checked the swollen lymph node in my neck.|The router forwards packets to the nearest network node.
+ict|context|+|server|服务器/服务端/伺服器/主机|服务员/发球员/侍者|The server returns a different error code this time.|We sent a test request to the web server after the upgrade.
+ict|context|-|server|服务员/侍者/餐厅员工/侍应/招待员/餐厅人员/服务生|服务器/伺服器/服务端|The server brought two bowls of soup to our table.|The web server needs a new security certificate.
+ict|pronunciation|+|routing table/routing tables|路由表/路由信息表/路由选择表/路由数据表/选路表/路由的表/路由记录表|餐桌/生根表/布线桌|The router updated its routing table after the link failed.
+ict|pronunciation|-|rooting|生根/扎根/发根/长根/长出根/根系|路由表/选路表/路由选择|The gardener is rooting a cutting in a glass of water.
+ict|compound|+|domain name/domain names|域名/域名称/域的名称/网域名称/网域名|领地名称/领域名称|The client must resolve the domain name before connecting.
+ict|compound|-|domain|领域/范畴/范围/学科|域名/网域名/域名称|The history of pottery is outside my domain of expertise.
+ict|pronunciation|+|bandwidth/band width|带宽/频宽/频带宽度/带宽度|乐队宽/乐队的宽度/带子的宽度|Streaming the video requires more network bandwidth.
+ict|pronunciation|-|band|表带/腕带/带子/手带/手环/带宽度|网络带宽/链路带宽/可用带宽|The new leather band on my watch feels too tight.
+ict|sense|+|firewall/fire wall|防火墙/网络防火/防火牆|防火隔断/防火隔板|The firewall blocks incoming connections from unknown addresses.
+ict|sense|-|wall|墙/墙壁/墙面|网络防火墙/防火墙规则/防火墙策略|The brick wall behind the kitchen survived the fire.
+ict|compound|+|network latency|网络延迟/网络时延/网络的延迟/网络的时延/网络延时/网络的延时/网络滞后/网络响应延迟/网络传输延迟/网络通信延迟|潜伏期/休眠期|The team measured network latency during the busiest hour.
+ict|compound|-|latency|潜伏期/潜伏时间/潜伏阶段/潜伏/潜在期/隐蔽期|网络延迟/网络时延/网络延时|The infection may have a long period of latency.
+civil|context|+|beam|梁/横梁/大梁/钢梁/主梁/梁体|光束/射线/光线|The beam spans six meters between the columns.|We reviewed the structural steel design for the new library.
+civil|context|-|beam|光束/光线/一束光/灯光/射束/光柱/束光|钢梁/横梁/大梁/梁体/主梁|A narrow beam of light passed through the curtains.|The structural engineer asked us to reinforce a beam.
+civil|context|+|settlement|沉降/下沉/沉陷/沉降量/沉落/下陷|和解/定居/结算/安置|The measured settlement reached twelve millimeters last week.|The monitoring points are on soft ground below the building.
+civil|context|-|settlement|和解/赔偿协议/调解协议/解决方案/庭外协议/达成协议/赔偿金|沉降/地基下沉/地面下沉/沉陷|Both lawyers accepted a settlement before the trial.|Our report discussed ground settlement near the foundation.
+civil|context|+|pile/piles|桩/基桩/桩基|书堆/一堆/堆积|Each pile must reach the dense layer of sand.|The foundation plan calls for twenty bored concrete piles.
+civil|context|-|pile|一堆/一摞/一叠/堆积/堆/摞/叠|混凝土桩/桩基/基桩/钻孔桩|She left a pile of clean towels on the bed.|The contractor completed the last concrete pile yesterday.
+civil|pronunciation|+|reinforcing steel|钢筋/钢筋材/螺纹钢/加强钢材/加固钢材/增强钢材/钢制加固件/增强钢/加固钢|偷窃/盗窃|Check the spacing of the reinforcing steel before the pour.
+civil|pronunciation|-|steal|偷/窃/盗/抢走|钢筋/加固钢/加强钢材|The puppy tried to steal a sandwich from the table.
+civil|compound|+|suspended ceiling/suspended ceilings|吊顶/吊天花/悬吊式天花板/悬挂式天花板/悬吊天花板/悬挂天花板/悬顶/假天花/吊装天花板/悬挂的天花板/悬空天花板/天花吊顶|最高限额/价格上限|The suspended ceiling conceals the ventilation pipes.
+civil|compound|-|ceiling|上限/限额/封顶/最高限/最高金额/最高额度|吊顶/悬吊天花板/吊天花|The committee agreed on a ceiling for travel expenses.
+civil|pronunciation|+|site drainage|场地排水/现场排水/工地排水/施工排水/场区排水/施工现场排水/场地的排水/现场的排水/场内排水/场址排水/工地的排水/施工场地排水/场地排涝|视力/视线/视野|The contractor revised the site drainage plan after the flood.
+civil|pronunciation|-|sight|视野/视线/视力/眼前/景象/景色/一幕/看到/看见|场地排水/现场排水/施工场地/施工现场|The first sight of the mountains made everyone smile.
+civil|sense|+|steel frame/steel frames|钢框架/钢构架/钢架/钢结构框架/钢骨架/钢制框架/钢结构/钢质框架/钢材框架/钢制骨架|相框/镜框/帧率|The steel frame supports the roof of the exhibition hall.
+civil|sense|-|frame|相框/画框/框架/镜框/边框/木框/框子|钢框架/钢结构框架/钢构架/钢架|He placed the photograph in a wooden frame.
+civil|compound|+|water supply system/water supply systems|供水系统/给水系统/供水设施/给水设施/配水系统/供水管网/给水管网/水供应系统/供水体系|排水系统/污水系统|The new water supply system serves all floors of the hospital.
+civil|compound|-|water supply|水源/供水/水的供应/水供应/饮水/水量/储水/补给|给水系统/供水系统/给水管网/供水管网|The hikers carried a small water supply in their backpacks.
+business|context|+|tender/tenders|投标/招标书/标书/投标书/竞标/招标文件/报价书/竞投/应标/招标/标函|温柔/柔软/嫩的/嫩肉|We must submit the tender by Friday afternoon.|The buyer invited three companies to bid for the contract.
+business|context|-|tender|嫩/软/柔软/酥/软烂|投标书/投标文件/招标文件/竞标/标书|Cook the beef slowly until it becomes tender.|Three firms submitted bids for a supply contract.
+business|context|+|capital|资本/资金/资本金/股本/投资款/本钱|首都/大写字母/省会|The partners will provide the initial capital in June.|The joint venture needs funding before it can start production.
+business|context|-|capital|首都/都城|资本金/注册资本/投资款/股本|Lisbon is the capital of Portugal.|The project requires a large amount of working capital.
+business|context|+|order|订单/订货/定单/订购/采购单/采购指令/下单/采购令|命令/顺序/秩序|We can ship the entire order in three days.|The customer confirmed the purchase of five hundred valves.
+business|context|-|order|顺序/次序/排序/按字母|采购单/采购订单/客户订单/订货单|Arrange the names in alphabetical order for the class photo.|The supplier confirmed the delivery date for our order.
+business|pronunciation|+|exchange rate/exchange rates|汇率/兑换率/换汇率/外汇牌价/兑换比率/兑换比价/汇兑率|汇款单/换货率|Both parties agreed to use the exchange rate on the invoice date.
+business|pronunciation|-|exchange|更换/交换/调换/兑换/换一/退换|汇率/换汇率/汇兑率|May I exchange these shoes for a smaller size?
+business|compound|+|warranty period/warranty periods|保修期/质保期/保证期/保固期/质量保证期/质量担保期/担保期/保用期/质保期限/保修期限/保修时长/保修时间/保修年限/保修的期限|试用期/付款期|The warranty period begins when the equipment is accepted.
+business|compound|-|period|一段时间/时期/阶段/期间/时期内/一段/时光|保修期/质保期/担保期/保固期|We stayed with relatives for a short period after the move.
+business|pronunciation|+|sales tax|销售税/销售税金/销项税/销售环节税/营业税|帆船税/航行税|The final price includes sales tax and local delivery.
+business|pronunciation|-|sails|帆/船帆/扬帆|销售税/销售额/销售税金/销售收入|The sailors raised both sails as the wind picked up.
+business|sense|+|cash flow/cash flows|现金流/现金流量/现金周转/资金流/现金收支/现金净流|水流/客流|Delayed customer payments reduced our monthly cash flow.
+business|sense|-|flow|水流/流量/流动/流速/流水/流向|现金流/现金周转/资金流|The fallen tree blocked the flow of water downstream.
+business|compound|+|purchase price/purchase prices|购买价格/采购价格/买价/购价/采购价/购买价/购置价/收购价/购入价/购置成本/买入价/成交价/买卖价/购货价/进货价/购买成本/购买时的价格/买入价格/买方价格/购买的价格/采购成本/买入成本|零售价/销售额|The contract states the purchase price in local currency.
+business|compound|-|price|代价/后果/为此付出/牺牲|采购价格/购买价格/收购价/采购价|A sleepless night was the price of finishing the novel.
+ai|context|+|training|训练/模型训练/学习过程/训练过程|员工培训/职业培训/体能训练/军训|Training takes six hours on a single graphics card.|We built a neural network to classify satellite images.
+ai|context|-|training|训练/培训/练习/锻炼/集训|模型训练/神经网络训练/机器学习训练/训练模型|The runners began training for the city marathon.|Our language model completed its final training run.
+ai|context|+|inference|推理/推断/模型预测/推演|统计检验/假设检验|Inference now takes less than twenty milliseconds per image.|The trained model is ready to run on the mobile device.
+ai|context|-|inference|推断/推理/结论/推测/推论/判断|模型推理/模型推断/推理延迟/神经网络推理|The detective drew a different inference from the missing key.|The classifier performs inference on a graphics card.
+ai|context|+|memory|内存/显存/存储空间/存储器/存储容量/内存空间/内存占用/存储资源|回忆/记忆力/记忆中|The larger model needs twice as much memory.|The current language model uses eight gigabytes of video memory.
+ai|context|-|memory|回忆/记忆/印象/记得|显存/内存/存储容量/存储器|My earliest memory is a picnic by the river.|We measured memory use during model training.
+ai|pronunciation|+|learning rate/learning rates|学习率/学习速率/学习步长/学习速度/学习速率参数|学费/学习费用/学习费率|The optimizer reduces the learning rate after each epoch.
+ai|pronunciation|-|learning|学习/学会/学着/学做/练习|学习率/学习速率/学习步长|My daughter is learning to grate cheese for the pizza.
+ai|compound|+|decision tree/decision trees|决策树/判定树/分类树/判断树/决策图|果树/树木|The decision tree splits the samples by age and income.
+ai|compound|-|tree|树/树木/大树|决策树/判断树/分类树|We made a decision to plant a tree beside the gate.
+ai|pronunciation|+|neural network/neural networks|神经网络/神经网/人工神经网络/类神经网/神经元网络/神经元网|神经系统疾病/神经痛|A small neural network predicts the next value in the sequence.
+ai|pronunciation|-|network|网络/关系网/人脉/互助网/网点/联系网/支持网|神经网络/神经元网/神经网|The charity formed a new network of local volunteers.
+ai|sense|+|classifier/classifiers|分类器/分类模型/分类算法/分类系统/分类程序/分类工具/分类机/分类网络|量词/分类员|The classifier assigns each message to one of five categories.
+ai|sense|-|classifier|量词/分类词/类词/单位词|分类器/分类模型/分类算法/分类系统|Our Chinese teacher explained which classifier to use for books.
+ai|compound|+|language model/language models|语言模型/大语言模型/语言建模模型/语文模型/语种模型|语言模特/语言样板|The language model generates a short summary of the report.
+ai|compound|-|model|模特/模特儿/时装模特/服装模特/模特身上|语言模型/神经网络模型/生成模型|The fashion model wore a blue jacket on the runway.

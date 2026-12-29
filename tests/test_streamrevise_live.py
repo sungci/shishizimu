@@ -61,6 +61,94 @@ class StreamReviseTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("上一版译文：", prompts[2])
             self.assertNotIn("暂译", prompts[2])
 
+    async def test_english_repair_changes_mt_copy_only_and_drops_invalid_draft(self):
+        s = self.s
+        src = "Near the railway is a rolling stalk"
+        literal = src + " of wheat"
+        with patch.object(s, "translate_one", AsyncMock(side_effect=["机车车辆", "麦秆", "一根麦秆"])) as mt:
+            self.publish(self.row(src))
+            await self.refresh()
+            self.assertEqual(mt.await_args_list[0].args[0], src.replace("stalk", "stock"))
+            self.publish(self.row(literal))
+            self.assertNotIn("preview", self.session.latest_payload["lines"][0])
+            await self.refresh()
+            self.assertEqual(mt.await_args_list[1].args[0], literal)
+            self.assertEqual(mt.await_args_list[1].kwargs["previous"], "")
+            self.publish(self.row(literal, confirmed=True))
+            await s._finish_translations(self.session)
+            self.assertEqual(s.journal.all_records()[0]["src"], literal)
+            self.assertEqual(s.journal.all_records()[0]["dst"], "一根麦秆")
+
+    async def test_english_referent_veto_is_not_reused_as_a_draft(self):
+        s = self.s
+        for scene, text, suffix in [
+            ("铁道工程", "The stock is in use", " at our warehouse."),
+            ("AI", "The agent handles tasks", " for our travel agency."),
+            ("ICT技术", "Reset the switch", " on the wall."),
+            ("交通工程-通用", "The signal turned red", " on my phone."),
+            ("工民建筑工程", "We measured the settlement", " of a legal claim."),
+            ("商务洽谈", "The bond will expire", " after the treasury auction."),
+        ]:
+            with self.subTest(scene=scene):
+                snap = s.replace(s._get_glossary_snapshot(), glossary_id=scene)
+                self.assertFalse(s._conflicting_extension(snap, "中文", text, text + " today"))
+                self.assertTrue(s._conflicting_extension(snap, "中文", text, text + suffix))
+                self.assertFalse(s._conflicting_extension(snap, "中文", text + suffix, text + suffix + " More"))
+
+    async def test_quoted_english_in_mixed_sentence_remains_literal_after_routing(self):
+        s = self.s
+        src = "请勿修改“the railway depot repairs the rolling stalk 这几个字”。"
+        with patch.object(s, "translate_one", AsyncMock(return_value="test")) as mt:
+            await s._render_clause(src, "双语互译", s._get_glossary_snapshot())
+            self.assertIn("rolling stalk", " ".join(c.args[0] for c in mt.await_args_list))
+
+    async def test_preview_previous_is_dropped_when_corrected_prefix_changes(self):
+        s = self.s
+        prefix, longer = "请检查一下鬼枕", "请检查一下鬼枕和钢轨"
+        with patch.object(s, "translate_one", AsyncMock(side_effect=["old draft", "new draft"])) as mt:
+            self.publish(self.row(prefix))
+            await self.refresh()
+            self.publish(self.row(longer))
+            self.assertNotIn("preview", self.session.latest_payload["lines"][0])
+            await self.refresh()
+            self.assertEqual(mt.await_args_list[1].args[0], "请检查一下轨枕和钢轨")
+            self.assertEqual(mt.await_args_list[1].kwargs["previous"], "")
+            self.assertEqual(self.session.latest_payload["lines"][0]["text"], longer)
+
+    async def test_disambiguating_suffix_drops_stale_draft_only_once(self):
+        s = self.s
+        first = "There is a loose rail"
+        with patch.object(s, "translate_one", AsyncMock(side_effect=["钢轨松了", "栏杆松了", "栏杆松了需要修"])) as mt:
+            self.publish(self.row(first))
+            await self.refresh()
+            self.publish(self.row(first + " on the balcony"))
+            self.assertNotIn("preview", self.session.latest_payload["lines"][0])
+            await self.refresh()
+            self.publish(self.row(first + " on the balcony that needs fixing"))
+            await self.refresh()
+            self.assertEqual(mt.await_count, 3)
+            self.assertEqual(mt.await_args_list[1].kwargs["previous"], "")
+            self.assertEqual(mt.await_args_list[2].kwargs["previous"], "栏杆松了")
+
+    async def test_final_context_separates_equal_sentences_between_tracks(self):
+        s = self.s
+        state = self.session
+        first = self.row("请检查道岔。",confirmed=True)
+        first.update(translation="Check the turnout.")
+        def following(track):
+            return dict(self.row("Check the wear on the frog.", track=track,confirmed=True),
+                        start="0:00:05",end="0:00:08")
+        rows = [first, following("mic"), following("system")]
+        def reply(source,target,*,snapshot,**kw):
+            return "辙叉" if "辙叉" in s.get_terms_prompt(source,"中文",snapshot=snapshot) else "青蛙"
+        with patch.object(s, "translate_one", AsyncMock(side_effect=reply)) as mt:
+            s.schedule_translations({"lines":rows},state)
+            await asyncio.gather(*state.inflight)
+            s.fill_translations({"lines":rows},state)
+            self.assertEqual(mt.await_count,2)
+            self.assertEqual([r["translation"] for r in rows[1:]],["青蛙","辙叉"])
+            self.assertFalse(s._has_unscheduled_work({"lines":rows[1:]},state,speech_offset=1,include_tail=True))
+
     async def test_dual_independent_no_stale_values(self):
         async def respond(text, *args, **kwargs):
             return "这是英语声道" if text.startswith("Can") else "This is the microphone"

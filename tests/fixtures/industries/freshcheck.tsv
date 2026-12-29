@@ -1,0 +1,72 @@
+rail|context|+|cab|驾驶室/司机室/司机舱/驾驶舱/机车室/驾驶间/驾驶台/司机台/驾驶座/司机座/操纵室/操作室|出租车/计程车/的士|The driver can see both signals from the cab.|We checked the driver's view inside the new locomotive.
+rail|context|-|cab|出租车/计程车/的士/打车/打的|司机室/机车驾驶室/司机舱/驾驶舱|I took a cab from the hotel to the airport.|The locomotive engineer sat in the front cab.
+rail|context|+|line|线路/支线/铁路线/铁路/铁道/轨道/铁路干线/路段/线将/线会/线预计/新线/这条线/该线|电话线/生产线/排队/绳子|The line will carry four passenger trains per hour.|Construction of the new railway branch is nearly complete.
+rail|context|-|line|排队/队伍/长队/队列/排起/队尾/队中/排了|铁路线/铁路支线/铁路干线/铁道线路/轨道线路|We stood in line for fresh bread this morning.|Our train is running on the main railway line.
+rail|sense|+|turnout/turnouts|道岔/转辙器/转辙装置/岔道/转轨器/岔轨/铁轨转换器/分岔器/轨道转换器|投票率/出席率/到场人数|A worn turnout needs replacing near the station entrance.
+rail|sense|-|turnout|投票率/参与率/到场人数/出席率/出勤率/人气/参与人数/选民参与/投票人数/选民投票/出席人数|道岔/转辙装置/转辙器/岔道|Voter turnout was unusually high in the local election.
+rail|pronunciation|+|brake shoe/brake shoes|闸瓦/制动蹄/刹车蹄/刹车片/制动片/制动闸瓦/刹车块/制动块/制动鞋/刹车鞋/制动衬块/刹车衬块/闸片|运动鞋/休息时间|Please record the thickness of each brake shoe on the train.
+rail|pronunciation|-|shoe|鞋/鞋子/鞋底|制动蹄/制动鞋/刹车蹄/刹车鞋/闸瓦|A broken shoe made us take a break during the hike.
+rail|compound|+|axle load/axle loads|轴重/轴载/轴荷/车轴负荷/车轴载荷/轴负荷/车轴负载/轴负载/车轴荷载/轴的载荷/车轴重量/轴上载荷/轴的负荷|下载/装载轴|The bridge assessment assumes an axle load of twenty tons.
+rail|compound|-|load|衣物/衣服/一桶/一批/一盆/一堆/一筐/一篮/一缸/一机/一次|轴重/轴载/轴荷/车轴负荷|I put another load of laundry in the washing machine.
+rail|compound|+|passenger station/passenger stations|客运站/客站/旅客车站/客运车站/客运火车站/客运铁路站/客运枢纽/铁路客运站/客运总站/客运列车站/旅客站/乘客车站/客运站点/旅客列车站/乘客站|货运站/货场|The new passenger station will serve the industrial district.
+rail|compound|-|station|电台/广播台/广播站/频道/广播公司|旅客车站/客运站/铁路客站/客运车站|That radio station plays jazz on weekday evenings.
+traffic|context|+|capacity|通行能力/通行量/车流容量/交通容量/最大流量/交通能力/通过能力/车流量上限/道路容量/道路承载能力/车道容量/车流上限/交通承载力/通车能力/道路的容量/通行容量/承载能力/容量/运力|存储空间/座位数/电容量|The capacity is eighteen hundred vehicles per hour.|Our traffic study covered all three lanes on the northbound approach.
+traffic|context|-|capacity|容量/容积/能装/能容纳/储量/空间/容纳|通行能力/通行容量/交通容量/车道容量/交通承载力|The kettle has a capacity of two liters.|The widened highway has greater traffic capacity.
+traffic|context|+|delay|延误/延迟/耽搁/等待时间/滞留时间/等候时间/延时/晚点|推迟会议/拖延付款|Average delay fell to fifteen seconds per vehicle.|We changed the signal timing to reduce congestion at the crossing.
+traffic|context|-|delay|推迟/延后/延期/暂缓/延迟/延缓/拖延|车辆延误/交通延误/平均延误/信号延误/行车延误|We need to delay the birthday party until next Saturday.|The traffic report showed long delays on the ring road.
+traffic|sense|+|ramp|匝道/引道/连接道/上匝/入口坡道/上桥引桥/出入口坡道/进入坡道/入口斜坡/坡道|舞台/登机口|The entrance ramp joins the motorway just past the bridge.
+traffic|sense|-|ramp|坡道/斜坡/斜板/无障碍通道/斜道/缓坡|匝道/高速公路入口/高速公路出口|A portable ramp helps wheelchair users enter the theater.
+traffic|pronunciation|+|interchange|互通/立交/交通枢纽/立体交叉/道路交汇处/高速公路交汇处/交流道/交叉口/交汇点/交汇处/交叉枢纽/交叉立体/交汇区|交换意见/互换|The new highway interchange connects two major expressways.
+traffic|pronunciation|-|interchange|交流/交换/互换/沟通/互动/交锋|互通式立交/立交桥/高速公路互通/互通立交/立体交叉|The seminar encouraged a lively interchange of ideas.
+traffic|compound|+|design speed|设计速度/设计时速/设计车速/设计行车速度/设计的速度/设计速率/设计行驶速度/设计通行速度/设计的车速|速度设计师/速写|The design speed for this road is eighty kilometers per hour.
+traffic|compound|-|speed|速度/转速/档位/挡位/快速/快慢/车速|道路设计速度/设计车速/设计时速/设计行车速度|Turn the fan down to its lowest speed.
+traffic|compound|+|travel time/travel times|出行时间/行程时间/旅行时间/通行时间/行驶时间/车程/行车时间/行程耗时/出行耗时/旅程时间/通勤时间/交通时间/旅途时间/途中时间/行程所需时间/行程时长/旅行时长/出行时长/路程时间/在途时间/行驶时长|时间旅行/时空旅行|We measured travel time along the bus corridor during rush hour.
+traffic|compound|-|time travel|时间旅行/穿越时空/时空旅行/时间穿梭/时光旅行/时间穿越/时光穿梭/时空穿越|行程时间/通行时间/行驶时间/通勤时间/出行时长|Her latest science fiction novel explores time travel.
+ict|context|+|address|地址/网络地址/协议地址/网址/网址|发言/致辞/演讲/住址|The address changes whenever the laptop reconnects.|This network assigns a temporary IP address to each device.
+ict|context|-|address|发言/致辞/演讲/讲话/致词/祝词/演说/欢迎辞/欢迎词|网络地址/互联网地址/协议地址/IP地址/网址|The principal gave a short welcome address to the parents.|The computer needs a new network address.
+ict|context|+|link|链路/连接/通信线/线路/通路/信道/链结/联接/通信通道/网络通道/链接|项链/链环/首饰|The link carries ten gigabits per second in each direction.|We installed an optical connection between the two data centers.
+ict|context|-|link|一环/链环/环节/扣环/链节/链扣/一节/一段/环扣/链条/链子/连接环|网络链路/通信链路/光纤链路/数据链路|One tiny link fell out of my silver bracelet.|The monitoring screen showed a failed network link.
+ict|sense|+|drive|硬盘/驱动器/存储盘/磁盘/固态盘/硬碟/存储器/盘符/存储设备|开车/车程/驾驶|Back up the files before replacing the damaged drive.
+ict|sense|-|drive|开车/驾车/驾驶/自驾/车程/开一段/开往/驱车|硬盘/驱动器/存储盘/磁盘|We usually drive to the beach on Saturday morning.
+ict|pronunciation|+|data rate/data rates|数据速率/数据传输速率/数据率/传输速率/数据传输率/比特率/数据传输速度/数据速度/数据接收速率/数据流速率/数据流量速率/信息速率/数据吞吐率/传输率|约会费用/日期费率|The modem supports a higher data rate on the return path.
+ict|pronunciation|-|rate|价格/房价/费率/租金/收费/费用/房费/客房价/标准价/住宿费/优惠价|数据速率/传输速率/数据传输率/比特率|The hotel offers a lower rate for stays over a week.
+ict|compound|+|operating system/operating systems|操作系统/作业系统/操作平台/系统软件/OS|经营体系/手术系统|The patch applies only to the latest operating system.
+ict|compound|-|operating|操作/使用/运转/操控/运行/开动/操纵|操作系统/作业系统/系统软件|Read the safety instructions before operating the lawn mower.
+ict|compound|+|access control/access controls|访问控制/存取控制/访问权限控制/权限控制/存取权限/访问权限管理/访问管理/访问限制/接入控制/访问管控/存取管制/访问权控制/准入控制|交通管制/出入境检查|The database uses access control to protect employee records.
+ict|compound|-|access|通行/通道/进入/通往/开放/通路/出入/到达/前往/进出|访问权限控制/网络访问控制/接入控制/准入控制/数据库权限|The snowstorm blocked access to several mountain villages.
+civil|context|+|footing/footings|基础/基座/基脚/底脚/底座/承台/基底/地基/基础底板/基石/基足/基础墩/基础底座/底板/脚基|站稳/脚步/脚下|The footing must extend below the frost line.|The engineer proposed a concrete foundation under each column.
+civil|context|-|footing|站稳/平衡/脚下/滑倒/踩稳/失足/立足/脚步/脚滑/落脚|独立基础/条形基础/柱下基础/混凝土基础/基础底板/桥墩承台|The climber lost his footing on the icy trail.|Our drawings show a concrete footing below the wall.
+civil|context|+|reinforcement|钢筋/配筋/钢筋网/增强筋/加固筋/加强筋/加筋/筋材/加固材料/补强筋|援军/增援部队/强化学习|The reinforcement must stay clear of the outer surface.|The detail shows steel bars running along the concrete column.
+civil|context|-|reinforcement|强化/奖励/激励/鼓励/表扬/正向反馈/加强/正反馈|钢筋/配筋/加固筋/加强筋|The trainer uses positive reinforcement to teach puppies.|The site engineer inspected the reinforcement before concreting.
+civil|sense|+|elevation/elevations|立面/外观图/正视图/外立面/建筑外观/朝南面/南面图/南侧面/南向外观/南侧外观/南侧视图/南面的外观|海拔/高度差/标高值|The south elevation shows three rows of windows.
+civil|sense|-|elevation|海拔/高度/海平面/高程|建筑立面/南立面/立面图/建筑外观|The village sits at an elevation of two thousand meters.
+civil|pronunciation|+|roof truss/roof trusses|屋架/屋顶桁架/屋面桁架/屋盖桁架/屋顶构架/房顶桁架/屋顶框架/屋顶支架/屋顶架/屋面架/屋顶的桁架/屋顶结构桁架|屋顶信任/屋顶信托|Each roof truss rests on a pair of steel columns.
+civil|pronunciation|-|trust|相信/信任/信赖/放心/依赖|屋架/桁架/屋顶构架/屋顶支架|I trust the local bakery to deliver the cake on time.
+civil|compound|+|drainage pipe/drainage pipes|排水管/排污管/排水道/下水管/排水管道/排水管线/排水管路/排水用管/雨水管/泄水管/排水沟管/排水渠管|供水主管/给水管|The drainage pipe runs beneath the basement floor.
+civil|compound|-|pipe|烟斗/烟管/烟袋/烟枪/烟嘴|排水管/给水管/下水管/排污管|My grandfather kept an old tobacco pipe in his desk.
+civil|compound|+|concrete mix/concrete mixes|混凝土配合比/混凝土配比/混凝土混合料/混凝土拌合物/混凝土混合物/混凝土配方/混凝土搅拌料/混凝土拌和物/混凝土组合/混凝土搅拌物/混凝土混料/混凝土混合比/混凝土的配方/混凝土混配/混凝土拌料/混凝土混合/混凝土的配比|具体组合/具体混合|The laboratory tested a concrete mix with less cement.
+civil|compound|-|mix|混合/组合/搭配/混在一起/融合/加入/混搭/合集/选集/集锦/交织|混凝土配比/混凝土拌合物/混凝土混合料|The playlist includes a mix of jazz and classical music.
+business|context|+|commission|佣金/提成/代理费/手续费/销售提成/佣钱/中介费/酬金/中介报酬/销售奖励|委员会/委员/调查组|The agent receives a commission on every completed sale.|We are negotiating the distributor's annual sales agreement.
+business|context|-|commission|委员会/调查组/调查团/委员会成员/审查组/专员公署|佣金/销售提成/代理费/中介费|The city commission approved plans for a public garden.|The sales agent earns a commission for each new contract.
+business|context|+|deposit|定金/订金/预付款/押金/保证金/预付金/首付款/预付货款/预付的款项/预先付款/预付款项/按金|沉积物/矿床/淤积|The deposit is due when both sides sign.|The buyer has agreed to pay part of the purchase price in advance.
+business|context|-|deposit|沉积/冲积/矿藏/矿床/矿层/淤积/堆积/砂层/沙层|合同定金/订金/预付款/保证金/首付款/押金|Heavy rain left a deposit of sand beside the river.|Our customer agreed to pay a deposit in advance.
+business|sense|+|contract/contracts|合同/合约/契约/协议|收缩/缩小/感染|Our legal team reviewed the contract before signature.
+business|sense|-|contract|收缩/缩小/变短/紧缩/缩减/萎缩|合同/合约/契约|Most metals contract as they cool down.
+business|pronunciation|+|net profit/net profits|净利润/纯利润/净利/净收益/税后利润/纯利/净获利/净盈利/净收入/纯收益|网络利润/网状利润|Net profit rose slightly despite higher shipping costs.
+business|pronunciation|-|net|球网/网子/网兜/网袋/网/拦网|净利润/纯利润/净收益/税后利润|The tennis ball hit the net and fell back.
+business|compound|+|delivery date/delivery dates|交货日期/交付日期/交期/交货期/交付时间/交货时间/交付日/交货日/交付期限/交货期限/交付的日期/交货的日期/送货日期/发货日期/送达日期/送货时间/到货日期/交件日期/交付期/发货时间/出货日期/交单日/供货日期/交运日期|约会时间/分娩日期|Please confirm the delivery date for the replacement parts.
+business|compound|-|date|约会/约她/约他/约人/约了/相亲/约好/约定|交货日期/交付日期/发货日期/交货期|I have a dinner date after the concert tonight.
+business|compound|+|tax invoice/tax invoices|税务发票/税票/发票/增值税发票/纳税发票/含税发票/税金发票/完税凭证/税务票据/税务收据/税收凭证|税务调查/退税申请|We need a valid tax invoice for each shipment.
+business|compound|-|tax|税/税收/税款/税费|税务发票/增值税发票/纳税发票/税务票据|The annual property tax has gone up again.
+ai|context|+|labels/label|标签/标注/类别标记/分类标记/标记/类标/类别信息|价签/价格牌/衣服商标|The labels were assigned by two independent reviewers.|We collected thousands of medical images for supervised learning.
+ai|context|-|labels/label|标签/标牌/标贴/标志/洗标/水洗标/衣标/标识/商标|训练标签/类别标签/数据标注/分类标记/样本标签|Read the labels before washing the wool sweaters.|The machine learning team checked the training labels.
+ai|context|+|samples/sample|样本/采样点/示例/样例/训练实例/数据点/实例/数据条目|试吃品/试用品/试样商品|We reserved five hundred samples for validation.|The dataset contains labeled recordings of spoken commands.
+ai|context|-|samples/sample|试吃/样品/品尝/小样/试用品/试喝/品鉴/样本|训练样本/验证样本/模型样本/数据样本|The shop offered customers free samples of local cheese.|The model was trained on a million samples.
+ai|sense|+|bias|偏差/偏置/偏见/偏倚/偏向性/偏颇/偏向/系统误差/偏误/歧视|斜裁/斜纹|The team measured bias in the model's predictions for each group.
+ai|sense|-|bias|斜/对角/斜纹/斜向/斜裁/斜角|模型偏差/算法偏见/偏置项/模型偏置/预测偏差|The tailor cut the silk on the bias for a softer drape.
+ai|pronunciation|+|feature vector/feature vectors|特征向量/特征矢量/特征值向量/特征向量组/特征表示向量/特征的向量/特征向量集|专题报道/特点载体|Each audio clip is represented by a short feature vector.
+ai|pronunciation|-|feature|特点/特色/特征/亮点/设计/引人注目/特质/标志/卖点|特征向量/特征矢量/特征表示向量|The best feature of this apartment is the balcony.
+ai|compound|+|model parameters/model parameter|模型参数/模型的参数/模型中各参数/模型中的参数/模型内的参数/模型权重/模型的权重/模型所有参数/模型全部参数/模型的所有参数/模型中的所有参数/模型各参数|模特身材/模型尺寸|The optimizer updates the model parameters after each step.
+ai|compound|-|parameters|范围/限制/条件/准则/标准/界限/框架/参数/规则/边界/要求|模型参数/模型权重/模型的参数/模型的权重|The committee set clear parameters for the essay competition.
+ai|compound|+|training set/training sets|训练集/训练数据集/训练样本集/训练集合/学习集/训练数据/训练样本/训练资料/训练用数据/训练用样本/训练的集合|健身器材/训练套装|We removed duplicate images from the training set.
+ai|compound|-|set|一套/一组/套装/套餐/棋具/套/组/全套/集合/整套/一副/一盒|训练集/训练数据集/训练样本集/学习集|The family bought a complete set of chess pieces.

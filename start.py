@@ -10,6 +10,10 @@ Usage:
     python start.py --no-mt               # only subtitle service (external MT)
     python start.py --llama-server PATH   # explicit engine binary
 """
+import time
+
+_LAUNCH_TIME = time.monotonic()
+
 import argparse
 import json
 import os
@@ -18,9 +22,9 @@ import signal
 import subprocess
 import sys
 import threading
-import time
 import urllib.error
 import urllib.request
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Callable, Sequence
 
@@ -329,15 +333,57 @@ def _stop_listeners_on_ports(ports: Sequence[int]) -> list[int]:
     return own_pids
 
 
-def wait_health(url: str, proc: subprocess.Popen, timeout: float) -> bool:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if proc.poll() is not None:
+_line_lock = threading.Lock()
+
+
+def _emit(message: str) -> None:
+    # The desktop reads line-oriented status markers from the same pipe as both children.
+    with _line_lock:
+        print(message, flush=True)
+
+
+def _startup(stage: str) -> None:
+    elapsed = round((time.monotonic() - _LAUNCH_TIME) * 1000)
+    _emit("[startup] " + json.dumps({"stage": "launcher_" + stage, "elapsed_ms": elapsed}))
+
+
+def wait_health(url: str, proc: subprocess.Popen, timeout: float,
+                stop: threading.Event | None = None) -> bool:
+    cancel = stop or threading.Event()
+    deadline = time.monotonic() + timeout
+    while not cancel.is_set() and proc.poll() is None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             return False
-        if _get(url):
+        # A refused connection can take seconds on Windows. Probe quickly at
+        # first, retaining the full HTTP allowance before declaring a timeout.
+        if _get(url, timeout=min(remaining, 0.5 if remaining > 3 else 1.5)):
             return True
-        time.sleep(0.4)
+        cancel.wait(0.15)
     return False
+
+
+def _wait_services(services: dict[str, tuple[subprocess.Popen, str]], timeout: float) -> str | None:
+    """Return the failed service, also watching a ready sibling for premature exit."""
+    cancel = threading.Event()
+    with ThreadPoolExecutor(max_workers=len(services)) as pool:
+        pending = {pool.submit(wait_health, url, proc, timeout, cancel): name
+                   for name, (proc, url) in services.items()}
+        try:
+            while pending:
+                done, _ = wait(pending, timeout=0.15, return_when=FIRST_COMPLETED)
+                for name, (proc, _) in services.items():
+                    if proc.poll() is not None:
+                        return name
+                for future in done:
+                    name = pending.pop(future)
+                    if not future.result():
+                        return name
+                    _startup(name + "_ready")
+                    _emit("[ok]   MT engine ready" if name == "mt" else SUB_READY_NOTE)
+        finally:
+            cancel.set()
+    return None
 
 
 def decode_line(raw: bytes) -> str:
@@ -447,7 +493,7 @@ def stream(proc: subprocess.Popen, tag: str,
         if tracker is not None:
             tracker.advance(stage_for_line(line))
         for out in reshape_line(line, state):
-            print(f"[{tag}] {out}", flush=True)
+            _emit(f"[{tag}] {out}")
 
 
 def heartbeat(stop_event: threading.Event, message: str | Callable[[], str],
@@ -462,7 +508,7 @@ def heartbeat(stop_event: threading.Event, message: str | Callable[[], str],
         if stop_event.wait(timeout=interval):
             break
         text = message() if callable(message) else message
-        print(text, flush=True)
+        _emit(text)
 
 
 _hf_repo_dir_name = hf_repo_dir_name
@@ -748,7 +794,110 @@ def mt_generation_args(env: dict) -> list[str]:
     return common + ["--temp", "0.7", "--top-p", "0.6"]
 
 
+def _prepare_models(env: dict, gguf: str, server: str, tier: str, flags: int,
+                    need_sub: bool) -> int:
+    """Overlap local digests and the read-only Vulkan probe. Repair only after MT validation."""
+    def probe() -> int:
+        layers = probe_layers(server, tier, flags)
+        _startup("probe")
+        return layers
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        devices = pool.submit(probe) if server else None
+        checked = (pool.submit(xasr.ready, model_dir(), env["ASR_MODEL"], verify=True)
+                   if need_sub else None)
+        configure_mt_model(env, gguf)
+        if checked is not None and not checked.result():
+            xasr.ensure(model_dir(), env["ASR_MODEL"])
+        _startup("models")
+        return devices.result() if devices is not None else 0
+
+
+def _stop_children(children: list[subprocess.Popen]) -> None:
+    for child in children:
+        if child.poll() is None:
+            if is_windows():
+                _kill_pid_tree(child.pid)
+            else:
+                child.terminate()
+    for child in children:
+        try:
+            child.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait(timeout=5)
+
+
+def _dsp_files(root: Path):
+    """Only Python, extension and matching cache files under the bundled SciPy."""
+    import stat
+    stack = [root]
+    suffix = ("." + sys.implementation.cache_tag + ".pyc", ".py", ".pyd")
+    while stack:
+        try:
+            with os.scandir(stack.pop()) as entries:
+                for item in entries:
+                    info = item.stat(follow_symlinks=False)
+                    if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+                        continue  # Never follow Windows reparse points, including junctions.
+                    if stat.S_ISDIR(info.st_mode):
+                        if item.name not in {"tests", "test", "datasets"}:
+                            stack.append(item.path)
+                    elif stat.S_ISREG(info.st_mode) and item.name.endswith(suffix):
+                        yield item.path
+        except OSError:
+            # This directory can still be imported normally if it becomes available.
+            continue
+
+
+def _warm_dsp(root: Path, stop: threading.Event):
+    """Bound cold file reads to startup. Import and DSP stay in the server."""
+    from itertools import islice
+    deadline = time.monotonic() + 16
+    files = islice(_dsp_files(root), 1500)
+    lock = threading.Lock()
+
+    def read():
+        while not stop.is_set() and time.monotonic() < deadline:
+            with lock:
+                path = next(files, None)
+            if path is None:
+                return
+            try:
+                with open(path, "rb") as src:
+                    src.read(65536)
+            except OSError:
+                # Read-ahead is optional. The actual import retains its own error handling.
+                continue
+
+    workers = []
+    for _ in range(2):
+        worker = threading.Thread(target=read, daemon=True)
+        try:
+            worker.start()
+        except RuntimeError:
+            break
+        workers.append(worker)
+    read()
+    for worker in workers:
+        worker.join()
+
+
+def _prefetch_dsp():
+    stop = threading.Event()
+    runtime = APP_DIR / "runtime"
+    if is_windows() and Path(sys.executable).parent == runtime:
+        root = runtime / "Lib" / "site-packages" / "scipy"
+        try:
+            if root.is_dir() and root.resolve() == root:
+                threading.Thread(target=_warm_dsp, args=(root, stop), daemon=True).start()
+        except (OSError, RuntimeError):
+            stop.set()
+    return stop
+
+
 def main():
+    _startup("imports")
     n = load_env()
     prepend_bin_to_path()
     if n:
@@ -768,7 +917,10 @@ def main():
     if args.no_mt and args.only_mt:
         ap.error("--no-mt 与 --only-mt 不能同时使用")
 
+    priming = threading.Event() if args.only_mt else _prefetch_dsp()
     hw = detect()
+    _startup("hardware")
+    server = ""
     rec = hw.recommend(quality_first=args.quality_first)
     if args.tier != "auto":
         rec["tier"] = args.tier
@@ -797,13 +949,14 @@ def main():
         print(f"\n[mt]    {server}\n[model] {gguf}", flush=True)
 
     env = build_env(args, xasr.DEFAULT, gpu=hw.has_nvidia)
-    configure_mt_model(env, gguf)
     if env["ASR_MODEL"] not in xasr.MODELS:
         env["ASR_MODEL"] = xasr.DEFAULT
     env.update(ASR_LANG="auto", ASR_DEVICE="cpu", ASR_REFINE="0", REFINE_TIER="none", REFINE_URL="")
     env.setdefault("FAST_LIVE", "1")
-    if not args.only_mt:
-        xasr.ensure(model_dir(), env["ASR_MODEL"])
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if is_windows() else 0
+    # --replace releases old GPU allocations before sampling available memory.
+    layers = _prepare_models(env, gguf, "" if args.replace else server,
+                             rec["tier"], flags, need_sub=not args.only_mt)
     print(
         f"[cfg]  ASR_MODEL={env['ASR_MODEL']} | ASR_LANG={env['ASR_LANG']} | TARGET_LANG={env['TARGET_LANG']}",
         flush=True,
@@ -821,96 +974,88 @@ def main():
         need_sub=not args.only_mt,
         replace=args.replace,
     )
+    _startup("ports")
+    if args.replace and not args.no_mt:
+        layers = probe_layers(server, rec["tier"], flags)
+        _startup("probe")
     children: list[subprocess.Popen] = []
-    flags = subprocess.CREATE_NO_WINDOW if is_windows() else 0  # type: ignore[attr-defined]
     stop_heartbeat = threading.Event()
-
     try:
         if not args.no_mt:
             mt_model_arg, mt_cwd = llama_model_launch_args(gguf)
-            layers = probe_layers(server, rec["tier"], flags)
-            env["MT_ACCELERATION"] = "Vulkan" if layers else "CPU"
-            cmd = [server, "-m", mt_model_arg, "--host", "127.0.0.1", "--port", str(mt_port),
-                   "-ngl", str(layers), *mt_generation_args(env)]
-            for attempt in range(2):
+        while True:
+            services = {}
+            if not args.no_mt:
+                env["MT_ACCELERATION"] = "Vulkan" if layers else "CPU"
+                cmd = [server, "-m", mt_model_arg, "--host", "127.0.0.1", "--port", str(mt_port),
+                       "-ngl", str(layers), *mt_generation_args(env)]
                 mt = subprocess.Popen(cmd, cwd=str(mt_cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                       env=env, creationflags=flags)
                 children.append(mt)
                 record_managed_pids([os.getpid(), *(c.pid for c in children)])
+                _startup("mt_started")
                 threading.Thread(target=stream, args=(mt, "mt"), daemon=True).start()
-                print(f"[wait] MT engine on :{mt_port} ...", flush=True)
-                if wait_health(f"http://127.0.0.1:{mt_port}/health", mt, args.wait):
-                    break
-                if not layers or attempt:
-                    print("[error] MT engine failed to become healthy.", flush=True)
-                    raise SystemExit(3)
-                if mt.poll() is None:
-                    mt.kill()
-                    mt.wait(timeout=5)
-                children.remove(mt)
-                cmd[cmd.index("-ngl") + 1] = "0"
-                env["MT_ACCELERATION"] = "CPU"
-                print("[mt] Vulkan startup failed, retrying on CPU", flush=True)
-            print("[ok]   MT engine ready", flush=True)
+                services["mt"] = (mt, f"http://127.0.0.1:{mt_port}/health")
+                _emit(f"[wait] MT engine on :{mt_port} ...")
 
-        if not args.only_mt:
-            asr_model = env["ASR_MODEL"]
-            asr_cached = True
-            sub_timeout = args.wait
-            print(f"[asr] X-ASR {asr_model} · CPU · 中英流式识别", flush=True)
-            tracker = StageTracker()
-            sub = subprocess.Popen([sys.executable, "-B", "-u", "03_server.py"], cwd=APP_DIR,
-                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   env=env, creationflags=flags)
-            children.append(sub)
-            record_managed_pids([os.getpid(), *(c.pid for c in children)])
-            threading.Thread(target=stream, args=(sub, "asr", tracker), daemon=True).start()
-            mode_note = "" if asr_cached else f"（首次下载模式，最长等待 {sub_timeout}s）"
-            print(f"[wait] subtitle service on :{sub_port} ... {mode_note}".rstrip(), flush=True)
+            if not args.only_mt:
+                _emit(f"[asr] X-ASR {env['ASR_MODEL']} · CPU · 中英流式识别")
+                tracker = StageTracker()
+                sub = subprocess.Popen([sys.executable, "-B", "-u", "03_server.py"], cwd=APP_DIR,
+                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                       env=env, creationflags=flags)
+                children.append(sub)
+                record_managed_pids([os.getpid(), *(c.pid for c in children)])
+                _startup("sub_started")
+                threading.Thread(target=stream, args=(sub, "asr", tracker), daemon=True).start()
+                services["sub"] = (sub, f"http://{probe_host}:{sub_port}/health")
+                _emit(f"[wait] subtitle service on :{sub_port} ...")
+                stop_heartbeat = threading.Event()
+                threading.Thread(
+                    target=heartbeat, daemon=True,
+                    args=(stop_heartbeat, lambda t=tracker: STAGE_HEARTBEAT_MESSAGES[t.get()]),
+                    kwargs={"interval": ASR_HEARTBEAT_INTERVAL},
+                ).start()
 
-            def _hb_msg() -> str:
-                stage = tracker.get()
-                if not asr_cached and stage == STAGE_START:
-                    return ASR_HEARTBEAT_MESSAGE
-                return STAGE_HEARTBEAT_MESSAGES.get(stage, ASR_HEARTBEAT_MESSAGE)
-
-            threading.Thread(target=heartbeat,
-                             args=(stop_heartbeat, _hb_msg),
-                             kwargs={"interval": ASR_HEARTBEAT_INTERVAL}, daemon=True).start()
-            healthy = wait_health(f"http://{probe_host}:{sub_port}/health", sub, sub_timeout)
+            failed = _wait_services(services, args.wait)
             stop_heartbeat.set()
-            if not healthy:
-                print("[error] subtitle service failed to become healthy.", flush=True)
+            if failed is None:
+                break
+            if failed == "sub":
+                _emit("[error] subtitle service failed to become healthy.")
                 raise SystemExit(4)
-            print(SUB_READY_NOTE, flush=True)
+            if not layers:
+                _emit("[error] MT engine failed to become healthy.")
+                raise SystemExit(3)
 
+            # Both children inherit MT_ACCELERATION. Restart this batch only,
+            # so a Vulkan fallback cannot leave stale health/latency metadata.
+            _startup("fallback")
+            _emit("[mt] Vulkan startup failed, retrying on CPU")
+            _stop_children(children)
+            children.clear()
+            layers = 0
+
+        priming.set()
+        _startup("ready")
         if args.only_mt:
-            print("\n=== MT ONLY READY ===\nCtrl-C to stop.", flush=True)
+            _emit("\n=== MT ONLY READY ===\nCtrl-C to stop.")
         else:
-            print(f"\n=== READY ===\nOpen http://localhost:{sub_port}/subtitle\n"
-                  "Ctrl-C to stop all services.", flush=True)
+            _emit(f"\n=== READY ===\nOpen http://localhost:{sub_port}/subtitle\n"
+                  "Ctrl-C to stop all services.")
         while children and all(c.poll() is None for c in children):
             time.sleep(0.5)
     except KeyboardInterrupt:
-        print("\n[stop] shutting down ...", flush=True)
+        _emit("\n[stop] shutting down ...")
     finally:
+        priming.set()
         stop_heartbeat.set()
-        for c in children:
-            if c.poll() is None:
-                if is_windows():
-                    _kill_pid_tree(c.pid)
-                else:
-                    c.terminate()
-        for c in children:
-            try:
-                c.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                c.kill()
+        _stop_children(children)
         try:
             managed_pids_file().unlink(missing_ok=True)
         except OSError:
             pass
-        print("[stop] all services stopped.", flush=True)
+        _emit("[stop] all services stopped.")
 
 
 if __name__ == "__main__":

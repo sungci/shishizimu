@@ -1,4 +1,5 @@
 """Browser-only, opt-in diagnostics must not enter the PCM queue."""
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -39,7 +40,23 @@ class BrowserStats(unittest.IsolatedAsyncioTestCase):
                 frames[1:1] = [{"type":"websocket.receive", "text": t} for t in (
                     "should never be logged", "c:9999999999999999:1", "c:44:-1", "c:128:350")]
                 ws.receive.side_effect = frames
-                await srv.websocket_endpoint(ws)
+                # Production close deliberately bounds its wait at 250 ms. Hardware
+                # counter initialization may outlive that budget on busy machines.
+                # Wait for this session's actual writer before reading the file
+                # or starting another session that appends to the same path.
+                workers = []
+                close = srv.latency.LatencyTrace.close
+
+                def observe_close(trace):
+                    if trace._worker is not None:
+                        workers.append(trace._worker)
+                    close(trace)
+
+                with patch.object(srv.latency.LatencyTrace, "close", observe_close):
+                    await srv.websocket_endpoint(ws)
+                for worker in workers:
+                    await asyncio.to_thread(worker.join, 5)
+                    self.assertFalse(worker.is_alive(), "diagnostic writer did not finish")
                 messages = [item.args[0] for item in ws.send_json.await_args_list]
                 self.assertEqual(bool(messages[0].get("capture_stats")), expected)
                 self.assertEqual(messages[-1]["type"], "ready_to_stop")

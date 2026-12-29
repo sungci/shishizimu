@@ -3,7 +3,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 from tests._bootstrap import ROOT, complete_hf_snapshot
@@ -188,14 +187,15 @@ class TestDesktopAppHelpers(unittest.TestCase):
     def test_desktop_agent_command_is_accepted_by_audio_agent(self):
         from audio_agent import parse_args
 
-        app = SimpleNamespace(
-            _audio_source="agent_mix", _agent_proc=None, _sub_port=18000,
-            install_dir=ROOT, _resolve_target_python=lambda: sys.executable,
-            _service_env=lambda: {},
-        )
-        with mock.patch.object(desktop_app.subprocess, "Popen") as launch, \
+        with mock.patch.object(desktop_app, "load_portable_config", return_value=None):
+            app = desktop_app.DesktopApp(initial_dir=ROOT)
+        app._sub_port = 18000
+        with mock.patch.object(app, "_resolve_target_python", return_value=sys.executable), \
+             mock.patch.object(app, "_service_env", return_value={}), \
+             mock.patch.object(app, "_diag"), \
+             mock.patch.object(desktop_app.subprocess, "Popen") as launch, \
              mock.patch.object(desktop_app.threading, "Thread"):
-            desktop_app.DesktopApp._start_agent_if_needed(app)
+            app._start_agent_if_needed()
         command = launch.call_args.args[0]
         script = next(i for i, item in enumerate(command) if Path(item).name == "audio_agent.py")
         with mock.patch.object(sys, "argv", command[script:]):

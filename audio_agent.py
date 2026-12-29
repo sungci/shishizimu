@@ -622,6 +622,7 @@ async def run(args):
 def parse_args():
     p = argparse.ArgumentParser(description="Hy MT3 字幕本地音频采集代理（WASAPI 环回）")
     p.add_argument("--managed", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--prewarm", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--source", choices=["system", "mic", "mix"], default="mix",
                    help="system=系统输出(对方声音)；mic=麦克风；mix=两者混音（默认）")
     p.add_argument("--url", default="ws://127.0.0.1:8000/asr", help="字幕服务 WebSocket 地址")
@@ -652,8 +653,31 @@ def platform_notice(source: str):
               "用 pactl list short sources 查名字，再用 --speaker <monitor源名> 指定。", flush=True)
 
 
+def _await_capture(args, stream):
+    """Prepare imports only. The controller supplies the final local port on start."""
+    ensure_deps()
+    # websockets resolves the client lazily. Importing it never opens a socket.
+    getattr(websockets, "connect")
+    from core import latency
+    print("=== AUDIO PREPARED ===", flush=True)
+    line = stream.readline(16)
+    if not line:
+        return False
+    port = line[6:-1]
+    if not (line.startswith(b"START ") and line.endswith(b"\n") and port.isdigit()
+            and 1 <= int(port) <= 65535):
+        raise SystemExit("无效的本地收音指令")
+    args.url = f"ws://127.0.0.1:{int(port)}/asr?mode=full"
+    return True
+
+
 def main():
     args = parse_args()
+    if args.prewarm:
+        if not args.managed or args.list_devices or sys.platform != "win32":
+            raise SystemExit("仅支持 Windows 桌面托管预热")
+        if not _await_capture(args, sys.stdin.buffer):
+            return
     if args.list_devices:
         ensure_deps(need_ws=False)
         list_devices()
@@ -662,7 +686,8 @@ def main():
     if args.rate != 16000:
         print("[警告] 服务端要求 16 kHz，已强制使用 16000", flush=True)
         args.rate = 16000
-    ensure_deps(need_ws=True)
+    if not args.prewarm:
+        ensure_deps(need_ws=True)
     try:
         asyncio.run(run(args))
     except KeyboardInterrupt:

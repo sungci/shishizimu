@@ -1,0 +1,48 @@
+rail|context|+|clearance|净空/限界/净高/净距/间隙/净空高度/通过高度/可用高度|清关/清仓/许可证明|The clearance beneath the old stone arch is too small.|We surveyed the railway bridges before introducing taller freight wagons.
+rail|context|-|clearance|清仓/促销/甩卖/打折/大减价/特卖|限界/轨距/净空/净高|I found these winter boots at a clearance sale.|The new railway bridge leaves plenty of room for taller trains.
+rail|sense|+|platform/platforms|站台/月台/乘车台|地台/操作系统/演讲台|Passengers for the airport train should wait on the eastern platform.
+rail|sense|-|platform|舞台/平台/台子/台上/台座/台面/高台|铁路站台/火车站台/乘车站台/月台|The drummer stood on a raised platform behind the other musicians.
+rail|phrase|+|axle counter/axle counters|计轴器/计轴设备/计轴装置/计轴系统/轴计数器/车轴计数器/轮轴计数器/轴数计数器|柜台/收银台|An axle counter detects trains entering the tunnel.
+rail|phrase|-|counter|柜台/台面/吧台/桌面/前台|计轴器/计轴装置/计数器/轮轴|Someone left a pair of glasses on the bakery counter.
+rail|sense|+|crossing/level crossing|平交道口/道口/平面交叉/平交口/平交路口/铁路交叉口/平交道/铁路平交|过街天桥/人行横道|The gates at the level crossing close before a train arrives.
+rail|sense|-|crossing|穿越/渡/横跨/过河/横越|铁路道口/平交道口/平面交叉/平交口|The river crossing by canoe took nearly two hours.
+traffic|context|+|volume|交通量/流量/车流/通行量/车量/车辆数/车次|音量/容积/体积|The volume almost doubles in the evening peak.|A roadside camera counts vehicles entering the city from the north.
+traffic|context|-|volume|音量/声音/声量/音响|交通量/交通流量/车流量/通行量|Turn down the volume on the radio so the baby can sleep.|We spent the afternoon counting vehicles at a busy intersection.
+traffic|sense|+|lane/lanes|车道/行车道/行驶道/行车线|泳道/球道|The outside lane is reserved for buses during the morning commute.
+traffic|sense|-|lane/lanes|球道/保龄球道/滚道/道上/赛道|车道/行车道/公交专用道|The bowling alley has a special lane for younger children.
+traffic|phrase|+|pedestrian refuge island/refuge island|安全岛/行人岛/过街岛/避难岛/庇护岛/行人避让岛/避让岛/等候岛/等待岛/避护岛|度假岛/避难所岛|A pedestrian refuge island divides the two halves of the crossing.
+traffic|phrase|-|island|岛屿/岛/海岛|安全岛/行人岛/过街岛/避让岛|A ferry takes visitors to a quiet island every afternoon.
+traffic|sense|+|grade|坡度/纵坡/上坡/坡道/坡比/坡率/坡降|成绩/年级/品级|The highway climbs a steep grade just beyond the toll plaza.
+traffic|sense|-|grade|分数/成绩/等级/评分/得分/高分/好分|纵坡/坡度/坡道/设计速度|The student earned a better grade on the second history exam.
+ict|context|+|host|主机/宿主机/服务器/宿主|主持人/东道主/晚会主人|Each host needs a separate address.|We are connecting several virtual machines to a private computer network.
+ict|context|-|host|主持/主人/东道主/招待/宴会主办|主机/服务器/宿主机|The host served homemade bread to the dinner guests.|We finished connecting the computers to a private network.
+ict|sense|+|bridge/bridges|网桥/桥接器/桥接设备/网络桥/桥接|桥梁施工/公路桥/桥墩|A network bridge forwards frames between two local networks.
+ict|sense|-|bridge|桥/桥梁/石桥|网桥/桥接器/网络桥/交换机|People often stop to take photographs on the stone bridge.
+ict|phrase|+|network address translation/address translation|网络地址转换/地址转换/地址转译/网络地址翻译/NAT/地址映射|文版翻译/译文|The gateway uses network address translation for outgoing connections.
+ict|phrase|-|translation|翻译/译文/译本/译作/译稿|地址转换/地址转译/网络地址/地址映射|The French translation of her novel won a literary prize.
+ict|context|+|channel/channels|信道/通道/射频频道/无线频道/无线电频道|电视节目/电视台|The channel is shared by several nearby devices.|Our wireless network is experiencing radio interference.
+ict|context|-|channel/channels|频道/电视台/台/节目|无线信道/射频信道/网络通道/无线接入|The cooking channel shows a new recipe every Friday.|Several devices are competing for the same wireless channel.
+civil|context|+|foundation/foundations|地基/基础/地基基础/基底/基座|基金会/粉底|The foundation must reach the firm soil below.|The structural engineer inspected cracks near the base of the building.
+civil|context|-|foundation|基金会/慈善机构/基金/组织|地基/基础工程/桩基/建筑基础|The foundation awards scholarships to talented musicians.|A structural engineer inspected the concrete under the new building.
+civil|sense|+|column/columns|柱/立柱/柱子|专栏/栏目/纵栏|Steel columns support the concrete roof above the entrance.
+civil|sense|-|column|专栏/栏目/评论/文章|钢柱/结构柱/立柱/混凝土柱/柱子|My aunt writes a weekly gardening column for the newspaper.
+civil|phrase|+|glass curtain wall/curtain wall|玻璃幕墙/玻璃帷幕墙/玻璃外墙/玻璃帷幕/幕墙|窗帘墙纸/玻璃窗帘|A glass curtain wall covers the south side of the office tower.
+civil|phrase|-|curtain/curtains|窗帘/帘子/帘布/布帘|玻璃幕墙/建筑幕墙/帷幕墙|Please close the living room curtains before we watch the movie.
+civil|sense|+|duct/ducts|风管/风道/通风管/通风道/送风管/气管/空气管道/通风管道|泪管/胆管|Fresh air enters the lecture hall through these ventilation ducts.
+civil|sense|-|duct/ducts|泪管/泪道/鼻泪管/泪腺/泪液管|风管/风道/通风管/通风道|The eye doctor explained how a tear duct works.
+business|context|+|balance|余款/余额/尾款/剩余款/剩余金额/未付金额/结余/未付款/差额|平衡能力/平衡感/收支平衡|The balance is due on the last day of June.|The buyer has already paid a deposit on the order.
+business|context|-|balance|平衡/站稳/稳定/稳住|尾款/余款/余额/收支平衡|The young dancer lost her balance during a difficult turn.|The buyer made the first payment under the contract.
+business|sense|+|party/parties|双方/当事人/缔约方/一方/任一方/各方/合同方/当事方|聚会/派对/宴会|Either party may cancel the contract with written notice.
+business|sense|-|party|聚会/派对/宴会/舞会/晚会/生日会/庆祝会|合同方/当事人/缔约方/合同双方|Everyone brought a small gift to the birthday party.
+business|phrase|+|customs clearance|清关/通关/海关放行/海关手续/结关/报关|净空/清仓/限界|Customs clearance delayed the delivery of our imported equipment.
+business|phrase|-|clearance|净空/净高/间隙/高度/空间/余量/距离|清关/通关/报关/结关/海关手续|Our garage door needs more clearance above the car.
+business|sense|+|interest/interest rate|利率/利息/贷款利率|兴趣爱好/关注度|The bank offered a lower interest rate on the business loan.
+business|sense|-|interest|兴趣/爱好/热情/感兴趣/喜爱|利息/利率/权益|A trip to the hills sparked her interest in bird watching.
+ai|context|+|layer/layers|层/网络层/模型层/神经层|地层/衣物/衣服|Only the last layer receives an update.|We are training a neural network to classify handwritten numbers.
+ai|context|-|layer/layers|层/衣服/衣物/件/外套|神经网络/网络层/隐藏层/模型层|Wear an extra layer of clothing when the weather gets cold.|Our neural network has several hidden layers.
+ai|sense|+|context window|上下文窗口/上下文长度/上下文视窗/上下文范围/语境窗口/上下文容量|玻璃窗/窗户|The context window limits how much text the language model can process.
+ai|sense|-|window|窗户/窗子/窗/窗口|上下文窗口/上下文长度/语境窗口|A bird landed on the open window above the kitchen sink.
+ai|phrase|+|attention mechanism/attention mechanisms|注意力机制/关注机制/注意机制/注意力模块|注意事项/注意力障碍|The attention mechanism links words that appear far apart in a sentence.
+ai|phrase|-|attention|注意/关注/留心/专心/用心/专注|注意力机制/注意力权重/注意力模块|The audience paid close attention to the final piano solo.
+ai|context|+|batch/batches|批次/批量/批/样本批/一组样本|烘焙/面团/一炉|Every batch contains sixty four examples.|The training data has been shuffled before the next pass.
+ai|context|-|batch|一批/一炉/一盘/一锅/一份/一组/批/炉|训练样本/训练批次/批量推理/样本批|The first batch of cookies came out of the oven.|The model processed hundreds of training examples in small batches.

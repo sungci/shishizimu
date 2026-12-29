@@ -1,0 +1,471 @@
+# @categories: enabled
+# @name: ICT技术
+# ICT技术 · 中英文术语。按 Tab 划分主词、首选译名、专业、中文别名、英文别名与匹配保护。
+
+# --- 网络架构与协议 ---
+信息技术	information technology (IT)	网络架构与协议
+通信技术	communication technology	网络架构与协议
+信息系统	information system	网络架构与协议
+信息化建设	IT infrastructure development	网络架构与协议
+无线网络	wireless network	网络架构与协议
+网络设备	network equipment	网络架构与协议
+网络管理	network management	网络架构与协议
+网络连接	network connection	网络架构与协议
+网络性能	network performance	网络架构与协议
+网络监控	network monitoring	网络架构与协议
+协议栈	protocol stack	网络架构与协议
+网络协议	network protocol	网络架构与协议
+开放系统互连模型	Open Systems Interconnection model	网络架构与协议		OSI model
+传输层	transport layer	网络架构与协议
+应用层	application layer	网络架构与协议
+数据链路层	data link layer	网络架构与协议
+物理层	physical layer	网络架构与协议
+网络层	network layer	网络架构与协议
+信息与通信技术	information and communications technology (ICT)	网络架构与协议	信息通信技术	information and communication technology
+计算机网络	computer network	网络架构与协议
+网络架构	network architecture	网络架构与协议
+网络拓扑	network topology	网络架构与协议
+星形拓扑	star topology	网络架构与协议
+环形拓扑	ring topology	网络架构与协议
+网状拓扑	mesh topology	网络架构与协议
+总线型拓扑	bus topology	网络架构与协议
+局域网	local area network (LAN)	网络架构与协议
+广域网	wide area network (WAN)	网络架构与协议
+城域网	metropolitan area network (MAN)	网络架构与协议
+无线局域网	wireless local area network (WLAN)	网络架构与协议
+虚拟局域网	virtual local area network (VLAN)	网络架构与协议
+虚拟专用网	virtual private network (VPN)	网络架构与协议
+软件定义网络	software-defined networking (SDN)	网络架构与协议
+网络功能虚拟化	network functions virtualization (NFV)	网络架构与协议
+以太网	Ethernet	网络架构与协议
+千兆以太网	Gigabit Ethernet	网络架构与协议
+万兆以太网	10 Gigabit Ethernet	网络架构与协议
+以太网供电	power over Ethernet	网络架构与协议		PoE
+链路聚合	link aggregation	网络架构与协议
+生成树协议	Spanning Tree Protocol (STP)	网络架构与协议
+网络交换机	network switch	网络架构与协议		Ethernet switch|switch
+网络端口	network port	网络架构与协议		port|TCP port|UDP port
+交换机端口	switch port	网络架构与协议		Ethernet switch port|network switch port
+二层交换机	layer 2 switch	网络架构与协议		layer two switch
+三层交换机	layer 3 switch	网络架构与协议		layer three switch
+核心交换机	core switch	网络架构与协议
+接入交换机	access switch	网络架构与协议
+汇聚交换机	aggregation switch	网络架构与协议
+骨干网	backbone network	网络架构与协议	主干网
+接入网	access network	网络架构与协议
+核心网	core network	网络架构与协议
+边缘路由器	edge router	网络架构与协议
+路由器	router	网络架构与协议
+默认网关	default gateway	网络架构与协议
+路由表	routing table	网络架构与协议
+静态路由	static routing	网络架构与协议
+动态路由	dynamic routing	网络架构与协议
+路由协议	routing protocol	网络架构与协议
+边界网关协议	Border Gateway Protocol (BGP)	网络架构与协议
+开放式最短路径优先	Open Shortest Path First (OSPF)	网络架构与协议
+中间系统到中间系统协议	Intermediate System to Intermediate System (IS-IS)	网络架构与协议
+互联网协议	Internet Protocol (IP)	网络架构与协议	网际协议
+传输控制协议	Transmission Control Protocol (TCP)	网络架构与协议
+用户数据报协议	User Datagram Protocol (UDP)	网络架构与协议
+地址解析协议	Address Resolution Protocol (ARP)	网络架构与协议
+互联网控制消息协议	Internet Control Message Protocol (ICMP)	网络架构与协议
+域名系统	Domain Name System (DNS)	网络架构与协议
+动态主机配置协议	Dynamic Host Configuration Protocol (DHCP)	网络架构与协议
+简单网络管理协议	Simple Network Management Protocol (SNMP)	网络架构与协议
+网络时间协议	Network Time Protocol (NTP)	网络架构与协议
+网络地址转换	network address translation (NAT)	网络架构与协议
+IP地址	IP address	网络架构与协议
+公有IP地址	public IP address	网络架构与协议	公网地址
+私有IP地址	private IP address	网络架构与协议	私网地址
+子网掩码	subnet mask	网络架构与协议
+媒体访问控制地址	media access control address	网络架构与协议	MAC地址	MAC address
+无类别域间路由	Classless Inter-Domain Routing (CIDR)	网络架构与协议
+统一资源定位符	uniform resource locator (URL)	网络架构与协议
+超文本传输协议	Hypertext Transfer Protocol (HTTP)	网络架构与协议
+超文本传输安全协议	Hypertext Transfer Protocol Secure (HTTPS)	网络架构与协议	安全超文本传输协议
+网络带宽	network bandwidth	网络架构与协议
+吞吐量	throughput	网络架构与协议
+往返时延	round-trip time (RTT)	网络架构与协议	往返时间
+网络时延	network latency	网络架构与协议	网络延迟
+丢包率	packet loss rate	网络架构与协议		packet drop rate
+丢包	packet loss	网络架构与协议		packet drop
+传输时延	transmission delay	网络架构与协议
+时延抖动	delay variation	网络架构与协议		packet delay variation
+服务质量	quality of service	网络架构与协议		QoS
+网络拥塞	network congestion	网络架构与协议
+流量整形	traffic shaping	网络架构与协议
+数据帧	data frame	网络架构与协议
+数据包	data packet	网络架构与协议	数据分组	packet
+多协议标签交换	Multiprotocol Label Switching (MPLS)	网络架构与协议
+
+# --- 移动通信与无线接入 ---
+移动通信	mobile communications	移动通信与无线接入
+无线通信	wireless communication	移动通信与无线接入
+卫星通信	satellite communication	移动通信与无线接入
+蜂窝网络	cellular network	移动通信与无线接入
+第四代移动通信	fourth-generation mobile communications	移动通信与无线接入	4G通信	4G
+第五代移动通信	fifth-generation mobile communications	移动通信与无线接入	5G通信	5G
+长期演进	Long Term Evolution (LTE)	移动通信与无线接入
+第五代移动通信新空口	5G New Radio	移动通信与无线接入	5G新空口	5G NR
+无线接入网	radio access network (RAN)	移动通信与无线接入
+无线接入点	wireless access point	移动通信与无线接入		WiFi access point|Wi-Fi access point|access point
+无线控制器	wireless controller	移动通信与无线接入
+蜂窝基站	base station	移动通信与无线接入	无线基站
+基站控制器	base station controller (BSC)	移动通信与无线接入
+移动交换中心	mobile switching center (MSC)	移动通信与无线接入
+用户设备	user equipment (UE)	移动通信与无线接入
+用户识别模块	subscriber identity module (SIM)	移动通信与无线接入	用户身份识别卡
+国际移动用户识别码	international mobile subscriber identity (IMSI)	移动通信与无线接入
+物联网	Internet of Things	移动通信与无线接入		IoT
+窄带物联网	narrowband Internet of Things	移动通信与无线接入		NB-IoT
+低功耗广域网	low-power wide-area network (LPWAN)	移动通信与无线接入
+独立组网	standalone deployment (SA)	移动通信与无线接入
+非独立组网	non-standalone deployment (NSA)	移动通信与无线接入
+网络切片	network slicing	移动通信与无线接入
+覆盖范围	coverage area	移动通信与无线接入
+无线覆盖	radio coverage	移动通信与无线接入
+小区切换	handover	移动通信与无线接入		handoff	ambiguous
+小区重选	cell reselection	移动通信与无线接入
+上行链路	uplink	移动通信与无线接入
+下行链路	downlink	移动通信与无线接入
+载波聚合	carrier aggregation	移动通信与无线接入
+载波频率	carrier frequency	移动通信与无线接入
+无线信道	wireless channel	移动通信与无线接入		channel
+信道带宽	channel bandwidth	移动通信与无线接入
+接收灵敏度	receiver sensitivity	移动通信与无线接入
+发射功率	transmit power	移动通信与无线接入
+信号强度	signal strength	移动通信与无线接入
+信噪比	signal-to-noise ratio (SNR)	移动通信与无线接入
+信干噪比	signal-to-interference-plus-noise ratio (SINR)	移动通信与无线接入
+多输入多输出	multiple-input multiple-output (MIMO)	移动通信与无线接入
+大规模多输入多输出	massive MIMO	移动通信与无线接入
+波束赋形	beamforming	移动通信与无线接入	波束成形
+射频前端	radio frequency front end	移动通信与无线接入		RF front end
+频谱效率	spectral efficiency	移动通信与无线接入
+频分双工	frequency-division duplex (FDD)	移动通信与无线接入
+时分双工	time-division duplex (TDD)	移动通信与无线接入
+正交频分复用	orthogonal frequency-division multiplexing (OFDM)	移动通信与无线接入
+码分多址	code-division multiple access (CDMA)	移动通信与无线接入
+跳频技术	frequency hopping	移动通信与无线接入
+全向天线	omnidirectional antenna	移动通信与无线接入
+定向天线	Directional antenna	移动通信与无线接入
+扇形天线	sector antenna	移动通信与无线接入		fan antenna
+偶极天线	dipole antenna	移动通信与无线接入
+天线增益	antenna gain	移动通信与无线接入
+链路预算	link budget	移动通信与无线接入
+路径损耗	path loss	移动通信与无线接入
+多径衰落	multipath fading	移动通信与无线接入
+自由空间路径损耗	free-space path loss	移动通信与无线接入
+同频干扰	co-channel interference	移动通信与无线接入
+邻道干扰	adjacent-channel interference	移动通信与无线接入
+电磁兼容性	electromagnetic compatibility (EMC)	移动通信与无线接入
+电磁干扰	electromagnetic interference (EMI)	移动通信与无线接入
+射频识别	radio-frequency identification (RFID)	移动通信与无线接入
+
+# --- 光通信与传输 ---
+光纤通信	optical fiber communication	光通信与传输		optical fibre communication
+光纤传输	optical fiber transmission	光通信与传输
+光传输系统	optical transmission system	光通信与传输
+单模光纤	single-mode fiber (SMF)	光通信与传输		single-mode fibre
+多模光纤	multimode fiber (MMF)	光通信与传输		multimode fibre
+光纤接入网	Optical Access Network (OAN)	光通信与传输
+光纤到户	fiber to the home (FTTH)	光通信与传输	光纤到家庭	fibre to the home
+光纤到楼	fiber to the building (FTTB)	光通信与传输	光纤到大楼
+光纤到路边	fiber to the curb (FTTC)	光通信与传输
+无源光网络	passive optical network (PON)	光通信与传输	无源光网
+千兆无源光网络	gigabit-capable passive optical network (GPON)	光通信与传输
+光线路终端	optical line terminal (OLT)	光通信与传输
+光网络单元	optical network unit (ONU)	光通信与传输
+光网络终端	optical network terminal (ONT)	光通信与传输
+光分配网络	optical distribution network (ODN)	光通信与传输
+光纤配线架	optical distribution frame (ODF)	光通信与传输
+光分路器	optical splitter	光通信与传输
+光模块	optical transceiver	光通信与传输		optical module
+光时域反射仪	optical time-domain reflectometer (OTDR)	光通信与传输
+光功率计	optical power meter	光通信与传输
+光纤熔接机	fusion splicer	光通信与传输
+光缆接头	optical fiber cable joint	光通信与传输
+光纤接续损耗	optical fiber splice loss	光通信与传输
+插入损耗	insertion loss	光通信与传输
+回波损耗	return loss	光通信与传输
+光纤衰减	optical fiber attenuation	光通信与传输
+光纤色散	fiber dispersion	光通信与传输
+光功率预算	optical power budget	光通信与传输
+光纤跳线	fiber patch cord	光通信与传输
+光缆线路	fiber-optic cable line	光通信与传输
+光传送网	optical transport network (OTN)	光通信与传输
+波分复用	wavelength-division multiplexing (WDM)	光通信与传输
+密集波分复用	dense wavelength-division multiplexing (DWDM)	光通信与传输
+粗波分复用	coarse wavelength-division multiplexing (CWDM)	光通信与传输
+时分复用	time-division multiplexing (TDM)	光通信与传输
+频分复用	frequency-division multiplexing (FDM)	光通信与传输
+同步数字体系	synchronous digital hierarchy (SDH)	光通信与传输
+准同步数字体系	plesiochronous digital hierarchy (PDH)	光通信与传输	准同步数字系列
+光分插复用器	optical add-drop multiplexer (OADM)	光通信与传输
+数字交叉连接	digital cross-connect	光通信与传输
+双绞线	twisted pair cable	光通信与传输
+屏蔽双绞线	shielded twisted pair cable	光通信与传输
+非屏蔽双绞线	unshielded twisted pair cable	光通信与传输
+同轴电缆	coaxial cable	光通信与传输
+综合布线系统	structured cabling system	光通信与传输
+全双工传输	full-duplex transmission	光通信与传输
+半双工传输	half-duplex transmission	光通信与传输
+单工传输	simplex transmission	光通信与传输
+同步传输	synchronous transmission	光通信与传输
+异步传输	asynchronous transmission	光通信与传输
+串行传输	serial transmission	光通信与传输
+并行传输	parallel transmission	光通信与传输
+误码率	bit error rate (BER)	光通信与传输		bit error ratio
+信道容量	channel capacity	光通信与传输
+传输损耗	transmission loss	光通信与传输		attenuation
+
+# --- 数据中心与云计算 ---
+机房建设	equipment room construction	数据中心与云计算
+机房布置	equipment room layout	数据中心与云计算
+通信机房	telecommunications equipment room	数据中心与云计算
+云基础设施	cloud infrastructure	数据中心与云计算
+服务器机柜	server rack	数据中心与云计算
+主机服务器	host server	数据中心与云计算
+域名解析	domain name resolution	数据中心与云计算
+容器集群	container cluster	数据中心与云计算
+应用网关	application gateway	数据中心与云计算
+服务网格	service mesh	数据中心与云计算
+备份策略	backup strategy	数据中心与云计算
+数据中心	data center	数据中心与云计算		data centre
+互联网数据中心	Internet data center (IDC)	数据中心与云计算
+云计算	cloud computing	数据中心与云计算
+公有云	public cloud	数据中心与云计算
+私有云	private cloud	数据中心与云计算
+混合云	hybrid cloud	数据中心与云计算
+多云架构	multi-cloud architecture	数据中心与云计算
+边缘计算	edge computing	数据中心与云计算
+云原生	cloud native	数据中心与云计算
+云服务提供商	cloud service provider (CSP)	数据中心与云计算
+基础设施即服务	infrastructure as a service	数据中心与云计算		IaaS
+平台即服务	platform as a service	数据中心与云计算		PaaS
+软件即服务	software as a service	数据中心与云计算		SaaS
+无服务器计算	serverless computing	数据中心与云计算
+弹性伸缩	autoscaling	数据中心与云计算	自动伸缩	auto scaling
+应用服务器	application server	数据中心与云计算
+虚拟机	virtual machine (VM)	数据中心与云计算
+服务器虚拟化	server virtualization	数据中心与云计算
+容器编排	container orchestration	数据中心与云计算
+容器镜像	container image	数据中心与云计算
+容器化	containerization	数据中心与云计算
+对象存储	object storage	数据中心与云计算
+块存储	block storage	数据中心与云计算
+文件存储	file storage	数据中心与云计算
+网络附加存储	network-attached storage (NAS)	数据中心与云计算
+存储区域网络	storage area network (SAN)	数据中心与云计算
+分布式存储	distributed storage	数据中心与云计算
+固态硬盘	solid-state drive (SSD)	数据中心与云计算
+内存带宽	memory bandwidth	数据中心与云计算
+中央处理器	central processing unit (CPU)	数据中心与云计算
+图形处理器	graphics processing unit (GPU)	数据中心与云计算
+高性能计算	high-performance computing (HPC)	数据中心与云计算
+服务器集群	server cluster	数据中心与云计算
+负载均衡	load balancing	数据中心与云计算
+负载均衡器	load balancer	数据中心与云计算
+故障转移	failover	数据中心与云计算
+高可用性	high availability (HA)	数据中心与云计算	高可用
+容错能力	fault tolerance	数据中心与云计算
+可用区	availability zone	数据中心与云计算
+异地容灾	geographically redundant disaster recovery	数据中心与云计算
+灾难恢复	disaster recovery (DR)	数据中心与云计算	灾备
+恢复时间目标	recovery time objective (RTO)	数据中心与云计算
+恢复点目标	recovery point objective (RPO)	数据中心与云计算
+机房环境监控	equipment room environmental monitoring	数据中心与云计算
+不间断电源	uninterruptible power supply (UPS)	数据中心与云计算
+配电单元	power distribution unit (PDU)	数据中心与云计算
+机架服务器	rack server	数据中心与云计算
+刀片服务器	blade server	数据中心与云计算
+液冷系统	liquid cooling system	数据中心与云计算
+电能利用效率	power usage effectiveness (PUE)	数据中心与云计算
+资源池化	resource pooling	数据中心与云计算
+资源调度	resource scheduling	数据中心与云计算
+虚拟私有云	virtual private cloud (VPC)	数据中心与云计算
+
+# --- 软件工程与应用 ---
+需求分析	requirements analysis	软件工程与应用
+需求规格说明书	requirements specification	软件工程与应用
+软件架构	software architecture	软件工程与应用
+系统集成	system integration	软件工程与应用
+系统接口	system interface	软件工程与应用
+应用程序接口	application programming interface (API)	软件工程与应用	应用编程接口|应用程序编程接口
+微服务架构	microservices architecture	软件工程与应用
+单体架构	monolithic architecture	软件工程与应用
+分布式系统	distributed system	软件工程与应用
+事件驱动架构	event-driven architecture	软件工程与应用
+消息队列	message queue	软件工程与应用
+服务注册	service registration	软件工程与应用
+服务发现	service discovery	软件工程与应用
+远程过程调用	remote procedure call (RPC)	软件工程与应用
+软件开发工具包	software development kit (SDK)	软件工程与应用
+集成开发环境	integrated development environment (IDE)	软件工程与应用
+面向对象编程	object-oriented programming (OOP)	软件工程与应用
+源代码	source code	软件工程与应用	源码
+代码审查	code review	软件工程与应用	代码评审
+版本控制	version control	软件工程与应用
+代码仓库	code repository	软件工程与应用
+合并请求	merge request	软件工程与应用
+拉取请求	pull request	软件工程与应用
+主干开发	trunk-based development	软件工程与应用
+持续集成	continuous integration (CI)	软件工程与应用
+持续交付	continuous delivery	软件工程与应用
+持续部署	continuous deployment	软件工程与应用
+构建流水线	build pipeline	软件工程与应用
+发布流水线	release pipeline	软件工程与应用
+灰度发布	canary release	软件工程与应用		canary deployment
+蓝绿部署	blue-green deployment	软件工程与应用
+版本回滚	version rollback	软件工程与应用
+前端开发	front-end development	软件工程与应用
+后端开发	back-end development	软件工程与应用
+用户界面	user interface (UI)	软件工程与应用
+用户体验	user experience (UX)	软件工程与应用
+交互设计	interaction design	软件工程与应用
+响应式布局	responsive layout	软件工程与应用
+单元测试	unit testing	软件工程与应用		unit test
+集成测试	integration testing	软件工程与应用
+端到端测试	end-to-end testing	软件工程与应用
+性能测试	performance testing	软件工程与应用
+回归测试	regression testing	软件工程与应用
+测试用例	test case	软件工程与应用
+自动化测试	automated testing	软件工程与应用
+用户验收测试	user acceptance testing (UAT)	软件工程与应用
+开发环境	development environment	软件工程与应用
+测试环境	test environment	软件工程与应用
+预发布环境	staging environment	软件工程与应用
+生产环境	production environment	软件工程与应用
+依赖管理	dependency management	软件工程与应用
+配置文件	configuration file	软件工程与应用
+环境变量	environment variable	软件工程与应用
+内存泄漏	memory leak	软件工程与应用
+垃圾回收	garbage collection (GC)	软件工程与应用
+并发控制	concurrency control	软件工程与应用
+线程池	thread pool	软件工程与应用
+缓存命中率	cache hit rate	软件工程与应用
+请求超时	request timeout	软件工程与应用
+指数退避	exponential backoff	软件工程与应用
+
+# --- 数据平台与治理 ---
+数据库	database	数据平台与治理
+关系型数据库	relational database	数据平台与治理	关系数据库
+数据库管理系统	database management system (DBMS)	数据平台与治理
+结构化查询语言	Structured Query Language (SQL)	数据平台与治理
+数据仓库	data warehouse	数据平台与治理
+数据湖	data lake	数据平台与治理
+数据集市	data mart	数据平台与治理
+元数据	metadata	数据平台与治理
+数据模型	data model	数据平台与治理
+数据字典	data dictionary	数据平台与治理
+数据源	data source	数据平台与治理
+数据管道	data pipeline	数据平台与治理
+数据接口	data interface	数据平台与治理
+数据治理	data governance	数据平台与治理
+数据质量	data quality	数据平台与治理
+主数据管理	master data management (MDM)	数据平台与治理
+数据血缘	data lineage	数据平台与治理
+数据清洗	data cleansing	数据平台与治理		data cleaning
+数据迁移	data migration	数据平台与治理
+数据同步	data synchronization	数据平台与治理
+数据复制	data replication	数据平台与治理
+数据一致性	data consistency	数据平台与治理
+最终一致性	eventual consistency	数据平台与治理
+数据可视化	data visualization	数据平台与治理
+商业智能	business intelligence (BI)	数据平台与治理
+实时分析	real-time analytics	数据平台与治理
+批处理	batch processing	数据平台与治理
+流处理	stream processing	数据平台与治理
+主键	primary key	数据平台与治理
+外键	foreign key	数据平台与治理
+唯一索引	unique index	数据平台与治理
+查询优化	query optimization	数据平台与治理
+执行计划	query execution plan	数据平台与治理
+事务隔离级别	transaction isolation level	数据平台与治理
+分布式事务	distributed transaction	数据平台与治理
+连接池	connection pool	数据平台与治理
+数据库分片	database sharding	数据平台与治理
+读写分离	read-write splitting	数据平台与治理
+增量备份	incremental backup	数据平台与治理
+全量备份	full backup	数据平台与治理
+数据恢复	data recovery	数据平台与治理
+
+# --- 安全与运维 ---
+网络安全	network security	安全与运维
+信息安全	information security	安全与运维
+数据安全	data security	安全与运维
+网络防火墙	network firewall	安全与运维
+访问控制	access control	安全与运维
+身份认证	authentication	安全与运维	身份验证
+身份与访问管理	identity and access management (IAM)	安全与运维
+多因素认证	multi-factor authentication (MFA)	安全与运维	多因子认证
+单点登录	single sign-on (SSO)	安全与运维
+基于角色的访问控制	role-based access control (RBAC)	安全与运维
+最小权限原则	principle of least privilege	安全与运维
+权限管理	permission management	安全与运维
+零信任架构	zero trust architecture (ZTA)	安全与运维
+数据保护	data protection	安全与运维
+网络隔离	network isolation	安全与运维
+安全审计	security audit	安全与运维
+审计日志	audit log	安全与运维
+安全事件	security incident	安全与运维
+安全策略	security policy	安全与运维
+安全基线	security baseline	安全与运维
+补丁管理	patch management	安全与运维
+终端安全	endpoint security	安全与运维
+数据脱敏	data masking	安全与运维
+静态数据加密	encryption at rest	安全与运维
+传输加密	encryption in transit	安全与运维
+数字证书	digital certificate	安全与运维
+证书颁发机构	certificate authority (CA)	安全与运维
+密钥管理	key management	安全与运维
+隐私保护	privacy protection	安全与运维
+服务级别协议	service level agreement (SLA)	安全与运维	服务等级协议
+服务级别目标	service level objective (SLO)	安全与运维
+服务级别指标	service level indicator (SLI)	安全与运维
+平均修复时间	mean time to repair (MTTR)	安全与运维
+平均故障间隔时间	mean time between failures (MTBF)	安全与运维
+故障排查	troubleshooting	安全与运维
+根因分析	root cause analysis (RCA)	安全与运维
+故障定位	fault localization	安全与运维
+变更管理	change management	安全与运维
+事件管理	incident management	安全与运维
+告警阈值	alert threshold	安全与运维
+维护窗口	maintenance window	安全与运维
+技术支持	technical support	安全与运维
+可观测性	observability	安全与运维
+日志聚合	log aggregation	安全与运维
+分布式追踪	distributed tracing	安全与运维
+应用性能监控	application performance monitoring (APM)	安全与运维
+网络管理系统	network management system (NMS)	安全与运维
+监控告警	monitoring and alerting	安全与运维
+健康检查	health check	安全与运维
+运行维护	operations and maintenance	安全与运维	运维	O&M
+运维工单	service ticket	安全与运维	服务工单|技术支持工单	support ticket
+工单系统	ticketing system	安全与运维
+工单关闭	ticket closure	安全与运维
+
+# --- 多媒体与统一通信 ---
+统一通信	unified communications	多媒体与统一通信
+视频会议	video conferencing	多媒体与统一通信		video conference
+音频会议	audio conferencing	多媒体与统一通信		audio conference
+会议终端	conferencing endpoint	多媒体与统一通信
+多点控制单元	multipoint control unit (MCU)	多媒体与统一通信
+会话初始协议	Session Initiation Protocol (SIP)	多媒体与统一通信	会话发起协议
+实时传输协议	Real-time Transport Protocol (RTP)	多媒体与统一通信
+实时流传输协议	Real Time Streaming Protocol (RTSP)	多媒体与统一通信
+互联网语音协议	Voice over Internet Protocol	多媒体与统一通信	网络电话	VoIP
+音频编码	audio coding	多媒体与统一通信
+视频编码	video coding	多媒体与统一通信
+音频编解码器	audio codec	多媒体与统一通信
+视频编解码器	video codec	多媒体与统一通信
+音视频同步	audio-video synchronization	多媒体与统一通信		AV sync
+采样率	sampling rate	多媒体与统一通信		sample rate
+比特率	bit rate	多媒体与统一通信	码率	bitrate
+视频帧率	video frame rate	多媒体与统一通信
+回声消除	echo cancellation	多媒体与统一通信
+自动增益控制	automatic gain control (AGC)	多媒体与统一通信
+噪声抑制	noise suppression	多媒体与统一通信
+抖动缓冲区	jitter buffer	多媒体与统一通信
+实时字幕	real-time captions	多媒体与统一通信		live captions
+屏幕共享	screen sharing	多媒体与统一通信

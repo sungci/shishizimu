@@ -7,14 +7,19 @@
 """
 from __future__ import annotations
 
+from functools import cache
+
 import numpy as np
 
-try:
-    from scipy import signal as _scipy_signal
-    _HAS_SCIPY = True
-except ImportError:
-    _scipy_signal = None
-    _HAS_SCIPY = False
+
+@cache
+def prepare_signal():
+    """Warm up alongside recognizer construction, before accepting audio."""
+    try:
+        from scipy import signal
+    except ImportError:
+        return None
+    return signal
 
 
 def _soft_limit(y: np.ndarray, knee: float = 0.65, ceiling: float = 0.96) -> np.ndarray:
@@ -47,11 +52,12 @@ class AudioPreprocessor:
 
         self._sos = None
         self._hp_zi = None
-        if _HAS_SCIPY and highpass_hz > 0:
-            self._sos = _scipy_signal.butter(
+        self._signal = prepare_signal()
+        if self._signal is not None and highpass_hz > 0:
+            self._sos = self._signal.butter(
                 2, highpass_hz, btype="highpass", fs=sample_rate, output="sos"
             )
-            self._hp_zi = _scipy_signal.sosfilt_zi(self._sos)
+            self._hp_zi = self._signal.sosfilt_zi(self._sos)
 
         self._noise_psd: np.ndarray | None = None
         self._agc_gain: float = 1.0
@@ -81,13 +87,13 @@ class AudioPreprocessor:
         if self.denoise:
             # 1. 高通滤波 / 去直流
             if self._sos is not None and self._hp_zi is not None:
-                y, self._hp_zi = _scipy_signal.sosfilt(self._sos, y, zi=self._hp_zi)
+                y, self._hp_zi = self._signal.sosfilt(self._sos, y, zi=self._hp_zi)
                 y = y.astype(np.float32, copy=False)
             else:
                 y = y - float(np.mean(y))
 
             # 2. 轻量谱减降噪（软维纳增益，避免音乐噪声损伤辅音特征）
-            if _HAS_SCIPY and y.size >= 256:
+            if self._signal is not None and y.size >= 256:
                 y = self._spectral_denoise(y)
 
         if self.agc:
@@ -113,7 +119,7 @@ class AudioPreprocessor:
     def _spectral_denoise(self, y: np.ndarray) -> np.ndarray:
         nperseg = 256
         noverlap = 128
-        _, _, spec = _scipy_signal.stft(
+        _, _, spec = self._signal.stft(
             y, fs=self.sample_rate, nperseg=nperseg, noverlap=noverlap, boundary="zeros"
         )
         mag2 = (spec.real * spec.real + spec.imag * spec.imag).astype(np.float32)
@@ -132,7 +138,7 @@ class AudioPreprocessor:
 
         noise = self._noise_psd[:, None]
         gain = np.maximum(0.45, (mag2 - 0.90 * noise) / (mag2 + 1e-9))
-        _, cleaned = _scipy_signal.istft(
+        _, cleaned = self._signal.istft(
             spec * gain, fs=self.sample_rate, nperseg=nperseg, noverlap=noverlap, boundary=True
         )
         if cleaned.size >= y.size:

@@ -10,7 +10,11 @@ if (output) fs.mkdirSync(output, {recursive:true});
 const data = {
   engine:true, asr_lang:'auto', asr_device:'cpu', asr_model:'x-asr-160', target:'双语互译',
   denoise:true, refine_available:false, asr_refine:false, refine_tier:'none',
-  glossary:'交通工程', glossaries:[{id:'交通工程',name:'交通工程'}],
+  glossary:'铁道工程', glossaries:[{
+    id:'铁道工程',name:'铁道工程',count:17873,
+  },{
+    id:'none',name:'不使用术语表',count:0,
+  }],
 };
 const lines = [
   {speaker:1, start:'00:00:08', text:'我们先确认一下本周的施工进度。', translation:"Let's start with this week's construction progress."},
@@ -33,7 +37,14 @@ async function run() {
       switch (url.pathname) {
         case '/subtitle': return r.fulfill({contentType:'text/html; charset=utf-8',body:html});
         case '/health': return r.fulfill({json:data});
-        case '/config': return r.fulfill({json:{ok:true}});
+        case '/config': {
+          const patch = r.request().postDataJSON();
+          if ('glossary' in patch) {
+            assert.deepEqual(patch,{glossary:'none'});
+            data.glossary = patch.glossary;
+          }
+          return r.fulfill({json:{ok:true}});
+        }
         case '/journal/split':
           splits++;
           return r.fulfill({json:{ok:true,part,journal_revision:2}});
@@ -549,6 +560,10 @@ async function run() {
     await page.click('[data-pane=setup]');
     assert.equal(await page.locator('#setupPane #checkResult').count(),0);
     await shot('05-preferences');
+    await page.selectOption('#glossarySel','none');
+    await page.evaluate(()=>configQueue);
+    assert.equal(await page.locator('#applyBtn').innerText(),'完成');
+    assert.equal(data.glossary,'none');
     await page.click('#applyBtn');
     assert.equal(stops,0);
     assert.equal(posted,1);

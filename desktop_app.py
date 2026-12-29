@@ -17,7 +17,7 @@ from collections import deque
 from pathlib import Path
 
 from core import APP_DISPLAY_NAME, EXE_NAME
-from core.audio_diag import AudioDiagnostics
+from core.audio_diag import AudioDiagnostics, STARTUP_IDS
 from core import web_setup
 from core.exporter import open_directory
 from core.paths import BUNDLE_DIR, is_windows
@@ -160,10 +160,43 @@ def terminate_process_tree(proc: subprocess.Popen | None) -> None:
         pass
 
 
+class _PreparedAudio:
+    """One unused process with no audio device, session or socket."""
+    def __init__(self, proc, env, expire):
+        self.proc = proc
+        self.env = env
+        self.started = time.monotonic_ns()
+        self.ready = False
+        self.timer = threading.Timer(90, expire, args=(self,))
+        self.timer.daemon = True
+
+    def dispatch(self, port):
+        try:
+            self.proc.stdin.write(f"START {port}\n".encode("ascii"))
+            self.proc.stdin.flush()
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def close(self):
+        self.timer.cancel()
+        try:
+            self.proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            self.proc.wait(timeout=.3)
+        except subprocess.TimeoutExpired:
+            terminate_process_tree(self.proc)
+
+
 class DesktopApp:
     """Own only the child processes started by this application instance."""
 
     def __init__(self, force_setup=False, initial_dir=None):
+        self._started_ns = time.monotonic_ns()
+        self._prepared = None
+        self._audio_request_ns = None
         self.default_dir = Path(initial_dir).resolve() if initial_dir else recommended_default_install_dir()
         self.existing_cfg = (load_portable_config(self.default_dir) if initial_dir
                              else detect_existing_installation())
@@ -298,26 +331,66 @@ class DesktopApp:
             env["PATH"] = os.pathsep.join([str(bin_dir), env.get("PATH", "")])
         return env
 
+    def _startup(self, stage, *, since=None, stage_ms=None):
+        now = time.monotonic_ns()
+        elapsed = (now - self._started_ns) // 1_000_000
+        if stage_ms is None:
+            stage_ms = (now - since) // 1_000_000 if since is not None else elapsed
+        self._diag("startup", stage_id=STARTUP_IDS[stage], elapsed_ms=elapsed, stage_ms=stage_ms)
+
+    def _child_startup(self, line):
+        # Never persist or display arbitrary model stdout, including on parse errors.
+        payload = line.partition("[startup] ")[2]
+        if not payload or len(payload) > 256:
+            return
+        try:
+            data = json.loads(payload)
+        except ValueError:
+            return
+        if isinstance(data, dict):
+            stage, ms = data.get("stage"), data.get("elapsed_ms")
+            if (isinstance(stage, str) and stage.startswith(("server_", "launcher_"))
+                    and stage in STARTUP_IDS and type(ms) is int and 0 <= ms <= 86_400_000):
+                self._startup(stage, stage_ms=ms)
+                return stage
+
     def _read_server(self, proc, env):
         assert proc.stdout is not None
+        with self._lock:
+            if self._server_proc is proc:
+                self._prepare_audio()
         port = None
+        mt_ready = sub_ready = False
         for raw in proc.stdout:
             line = raw.decode("utf-8", errors="replace").strip()
             with self._lock:
                 if self._server_proc is not proc:
                     continue
+                if "[startup] " in line:
+                    stage = self._child_startup(line)
+                    if stage == "launcher_sub_ready":
+                        sub_ready = True
+                        if not mt_ready:
+                            self._report("正在加载离线翻译模型…")
+                    elif stage == "launcher_fallback":
+                        mt_ready = sub_ready = False
+                        port = None
+                    continue
                 found = re.search(r"^\[wait\] subtitle service on :(\d+)", line)
                 if found:
                     port = int(found.group(1))
-                    self._report("正在加载语音识别模型…")
+                    self._report("正在加载语音识别模型…" if mt_ready else "正在准备语音识别和离线翻译…")
                 elif line.startswith("[wait] MT engine"):
                     self._report("正在加载离线翻译模型…")
                 elif line.startswith("[ok]   MT engine"):
-                    self._report("正在准备中英流式识别…")
+                    mt_ready = True
+                    if not sub_ready:
+                        self._report("正在准备中英流式识别…")
                 elif line == "=== READY ===" and port:
                     self._sub_port = port
                     self._bearer = env.get("ACCESS_TOKEN", "")
                     self._cookie = ""
+                    self._startup("service_ready")
                     self._report("字幕服务已就绪", "ready")
                 elif line.startswith("[error]"):
                     self._logs.append("引擎启动失败，请检查模型和运行环境。")
@@ -327,6 +400,7 @@ class DesktopApp:
             if self._server_proc is not proc:
                 return
             self._server_proc = None
+            self._discard_prepared()
             self._sub_port = 0
             self._report("字幕服务意外停止，请重试或检查运行环境。", "failed")
             agent = self._agent_proc
@@ -342,6 +416,7 @@ class DesktopApp:
                 return
             if not self.configured:
                 raise AppError("请先完成配置。")
+            self._startup("desktop_start")
             self._report("正在启动本地服务…", "starting")
             try:
                 env = self._service_env()
@@ -354,6 +429,7 @@ class DesktopApp:
                 proc = subprocess.Popen(args, cwd=str(self.install_dir), stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, env=env, creationflags=_NO_WINDOW)
                 self._server_proc = proc
+                self._startup("launcher_spawn")
                 threading.Thread(target=self._read_server, args=(proc, env), daemon=True).start()
             except (OSError, RuntimeError):
                 self._report("未能启动本地引擎，请检查配置或修复环境。", "failed")
@@ -380,26 +456,112 @@ class DesktopApp:
             if code != 200 or json.loads(data).get("sessions", 0):
                 raise AppError("仍有收音会话，请先停止收音并等待收尾。")
 
+    def _agent_env(self):
+        env = self._service_env()
+        env.pop("CAPTION_RESUME_INPUTS", None)
+        return env
+
+    def _spawn_agent(self, env, *args):
+        cmd = [self._resolve_target_python(), "-B", "-u", str(self.install_dir / "audio_agent.py"),
+               "--managed", *args]
+        return subprocess.Popen(cmd, stdin=subprocess.PIPE, cwd=str(self.install_dir),
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                env=env, creationflags=_NO_WINDOW)
+
+    def _prepare_audio(self):
+        # Called under _lock. Never start a recorder for browser / mic capture.
+        if (not is_windows() or self.form.get("audio_source") != "agent_mix"
+                or self._prepared or self._agent_proc or self._closing
+                or self._phase not in ("starting", "ready")):
+            return
+        try:
+            env = self._agent_env()
+            proc = self._spawn_agent(env, "--prewarm")
+            slot = self._prepared = _PreparedAudio(proc, env, self._expire_prepared)
+            self._startup("prewarm_spawn")
+            slot.timer.start()
+            threading.Thread(target=self._watch_prepared, args=(slot,), daemon=True).start()
+        except (OSError, RuntimeError) as exc:
+            self._discard_prepared()
+            self._diag("startup", stage_id=STARTUP_IDS["prewarm_spawn"], ok=False, error=exc)
+
+    def _watch_prepared(self, slot):
+        # Only this reader consumes stdout before the hand-off to _read_agent.
+        ready = any(raw.strip() == b"=== AUDIO PREPARED ===" for raw in slot.proc.stdout)
+        with self._lock:
+            if self._prepared is not slot and self._agent_proc is not slot.proc:
+                return
+            if ready:
+                slot.ready = True
+                self._startup("prewarm_ready", since=slot.started)
+            if self._prepared is slot:
+                if not ready:
+                    self._discard_prepared()
+                return
+            # An early user request claimed the still-importing child. Recheck
+            # ownership and cancellation before granting access to audio devices.
+            finished = self._audio_finished
+            if self._audio_state == "starting" and self._phase == "ready" and not self._closing:
+                if ready and slot.dispatch(self._sub_port):
+                    self._startup("audio_dispatch", since=self._audio_request_ns)
+                else:
+                    slot.close()
+                    self._agent_proc = None
+                    try:
+                        self._start_agent_if_needed()
+                    except (OSError, RuntimeError):
+                        self._agent_proc = slot.proc
+                    else:
+                        finished.set()
+                        return
+            elif self._audio_state == "stopping":
+                slot.close()
+                self._agent_proc = None
+                self._audio_state, self._audio_result = "idle", True
+                finished.set()
+                return
+        self._read_agent(slot.proc, finished)
+
+    def _expire_prepared(self, slot):
+        with self._lock:
+            if self._prepared is slot:
+                self._discard_prepared()
+
+    def _discard_prepared(self):
+        if self._prepared:
+            slot, self._prepared = self._prepared, None
+            slot.close()
+
+    def _claim_prepared(self, env):
+        slot, self._prepared = self._prepared, None
+        if not slot:
+            return None
+        slot.timer.cancel()
+        if (slot.env == env and slot.proc.poll() is None
+                and (not slot.ready or slot.dispatch(self._sub_port))):
+            return slot
+        slot.close()
+        return None
+
     def _start_agent_if_needed(self, *, resume=""):
         if self._audio_source != "agent_mix" or self._agent_proc is not None:
             return
-        env = self._service_env()
-        env.pop("CAPTION_RESUME_INPUTS", None)
+        env = self._agent_env()
         if resume:
             env["CAPTION_RESUME_INPUTS"] = resume
-        cmd = [self._resolve_target_python(), "-B", "-u", str(self.install_dir / "audio_agent.py"),
-               "--url", f"ws://127.0.0.1:{self._sub_port}/asr?mode=full", "--managed"]
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, cwd=str(self.install_dir),
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                env=env, creationflags=_NO_WINDOW)
+        slot = self._claim_prepared(env)
+        proc = slot.proc if slot else self._spawn_agent(
+            env, "--url", f"ws://127.0.0.1:{self._sub_port}/asr?mode=full")
         self._agent_proc = proc
         self._audio_state, self._audio_message = "starting", "正在连接电脑声音和麦克风…"
         self._audio_inputs = {}
         self._audio_result = None
         self._last_input_report = time.monotonic()
         self._audio_finished = threading.Event()
-        threading.Thread(target=DesktopApp._read_agent, args=(self, proc, self._audio_finished),
-                         kwargs={"retry": not resume}, daemon=True).start()
+        if not slot or slot.ready:
+            self._startup("audio_dispatch", since=self._audio_request_ns)
+            threading.Thread(target=DesktopApp._read_agent, args=(self, proc, self._audio_finished),
+                             kwargs={"retry": not resume}, daemon=True).start()
         threading.Thread(target=DesktopApp._monitor_agent, args=(self, proc, self._audio_finished),
                          daemon=True).start()
 
@@ -446,6 +608,7 @@ class DesktopApp:
                     return False
                 if health.get("sessions") == 0 and not health.get("desktop_audio"):
                     self._agent_proc = None
+                    self._audio_request_ns = time.monotonic_ns()
                     self._diag("retry_start")
                     try:
                         self._start_agent_if_needed(resume=fingerprint)
@@ -482,6 +645,7 @@ class DesktopApp:
                     with self._lock:
                         if self._agent_proc is proc and self._audio_state == "starting":
                             self._audio_state = "recording"
+                            self._startup("audio_active", since=self._audio_request_ns)
                             self._diag("process_start", resumed=not retry)
                             self._last_input_report = time.monotonic()
                             self._audio_message = ("麦克风不可用，仅采集电脑声音。" if "source=system" in line else "")
@@ -529,6 +693,7 @@ class DesktopApp:
 
     def _stop_service(self):
         with self._lock:
+            self._discard_prepared()
             proc, self._server_proc = self._server_proc, None
             self._sub_port = 0
             self._cookie = self._bearer = ""
@@ -592,11 +757,18 @@ class DesktopApp:
             elif action == "audio/start":
                 if self._phase != "ready":
                     raise AppError("请等服务启动完成。")
+                requested = time.monotonic_ns()
                 self._check_idle()
                 with self._lock:
+                    if self._phase != "ready" or self._closing:
+                        raise AppError("请等服务启动完成。")
+                    self._audio_request_ns = requested
+                    self._startup("audio_request", since=requested)
                     self._start_agent_if_needed()
             elif action == "audio/stop":
                 self._stop_audio()
+                with self._lock:
+                    self._prepare_audio()
             elif action in ("apply", "repair"):
                 form = web_setup.validate(data)
                 if action == "apply" and self.configured and form == self.form:

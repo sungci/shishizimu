@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from core import APP_DISPLAY_NAME, xasr
+from core.term_context import SCENES
 from core.paths import APP_DIR, find_ffmpeg, find_gguf, find_llama_server, install_hint, model_dir
 
 OK = "OK"
@@ -45,7 +46,9 @@ DEPENDENCIES: tuple[tuple[str, str], ...] = (
 )
 
 PIP_MIRROR = "https://pypi.tuna.tsinghua.edu.cn/simple"
-REQUIRED_FILES: tuple[str, ...] = ("glossaries/交通工程.txt", "subtitle.html", "03_server.py", "start.py")
+REQUIRED_FILES: tuple[str, ...] = (
+    *(f"glossaries/{scene}.txt" for scene in SCENES), "subtitle.html", "03_server.py", "start.py",
+)
 CHECK_PORTS: tuple[int, ...] = (8000, 8080)
 
 # Python 版本策略：3.11~3.13 官方支持，3.14 可用但仅警告、不阻断启动。
