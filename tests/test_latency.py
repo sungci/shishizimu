@@ -12,7 +12,7 @@ from core import latency
 
 class LatencyTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(dir="build")
+        temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         env = patch.dict(os.environ, CAPTION_DIAG_DIR=str(self.root))
