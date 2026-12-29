@@ -1,0 +1,457 @@
+# @categories: enabled
+# @name: 工民建筑工程
+# 工民建筑工程 · 中英文术语。按 Tab 划分主词、首选译名、专业、中文别名、英文别名与匹配保护。
+
+# --- 建筑设计与总图 ---
+土木工程	civil engineering	建筑设计与总图
+工业与民用建筑工程	industrial and civil construction	建筑设计与总图	工民建筑工程
+建筑工程	building construction	建筑设计与总图
+建筑设计规范	architectural design code	建筑设计与总图
+设计使用年限	design service life	建筑设计与总图
+工业与民用建筑	industrial and civil buildings	建筑设计与总图	工业民用建筑|工民建
+民用建筑	civil building	建筑设计与总图
+工业建筑	industrial building	建筑设计与总图
+住宅建筑	residential building	建筑设计与总图	居住建筑
+公共建筑	public building	建筑设计与总图
+办公建筑	office building	建筑设计与总图	办公楼
+商业建筑	commercial building	建筑设计与总图
+高层建筑	high-rise building	建筑设计与总图
+超高层建筑	super high-rise building	建筑设计与总图		supertall building
+多层建筑	multi-storey building	建筑设计与总图		multi-story building
+低层建筑	low-rise building	建筑设计与总图
+厂房建筑	industrial plant building	建筑设计与总图	工业厂房	factory building
+单层厂房	single-storey industrial building	建筑设计与总图
+建筑设计	architectural design	建筑设计与总图
+建筑方案设计	architectural schematic design	建筑设计与总图
+初步设计	preliminary design	建筑设计与总图
+施工图设计	construction drawing design	建筑设计与总图
+总平面图	site plan	建筑设计与总图		general layout plan
+修建性详细规划	site development plan	建筑设计与总图
+用地红线	site boundary	建筑设计与总图
+建筑控制线	building line	建筑设计与总图
+建筑退界	building setback	建筑设计与总图
+日照分析	sunlight analysis	建筑设计与总图
+建筑朝向	building orientation	建筑设计与总图
+竖向设计	site grading design	建筑设计与总图
+建筑面积	gross floor area (GFA)	建筑设计与总图
+使用面积	usable floor area	建筑设计与总图
+套内建筑面积	internal floor area of a dwelling	建筑设计与总图
+占地面积	building footprint	建筑设计与总图
+用地面积	site area	建筑设计与总图
+容积率	floor area ratio (FAR)	建筑设计与总图		plot ratio
+建筑密度	building coverage ratio	建筑设计与总图
+绿地率	green space ratio	建筑设计与总图
+建筑高度	building height	建筑设计与总图
+层高	floor-to-floor height	建筑设计与总图
+室内净高	clear ceiling height	建筑设计与总图		clear room height
+建筑层数	number of storeys	建筑设计与总图		number of stories
+建筑平面图	floor plan	建筑设计与总图
+建筑立面图	elevation drawing	建筑设计与总图
+建筑剖面图	section drawing	建筑设计与总图
+节点详图	detail drawing	建筑设计与总图
+标准层平面图	typical floor plan	建筑设计与总图
+轴线定位	grid line setting-out	建筑设计与总图
+建筑轴网	building grid	建筑设计与总图
+开间尺寸	bay width	建筑设计与总图
+进深尺寸	bay depth	建筑设计与总图
+动线设计	circulation design	建筑设计与总图
+楼梯间	stairwell	建筑设计与总图
+电梯井	elevator shaft	建筑设计与总图		lift shaft
+地下室	basement	建筑设计与总图
+无障碍设计	accessible design	建筑设计与总图		barrier-free design
+无障碍坡道	accessible ramp	建筑设计与总图
+
+# --- 结构与抗震 ---
+结构设计	structural design	结构与抗震
+结构体系	structural system	结构与抗震
+框架结构	frame structure	结构与抗震
+剪力墙结构	shear wall structure	结构与抗震
+框架剪力墙结构	frame-shear wall structure	结构与抗震	框剪结构
+筒体结构	tubular structure	结构与抗震
+框架核心筒结构	frame-core tube structure	结构与抗震
+砌体结构	masonry structure	结构与抗震
+钢结构	steel structure	结构与抗震
+钢筋混凝土	reinforced concrete (RC)	结构与抗震
+钢筋混凝土结构	reinforced concrete structure	结构与抗震
+组合结构	composite structure	结构与抗震
+大跨度结构	long-span structure	结构与抗震
+预应力混凝土结构	prestressed concrete structure	结构与抗震
+木结构	timber structure	结构与抗震
+承重墙	load-bearing wall	结构与抗震
+非承重墙	non-load-bearing wall	结构与抗震
+剪力墙	Shear wall	结构与抗震
+填充墙	infill wall	结构与抗震
+框架柱	frame column	结构与抗震
+结构梁	beam	结构与抗震			guard
+钢筋混凝土梁	reinforced concrete beam	结构与抗震		RC beam
+结构柱	column	结构与抗震			guard
+框架梁	frame beam	结构与抗震
+主梁	primary beam	结构与抗震		main girder
+次梁	secondary beam	结构与抗震
+连梁	coupling beam	结构与抗震
+过梁	lintel	结构与抗震
+圈梁	ring beam	结构与抗震
+构造柱	tie column	结构与抗震
+悬挑梁	cantilever beam	结构与抗震
+转换层	transfer storey	结构与抗震		transfer story
+楼板	floor slab	结构与抗震		slab|suspended floor slab
+现浇楼板	cast-in-place floor slab	结构与抗震		cast in situ floor slab
+无梁楼盖	flat slab floor system	结构与抗震
+屋架	roof truss	结构与抗震
+支撑体系	bracing system	结构与抗震
+梁柱节点	beam-column joint	结构与抗震
+永久荷载	permanent load	结构与抗震	恒荷载|恒载	dead load
+可变荷载	variable load	结构与抗震
+楼面活荷载	floor live load	结构与抗震	楼面活载
+风荷载	wind load	结构与抗震
+雪荷载	snow load	结构与抗震
+地震作用	seismic action	结构与抗震
+荷载组合	load combination	结构与抗震
+荷载分项系数	partial load factor	结构与抗震
+承载能力极限状态	ultimate limit state (ULS)	结构与抗震	承载力极限状态
+正常使用极限状态	serviceability limit state (SLS)	结构与抗震
+抗震设防烈度	seismic fortification intensity	结构与抗震
+抗震等级	seismic grade	结构与抗震
+抗震设计	seismic design	结构与抗震
+设防地震	design basis earthquake	结构与抗震
+罕遇地震	rare earthquake	结构与抗震
+地震反应谱	seismic response spectrum	结构与抗震
+地震加速度	seismic acceleration	结构与抗震
+底部剪力	base shear	结构与抗震
+层间位移	interstorey drift	结构与抗震		interstory drift
+层间位移角	interstorey drift ratio	结构与抗震		interstory drift ratio
+扭转不规则	torsional irregularity	结构与抗震
+结构延性	structural ductility	结构与抗震
+隔震支座	seismic isolation bearing	结构与抗震
+消能减震	energy dissipation and seismic response reduction	结构与抗震
+抗弯刚度	flexural rigidity	结构与抗震
+抗剪承载力	shear capacity	结构与抗震
+抗弯承载力	flexural capacity	结构与抗震
+轴压比	axial compression ratio	结构与抗震
+挠度限值	deflection limit	结构与抗震
+裂缝宽度	crack width	结构与抗震
+受力钢筋	load-carrying reinforcement	结构与抗震
+纵向钢筋	longitudinal reinforcement	结构与抗震
+箍筋	stirrup	结构与抗震
+钢筋保护层	concrete cover	结构与抗震		cover
+锚固长度	anchorage length	结构与抗震
+搭接长度	lap length	结构与抗震
+配筋率	reinforcement ratio	结构与抗震
+
+# --- 岩土与地基基础 ---
+岩土工程勘察	geotechnical investigation	岩土与地基基础
+工程地质勘察	engineering geological investigation	岩土与地基基础
+地质钻探	geological drilling	岩土与地基基础
+标准贯入试验	standard penetration test (SPT)	岩土与地基基础
+静力触探试验	cone penetration test (CPT)	岩土与地基基础
+平板载荷试验	plate load test	岩土与地基基础
+天然地基	natural ground	岩土与地基基础
+地基处理	ground improvement	岩土与地基基础
+地基承载力	bearing capacity of soil	岩土与地基基础		soil bearing capacity
+复合地基	composite foundation	岩土与地基基础
+软土地基	soft soil foundation	岩土与地基基础
+独立基础	isolated footing	岩土与地基基础		pad footing
+条形基础	strip footing	岩土与地基基础		strip foundation
+筏板基础	raft foundation	岩土与地基基础	筏形基础	mat foundation
+箱形基础	box foundation	岩土与地基基础
+基桩	pile	岩土与地基基础			guard
+桩基础	pile foundation	岩土与地基基础	桩基
+桩承台	pile cap	岩土与地基基础	承台
+钻孔灌注桩	bored cast-in-place pile	岩土与地基基础		bored pile
+预制桩	precast pile	岩土与地基基础
+预应力管桩	prestressed concrete pipe pile	岩土与地基基础
+抗拔桩	uplift pile	岩土与地基基础
+端承桩	end-bearing pile	岩土与地基基础
+摩擦桩	friction pile	岩土与地基基础
+单桩承载力	single-pile capacity	岩土与地基基础
+桩身完整性	pile integrity	岩土与地基基础
+静载试验	static load test	岩土与地基基础
+基坑开挖	foundation excavation	岩土与地基基础
+深基坑	deep excavation	岩土与地基基础
+基坑支护	excavation support	岩土与地基基础
+围护桩	retaining pile	岩土与地基基础
+地下连续墙	diaphragm wall	岩土与地基基础
+钢板桩	steel sheet pile	岩土与地基基础
+土钉墙	soil nail wall	岩土与地基基础
+止水帷幕	cut-off wall	岩土与地基基础
+基坑降水	excavation dewatering	岩土与地基基础
+地下水位	groundwater level	岩土与地基基础
+地面沉降	ground settlement	岩土与地基基础		settlement
+不均匀沉降	differential settlement	岩土与地基基础	差异沉降
+沉降观测	settlement monitoring	岩土与地基基础
+边坡稳定性	slope stability	岩土与地基基础
+抗浮设计	anti-flotation design	岩土与地基基础
+基础垫层	foundation blinding layer	岩土与地基基础
+基础托换	underpinning	岩土与地基基础
+回填土	Backfill	岩土与地基基础
+土方开挖	earth excavation	岩土与地基基础
+土方回填	earth backfilling	岩土与地基基础
+土方平衡	cut and fill balance	岩土与地基基础
+场地平整	site grading	岩土与地基基础
+压实系数	coefficient of compaction	岩土与地基基础
+强夯法	dynamic compaction	岩土与地基基础
+注浆加固	grouting reinforcement	岩土与地基基础
+土工布	geotextile	岩土与地基基础
+
+# --- 材料与施工 ---
+装饰材料	finishing materials	材料与施工
+施工工艺	construction method	材料与施工
+施工技术	construction technology	材料与施工
+施工设备	construction equipment	材料与施工
+施工方案	construction plan	材料与施工
+安全技术交底	safety briefing	材料与施工
+施工安全	construction safety	材料与施工
+建筑材料	building materials	材料与施工
+预拌混凝土	ready-mixed concrete	材料与施工
+现浇混凝土	cast-in-place concrete	材料与施工		in-situ concrete
+预制混凝土	precast concrete	材料与施工
+高强混凝土	high-strength concrete	材料与施工
+轻骨料混凝土	lightweight aggregate concrete	材料与施工
+自密实混凝土	self-compacting concrete (SCC)	材料与施工
+大体积混凝土	mass concrete	材料与施工
+商品混凝土	commercial ready-mixed concrete	材料与施工
+水灰比	water-cement ratio	材料与施工
+水胶比	water-binder ratio	材料与施工
+混凝土配合比	concrete mix proportion	材料与施工
+混凝土坍落度	concrete slump	材料与施工	坍落度
+抗压强度	compressive strength	材料与施工
+抗拉强度	tensile strength	材料与施工
+屈服强度	yield strength	材料与施工
+弹性模量	modulus of elasticity	材料与施工		elastic modulus
+粗骨料	coarse aggregate	材料与施工
+细骨料	fine aggregate	材料与施工
+外加剂	admixture	材料与施工
+减水剂	water-reducing agent	材料与施工
+粉煤灰	fly ash	材料与施工
+硅酸盐水泥	Portland cement	材料与施工
+砌筑砂浆	masonry mortar	材料与施工
+加气混凝土砌块	aerated concrete block	材料与施工
+蒸压加气混凝土	autoclaved aerated concrete (AAC)	材料与施工
+钢筋加工	rebar fabrication	材料与施工
+钢筋网片	reinforcement mesh	材料与施工
+混凝土强度	concrete strength	材料与施工
+构件尺寸	member dimensions	材料与施工
+钢筋绑扎	rebar tying	材料与施工
+钢筋下料	rebar cutting	材料与施工
+钢筋机械连接	mechanical rebar splicing	材料与施工
+混凝土浇筑	concrete placement	材料与施工		concrete pouring
+混凝土振捣	concrete vibration	材料与施工
+混凝土养护	concrete curing	材料与施工
+施工缝	construction joint	材料与施工
+变形缝	movement joint	材料与施工
+伸缩缝	expansion joint	材料与施工
+沉降缝	settlement joint	材料与施工
+抗震缝	seismic joint	材料与施工
+后浇带	post-cast strip	材料与施工
+模板	formwork	材料与施工
+模板工程	formwork construction	材料与施工
+模板支撑	formwork support	材料与施工
+脚手架	scaffolding	材料与施工
+扣件式钢管脚手架	coupler-type steel tube scaffolding	材料与施工
+预埋件	embedded part	材料与施工
+预留孔洞	reserved opening	材料与施工
+装配式建筑	prefabricated building	材料与施工
+预制构件	precast component	材料与施工
+装配率	prefabrication ratio	材料与施工
+套筒灌浆	sleeve grouting	材料与施工
+叠合板	composite slab	材料与施工
+钢筋桁架楼承板	rebar truss floor deck	材料与施工
+钢构件	steel member	材料与施工
+型钢	structural steel section	材料与施工
+钢板焊接	steel plate welding	材料与施工
+焊缝检测	weld inspection	材料与施工
+高强度螺栓	high-strength bolt	材料与施工
+防腐涂层	anti-corrosion coating	材料与施工
+防火涂料	fire-resistant coating	材料与施工
+
+# --- 围护与装饰 ---
+建筑围护结构	building envelope	围护与装饰	围护结构
+外墙外保温系统	external thermal insulation composite system (ETICS)	围护与装饰
+保温材料	thermal insulation material	围护与装饰
+屋面保温	roof insulation	围护与装饰
+保温层	thermal insulation layer	围护与装饰
+隔汽层	vapor barrier	围护与装饰		vapour barrier
+防水层	waterproofing layer	围护与装饰
+卷材防水	membrane waterproofing	围护与装饰
+涂膜防水	liquid-applied waterproofing	围护与装饰
+刚性防水	rigid waterproofing	围护与装饰
+屋面防水	roof waterproofing	围护与装饰
+地下防水	below-grade waterproofing	围护与装饰
+止水带	waterstop	围护与装饰
+建筑密封胶	building sealant	围护与装饰
+平屋面	flat roof	围护与装饰
+坡屋面	pitched roof	围护与装饰
+屋面排水	roof drainage	围护与装饰
+女儿墙	parapet wall	围护与装饰		parapet
+金属屋面	metal roofing	围护与装饰
+压型钢板屋面	profiled steel roof	围护与装饰
+玻璃幕墙	glass curtain wall	围护与装饰
+单元式幕墙	unitized curtain wall	围护与装饰
+石材幕墙	stone curtain wall	围护与装饰
+铝合金门窗	aluminium doors and windows	围护与装饰		aluminum doors and windows
+断桥铝型材	thermally broken aluminum profile	围护与装饰
+中空玻璃	insulating glass unit (IGU)	围护与装饰		insulated glazing
+夹层玻璃	laminated glass	围护与装饰	夹胶玻璃
+钢化玻璃	tempered glass	围护与装饰		toughened glass
+低辐射玻璃	low-emissivity glass	围护与装饰	低辐射镀膜玻璃	low-e glass
+固定窗	fixed window	围护与装饰
+平开窗	Casement window	围护与装饰
+推拉窗	sliding window	围护与装饰
+上悬窗	top-hung window	围护与装饰
+防火门	fire door	围护与装饰
+防火窗	fire-rated window	围护与装饰
+室内装修	interior finishes	围护与装饰
+吊顶工程	suspended ceiling work	围护与装饰
+轻钢龙骨	light-gauge steel framing	围护与装饰
+石膏板	gypsum board	围护与装饰		plasterboard
+隔声墙	sound-insulating wall	围护与装饰
+吸声材料	sound-absorbing material	围护与装饰
+装饰面层	decorative finish	围护与装饰
+墙面砖	wall tile	围护与装饰
+实木门	solid wood door	围护与装饰
+架空地板	raised access floor	围护与装饰
+
+# --- 给排水与消防 ---
+建筑给排水	building water supply and drainage	给排水与消防
+给水系统	water supply system	给排水与消防
+生活给水系统	domestic water supply system	给排水与消防
+生活热水系统	domestic hot water system	给排水与消防
+排水系统	drainage system	给排水与消防
+雨水系统	stormwater system	给排水与消防
+污水系统	sewage system	给排水与消防
+中水回用	greywater reuse	给排水与消防		graywater reuse
+雨污分流	separate stormwater and sanitary sewer systems	给排水与消防
+雨水收集	rainwater harvesting	给排水与消防
+给水管	water supply pipe	给排水与消防
+排水管	drainage pipe	给排水与消防
+排水立管	drainage stack	给排水与消防
+通气管	vent pipe	给排水与消防
+管道井	pipe shaft	给排水与消防
+减压阀	pressure reducing valve	给排水与消防
+止回阀	check valve	给排水与消防		non-return valve
+截止阀	globe valve	给排水与消防
+水泵房	pump room	给排水与消防
+增压泵	booster pump	给排水与消防
+集水坑	sump pit	给排水与消防
+化粪池	septic tank	给排水与消防
+隔油池	grease trap	给排水与消防
+污水处理	sewage treatment	给排水与消防
+消防给水	fire water supply	给排水与消防
+消防水池	fire water tank	给排水与消防
+消防水泵	fire pump	给排水与消防
+室内消火栓	indoor fire hydrant	给排水与消防
+室外消火栓	outdoor fire hydrant	给排水与消防
+自动喷水灭火系统	automatic sprinkler system	给排水与消防	自动喷淋系统
+火灾自动报警系统	automatic fire alarm system	给排水与消防
+火灾探测器	fire detector	给排水与消防
+感烟探测器	smoke detector	给排水与消防
+防火分区	fire compartment	给排水与消防
+防烟分区	smoke compartment	给排水与消防
+防排烟系统	smoke control and exhaust system	给排水与消防
+防火间距	fire separation distance	给排水与消防
+建筑耐火等级	fire resistance rating of a building	给排水与消防
+耐火极限	fire resistance period	给排水与消防
+疏散距离	evacuation travel distance	给排水与消防
+疏散通道	evacuation route	给排水与消防
+安全出口	emergency exit	给排水与消防
+消防车道	fire access road	给排水与消防
+防烟楼梯间	smokeproof stairwell	给排水与消防
+消防电梯	firefighter lift	给排水与消防		fire service elevator
+应急照明	emergency lighting	给排水与消防
+疏散指示标志	evacuation sign	给排水与消防
+
+# --- 暖通与电气 ---
+暖通空调	heating ventilation and air conditioning (HVAC)	暖通与电气	采暖通风与空气调节	heating, ventilation and air conditioning
+集中供暖	central heating	暖通与电气
+地板辐射供暖	radiant floor heating	暖通与电气	地暖
+通风系统	ventilation system	暖通与电气
+机械通风	mechanical ventilation	暖通与电气
+自然通风	natural ventilation	暖通与电气
+新风系统	fresh air system	暖通与电气
+送风量	supply air volume	暖通与电气
+换气次数	air changes per hour (ACH)	暖通与电气
+室内空气质量	indoor air quality (IAQ)	暖通与电气
+中央空调	central air conditioning	暖通与电气
+冷水机组	chiller	暖通与电气
+空气处理机组	air handling unit (AHU)	暖通与电气
+风机盘管	fan coil unit (FCU)	暖通与电气
+变风量系统	variable air volume system (VAV)	暖通与电气
+多联机系统	variable refrigerant flow system (VRF)	暖通与电气
+冷却塔	cooling tower	暖通与电气
+热泵系统	heat pump system	暖通与电气
+冷热源	heating and cooling sources	暖通与电气
+冷负荷	cooling load	暖通与电气
+热负荷	heating load	暖通与电气
+热回收	heat recovery	暖通与电气
+风管系统	ductwork	暖通与电气
+防火阀	fire damper	暖通与电气
+机电安装	mechanical and electrical installation	暖通与电气
+建筑机电系统	mechanical electrical and plumbing systems (MEP)	暖通与电气		mechanical, electrical and plumbing systems
+建筑电气	building electrical systems	暖通与电气
+配电系统	power distribution system	暖通与电气
+应急电源	emergency power supply	暖通与电气
+防雷接地	lightning protection grounding	暖通与电气
+供配电系统	power supply and distribution system	暖通与电气
+低压配电	low-voltage distribution	暖通与电气
+配电箱	distribution board	暖通与电气
+配电柜	distribution cabinet	暖通与电气
+双电源切换	dual power supply switching	暖通与电气
+备用发电机	standby generator	暖通与电气
+柴油发电机组	diesel generator set	暖通与电气
+照明系统	lighting system	暖通与电气
+照明功率密度	lighting power density (LPD)	暖通与电气
+电缆桥架	cable tray	暖通与电气
+接地系统	grounding system	暖通与电气		earthing system
+防雷系统	lightning protection system	暖通与电气
+等电位联结	equipotential bonding	暖通与电气	等电位联接
+弱电系统	extra-low voltage system	暖通与电气
+楼宇自控系统	building automation system (BAS)	暖通与电气
+
+# --- 绿色建筑与项目管理 ---
+可持续建筑	sustainable building	绿色建筑与项目管理
+节能设计	energy-efficient design	绿色建筑与项目管理
+工程咨询	engineering consultancy	绿色建筑与项目管理
+工程总承包	engineering procurement and construction (EPC)	绿色建筑与项目管理		engineering, procurement and construction
+工程项目管理	construction project management	绿色建筑与项目管理
+施工图审查	construction drawing review	绿色建筑与项目管理
+绿色建筑	green building	绿色建筑与项目管理
+建筑节能	building energy efficiency	绿色建筑与项目管理
+近零能耗建筑	nearly zero-energy building	绿色建筑与项目管理
+净零能耗建筑	net-zero energy building	绿色建筑与项目管理
+被动式建筑	passive building	绿色建筑与项目管理
+可再生能源	renewable energy	绿色建筑与项目管理
+建筑光伏一体化	building-integrated photovoltaics (BIPV)	绿色建筑与项目管理
+传热系数	thermal transmittance	绿色建筑与项目管理		U-value
+热桥效应	thermal bridging	绿色建筑与项目管理
+建筑气密性	building airtightness	绿色建筑与项目管理
+碳排放强度	carbon emission intensity	绿色建筑与项目管理
+全生命周期评价	life cycle assessment (LCA)	绿色建筑与项目管理
+建筑信息模型	building information modeling (BIM)	绿色建筑与项目管理	建筑信息建模	building information modelling
+碰撞检查	clash detection	绿色建筑与项目管理	碰撞检测
+协同设计	collaborative design	绿色建筑与项目管理
+深化设计	detailed design development	绿色建筑与项目管理
+设计变更	design change	绿色建筑与项目管理
+图纸会审	joint drawing review	绿色建筑与项目管理
+施工组织设计	construction organization design	绿色建筑与项目管理
+施工进度计划	construction schedule	绿色建筑与项目管理
+关键线路法	critical path method (CPM)	绿色建筑与项目管理	关键路径法
+施工现场	construction site	绿色建筑与项目管理
+施工总承包	general construction contracting	绿色建筑与项目管理
+分包商	subcontractor	绿色建筑与项目管理
+工程量清单	bill of quantities (BOQ)	绿色建筑与项目管理
+工程造价	construction cost	绿色建筑与项目管理
+工程监理	construction supervision	绿色建筑与项目管理
+质量控制	quality control (QC)	绿色建筑与项目管理
+质量保证	quality assurance (QA)	绿色建筑与项目管理
+施工质量验收	construction quality acceptance	绿色建筑与项目管理
+隐蔽工程	concealed works	绿色建筑与项目管理
+隐蔽工程验收	concealed works inspection	绿色建筑与项目管理
+材料进场验收	incoming material inspection	绿色建筑与项目管理
+检验批	inspection lot	绿色建筑与项目管理
+分项工程	sub-item work	绿色建筑与项目管理
+分部工程	division of work	绿色建筑与项目管理
+单位工程	unit project	绿色建筑与项目管理
+竣工验收	completion acceptance	绿色建筑与项目管理
+竣工图	as-built drawing	绿色建筑与项目管理
+工程移交	project handover	绿色建筑与项目管理
+缺陷责任期	defects liability period (DLP)	绿色建筑与项目管理

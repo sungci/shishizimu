@@ -1,0 +1,499 @@
+# @categories: enabled
+# @name: 商务洽谈
+# 商务洽谈 · 中英文术语。按 Tab 划分主词、首选译名、专业、中文别名、英文别名与匹配保护。
+
+# --- 商务沟通与谈判 ---
+商务合作	business partnership	商务沟通与谈判
+商务会议	business meeting	商务沟通与谈判
+业务需求	business requirements	商务沟通与谈判
+合作伙伴	business partner	商务沟通与谈判
+签约方	signatory	商务沟通与谈判
+独家合作	exclusive partnership	商务沟通与谈判
+长期协议	long-term agreement	商务沟通与谈判
+商务洽谈	business negotiations	商务沟通与谈判	商务谈判	business negotiation
+商业合作	business cooperation	商务沟通与谈判
+合作意向	intention to cooperate	商务沟通与谈判
+合作模式	cooperation model	商务沟通与谈判
+合作范围	scope of cooperation	商务沟通与谈判
+合作框架	cooperation framework	商务沟通与谈判
+战略合作	strategic cooperation	商务沟通与谈判
+战略合作伙伴	strategic partner	商务沟通与谈判
+长期合作关系	long-term partnership	商务沟通与谈判
+互利共赢	mutual benefit	商务沟通与谈判		win-win cooperation
+业务拓展	business development	商务沟通与谈判
+商业机会	business opportunity	商务沟通与谈判
+会议议程	meeting agenda	商务沟通与谈判
+会议纪要	meeting minutes	商务沟通与谈判		minutes of the meeting
+会议安排	meeting arrangements	商务沟通与谈判
+议程事项	agenda item	商务沟通与谈判
+行动项	action item	商务沟通与谈判	行动事项
+后续行动	follow-up action	商务沟通与谈判
+待决事项	outstanding issue	商务沟通与谈判	未决事项
+下一步计划	next steps	商务沟通与谈判
+决策流程	decision-making process	商务沟通与谈判
+关键决策人	key decision maker	商务沟通与谈判
+利益相关方	stakeholder	商务沟通与谈判	利益相关者
+指定联系人	designated contact person	商务沟通与谈判
+主要联系人	primary point of contact	商务沟通与谈判
+谈判代表	negotiating representative	商务沟通与谈判
+谈判策略	negotiation strategy	商务沟通与谈判
+谈判筹码	bargaining chip	商务沟通与谈判
+议价能力	bargaining power	商务沟通与谈判
+谈判立场	negotiating position	商务沟通与谈判
+核心诉求	key demand	商务沟通与谈判
+共同利益	common interest	商务沟通与谈判
+最低可接受价格	minimum acceptable price	商务沟通与谈判
+最优替代方案	best alternative to a negotiated agreement (BATNA)	商务沟通与谈判	谈判协议最佳替代方案
+可能达成协议的区间	zone of possible agreement (ZOPA)	商务沟通与谈判	可能协议区间
+初步共识	preliminary consensus	商务沟通与谈判
+达成共识	reach consensus	商务沟通与谈判
+原则性协议	agreement in principle	商务沟通与谈判
+口头协议	verbal agreement	商务沟通与谈判		oral agreement
+书面确认	written confirmation	商务沟通与谈判
+附加条件	additional condition	商务沟通与谈判
+双方同意	mutual agreement	商务沟通与谈判
+一揽子协议	package deal	商务沟通与谈判
+反提案	counterproposal	商务沟通与谈判
+折中方案	compromise solution	商务沟通与谈判
+最终决定	final decision	商务沟通与谈判
+谈判僵局	negotiation deadlock	商务沟通与谈判
+调解方案	mediation proposal	商务沟通与谈判
+签约仪式	signing ceremony	商务沟通与谈判
+
+# --- 询价报价与采购 ---
+询价单	request for quotation (RFQ)	询价报价与采购	报价请求	request for quote
+询价函	letter of inquiry	询价报价与采购
+征求建议书	request for proposal (RFP)	询价报价与采购	方案征询书
+信息征询书	request for information (RFI)	询价报价与采购
+报价单	quotation	询价报价与采购		price quotation	ambiguous
+商业报价	commercial offer	询价报价与采购
+技术报价	technical offer	询价报价与采购
+正式报价	formal quotation	询价报价与采购
+初步报价	preliminary quotation	询价报价与采购
+报价有效期	quotation validity period	询价报价与采购
+价格清单	price list	询价报价与采购
+报价明细	price breakdown	询价报价与采购
+单价报价	unit price quotation	询价报价与采购
+固定价格	fixed price	询价报价与采购
+参考价格	reference price	询价报价与采购
+目标价格	target price	询价报价与采购
+建议零售价	recommended retail price (RRP)	询价报价与采购
+出厂价	ex-factory price	询价报价与采购
+批发价	wholesale price	询价报价与采购
+含税价	tax-inclusive price	询价报价与采购
+不含税价	tax-exclusive price	询价报价与采购
+价格区间	price range	询价报价与采购
+价格调整	price adjustment	询价报价与采购
+调价机制	price adjustment mechanism	询价报价与采购
+价格上限	price ceiling	询价报价与采购
+价格锁定	price lock	询价报价与采购
+最优惠价格	best available price	询价报价与采购
+数量折扣	volume discount	询价报价与采购	批量折扣	quantity discount
+现金折扣	cash discount	询价报价与采购
+提前付款折扣	early payment discount	询价报价与采购
+价格折扣率	discount percentage	询价报价与采购	折扣率
+年度返利	annual rebate	询价报价与采购
+最低订购量	minimum order quantity (MOQ)	询价报价与采购	最小起订量|起订量
+还盘	counteroffer	询价报价与采购	还价
+最低采购承诺	minimum purchase commitment	询价报价与采购
+试订单	trial order	询价报价与采购	试单
+批量订单	bulk order	询价报价与采购
+采购订单	purchase order (PO)	询价报价与采购	采购单
+订单	order	询价报价与采购			guard
+订单确认	order confirmation	询价报价与采购
+采购需求	procurement requirements	询价报价与采购
+采购计划	procurement plan	询价报价与采购
+采购流程	procurement process	询价报价与采购
+集中采购	centralized procurement	询价报价与采购
+单一来源采购	single-source procurement	询价报价与采购
+采购周期	procurement cycle	询价报价与采购
+供应商准入	supplier qualification	询价报价与采购
+供应商评估	supplier evaluation	询价报价与采购
+合格供应商	approved supplier	询价报价与采购		qualified supplier
+供应商名录	supplier list	询价报价与采购
+采购经理	purchasing manager	询价报价与采购
+样品确认	sample approval	询价报价与采购
+技术规格书	technical specification	询价报价与采购	技术规格
+产品目录	product catalog	询价报价与采购		product catalogue
+
+# --- 招标与项目合作 ---
+公开招标	open tendering	招标与项目合作		open bidding
+邀请招标	invited tendering	招标与项目合作
+竞争性招标	competitive bidding	招标与项目合作
+招标公告	tender notice	招标与项目合作
+招标邀请	invitation to bid (ITB)	招标与项目合作	投标邀请	invitation to tender
+招标文件	tender documents	招标与项目合作		bidding documents
+投标文件	bid submission	招标与项目合作		tender submission
+招标人	procuring entity	招标与项目合作
+投标人	bidder	招标与项目合作		tenderer
+联合体投标	consortium bid	招标与项目合作
+资格预审	prequalification	招标与项目合作
+资格后审	post-qualification	招标与项目合作
+招标澄清	tender clarification	招标与项目合作
+投标截止日期	bid submission deadline	招标与项目合作	投标截止时间
+投标有效期	bid validity period	招标与项目合作
+投标保证金	bid security	招标与项目合作		bid bond|bond|tender bond|tender security
+履约保证金	performance security	招标与项目合作
+履约保函	performance bond	招标与项目合作		performance guarantee
+投标报价	bid price	招标与项目合作
+评标委员会	bid evaluation committee	招标与项目合作
+评标标准	bid evaluation criteria	招标与项目合作
+技术标	technical proposal	招标与项目合作
+商务标	commercial proposal	招标与项目合作
+中标通知书	letter of award (LOA)	招标与项目合作		notice of award
+中标价格	winning bid price	招标与项目合作
+项目建议书	project proposal	招标与项目合作
+可行性研究	feasibility study	招标与项目合作
+可行性研究报告	feasibility study report	招标与项目合作
+项目融资	project finance	招标与项目合作
+项目总投资	total project investment	招标与项目合作
+政府和社会资本合作	public-private partnership (PPP)	招标与项目合作	公私合作
+特许经营协议	concession agreement	招标与项目合作
+建设运营移交	build-operate-transfer (BOT)	招标与项目合作	建设经营移交
+工程总承包	engineering procurement and construction (EPC)	招标与项目合作	设计采购施工总承包	engineering, procurement and construction
+总承包商	general contractor	招标与项目合作
+分包商	subcontractor	招标与项目合作
+项目业主	project owner	招标与项目合作
+项目发起人	project sponsor	招标与项目合作
+项目范围	project scope	招标与项目合作
+工作范围	scope of work	招标与项目合作
+工作说明书	statement of work (SOW)	招标与项目合作
+项目启动会	project kickoff meeting	招标与项目合作
+项目里程碑	project milestone	招标与项目合作
+交付成果	deliverable	招标与项目合作	交付物
+进度计划	project schedule	招标与项目合作
+实施方案	implementation plan	招标与项目合作
+责任分工	division of responsibilities	招标与项目合作
+项目验收	project acceptance	招标与项目合作
+变更请求	change request	招标与项目合作
+变更指令	variation order	招标与项目合作
+
+# --- 合同条款与风控 ---
+合同条款	contract terms	合同条款与风控		contractual provisions
+合同双方	contracting parties	合同条款与风控
+合同标的	subject matter of the contract	合同条款与风控
+合同金额	contract value	合同条款与风控	合同总价	contract sum
+合同签署	contract signing	合同条款与风控
+合同生效	entry into force of the contract	合同条款与风控
+生效日期	effective date	合同条款与风控
+到期日期	expiration date	合同条款与风控	到期日	expiry date
+合同期限	contract duration	合同条款与风控
+合同修订	contract amendment	合同条款与风控
+合同履行	contract performance	合同条款与风控
+签署日期	signing date	合同条款与风控
+合同草案	draft contract	合同条款与风控
+合同管理	contract management	合同条款与风控
+保密条款	confidentiality clause	合同条款与风控
+合同续签	contract renewal	合同条款与风控
+合同谈判	contract negotiation	合同条款与风控
+续约条款	renewal clause	合同条款与风控
+自动续约	automatic renewal	合同条款与风控
+合同终止	contract termination	合同条款与风控
+提前终止	early termination	合同条款与风控
+框架协议	framework agreement	合同条款与风控
+主服务协议	master services agreement (MSA)	合同条款与风控
+补充协议	supplementary agreement	合同条款与风控		supplemental agreement
+销售合同	sales contract	合同条款与风控
+采购合同	purchase contract	合同条款与风控
+服务合同	service contract	合同条款与风控
+分包合同	subcontract	合同条款与风控
+租赁协议	lease agreement	合同条款与风控
+谅解备忘录	memorandum of understanding (MOU)	合同条款与风控
+合作备忘录	memorandum of cooperation	合同条款与风控
+意向书	letter of intent (LOI)	合同条款与风控
+保密协议	non-disclosure agreement (NDA)	合同条款与风控	不披露协议	confidentiality agreement
+排他性协议	exclusivity agreement	合同条款与风控
+保密义务	confidentiality obligation	合同条款与风控
+保密信息	confidential information	合同条款与风控
+知识产权	intellectual property rights (IPR)	合同条款与风控		intellectual property
+专利许可	patent license	合同条款与风控
+许可协议	license agreement	合同条款与风控		licence agreement
+使用许可	license to use	合同条款与风控
+所有权转移	transfer of ownership	合同条款与风控
+风险转移	transfer of risk	合同条款与风控
+违约责任	liability for breach of contract	合同条款与风控
+违约行为	breach of contract	合同条款与风控
+重大违约	material breach	合同条款与风控
+违约金	liquidated damages	合同条款与风控
+责任上限	liability cap	合同条款与风控
+责任限制	limitation of liability	合同条款与风控
+免责条款	exclusion clause	合同条款与风控
+不可抗力	force majeure	合同条款与风控
+不可抗力条款	force majeure clause	合同条款与风控
+适用法律	governing law	合同条款与风控		applicable law
+争议解决	dispute resolution	合同条款与风控	争端解决
+仲裁条款	arbitration clause	合同条款与风控
+仲裁机构	arbitral institution	合同条款与风控
+争议管辖权	jurisdiction over disputes	合同条款与风控
+索赔管理	claims management	合同条款与风控
+索赔通知	notice of claim	合同条款与风控
+损害赔偿	damages	合同条款与风控			ambiguous
+补救措施	remedial action	合同条款与风控
+赔偿责任	indemnity obligation	合同条款与风控
+抗辩权	right of defense	合同条款与风控
+合规要求	compliance requirements	合同条款与风控
+合规审查	compliance review	合同条款与风控
+尽职调查	due diligence	合同条款与风控	尽调
+法律尽职调查	legal due diligence	合同条款与风控
+风险评估	risk assessment	合同条款与风控
+风险管理	risk management	合同条款与风控
+风险分担	risk sharing	合同条款与风控
+信用风险	credit risk	合同条款与风控
+汇率风险	exchange rate risk	合同条款与风控		foreign exchange risk
+信用评级	credit rating	合同条款与风控
+利益冲突	conflict of interest	合同条款与风控
+授权委托书	power of attorney	合同条款与风控
+
+# --- 付款结算与税务 ---
+付款方式	payment method	付款结算与税务
+付款条件	payment terms	付款结算与税务	支付条款|付款条款	terms of payment
+付款期限	payment period	付款结算与税务
+付款计划	payment schedule	付款结算与税务
+付款申请	payment application	付款结算与税务
+付款凭证	proof of payment	付款结算与税务
+预付款	advance payment	付款结算与税务		prepayment
+预付款保函	advance payment guarantee	付款结算与税务
+分期付款	installment payment	付款结算与税务		instalment payment
+进度款	progress payment	付款结算与税务
+尾款	balance payment	付款结算与税务		final payment
+延期付款	deferred payment	付款结算与税务
+到期付款	payment at maturity	付款结算与税务
+即期信用证	sight letter of credit	付款结算与税务
+远期信用证	usance letter of credit	付款结算与税务
+不可撤销信用证	irrevocable letter of credit	付款结算与税务
+信用证	letter of credit	付款结算与税务		L/C|documentary letter of credit|documentary credit|credit
+信用证开证行	issuing bank	付款结算与税务	开证行
+银行保函	bank guarantee	付款结算与税务
+银行转账	bank transfer	付款结算与税务
+电汇	telegraphic transfer	付款结算与税务		wire transfer|T/T
+跟单托收	documentary collection	付款结算与税务
+付款交单	documents against payment	付款结算与税务		D/P
+承兑交单	documents against acceptance	付款结算与税务		D/A
+货到付款	cash on delivery (COD)	付款结算与税务
+赊销	open account sales	付款结算与税务
+发票金额	invoice amount	付款结算与税务
+商业发票	commercial invoice	付款结算与税务
+形式发票	pro forma invoice	付款结算与税务
+增值税	value-added tax (VAT)	付款结算与税务
+增值税发票	VAT invoice	付款结算与税务
+预提税	withholding tax	付款结算与税务
+企业所得税	corporate income tax	付款结算与税务
+税收优惠	tax incentive	付款结算与税务
+税率调整	tax rate adjustment	付款结算与税务
+免税政策	tax exemption policy	付款结算与税务
+税务合规	tax compliance	付款结算与税务
+结算货币	settlement currency	付款结算与税务
+汇率波动	exchange rate fluctuation	付款结算与税务
+跨境支付	cross-border payment	付款结算与税务
+银行手续费	bank charges	付款结算与税务
+账期	credit period	付款结算与税务
+信用额度	credit limit	付款结算与税务
+应收账款	accounts receivable	付款结算与税务
+应付账款	accounts payable	付款结算与税务
+逾期付款	late payment	付款结算与税务
+滞纳金	late payment fee	付款结算与税务
+对账单	statement of account	付款结算与税务
+质保金	retention money	付款结算与税务
+结算单	settlement statement	付款结算与税务
+
+# --- 国际贸易与履约 ---
+国际贸易	international trade	国际贸易与履约
+国际贸易术语解释通则	Incoterms rules	国际贸易与履约		Incoterms
+工厂交货	Ex Works (EXW)	国际贸易与履约
+货交承运人	Free Carrier (FCA)	国际贸易与履约
+船边交货	Free Alongside Ship (FAS)	国际贸易与履约
+船上交货	Free on Board (FOB)	国际贸易与履约	装运港船上交货
+成本加运费	Cost and Freight (CFR)	国际贸易与履约
+成本保险费加运费	Cost Insurance and Freight (CIF)	国际贸易与履约	成本加保险费加运费	Cost, Insurance and Freight
+运费付至	Carriage Paid To (CPT)	国际贸易与履约
+运费和保险费付至	Carriage and Insurance Paid To (CIP)	国际贸易与履约	运保费付至
+目的地交货	Delivered at Place (DAP)	国际贸易与履约
+卸货地交货	Delivered at Place Unloaded (DPU)	国际贸易与履约	目的地卸货交货
+完税后交货	Delivered Duty Paid (DDP)	国际贸易与履约
+交货条件	delivery terms	国际贸易与履约	交付条件	terms of delivery
+交货期	delivery lead time	国际贸易与履约	交付周期
+交货日期	delivery date	国际贸易与履约
+交货地点	place of delivery	国际贸易与履约
+按期交付	on-time delivery	国际贸易与履约
+供应链管理	supply chain management (SCM)	国际贸易与履约
+库存管理	inventory management	国际贸易与履约
+安全库存	safety stock	国际贸易与履约
+库存周转率	inventory turnover ratio	国际贸易与履约
+供货能力	supply capacity	国际贸易与履约
+生产周期	production lead time	国际贸易与履约
+生产能力	production capacity	国际贸易与履约
+生产计划	production schedule	国际贸易与履约
+原材料成本	raw material cost	国际贸易与履约
+原产地证书	certificate of origin	国际贸易与履约	原产地证
+进口许可证	import license	国际贸易与履约
+出口许可证	export license	国际贸易与履约
+海关申报	customs declaration	国际贸易与履约	报关
+清关	customs clearance	国际贸易与履约	通关
+进口关税	import duty	国际贸易与履约
+装箱单	packing list	国际贸易与履约
+海运提单	bill of lading	国际贸易与履约	提单	B/L
+空运单	air waybill (AWB)	国际贸易与履约	航空货运单
+装运通知	shipping advice	国际贸易与履约
+装运港	port of loading	国际贸易与履约
+卸货港	port of discharge	国际贸易与履约
+目的港	port of destination	国际贸易与履约
+预计到达时间	estimated time of arrival (ETA)	国际贸易与履约
+预计离港时间	estimated time of departure (ETD)	国际贸易与履约
+分批装运	partial shipment	国际贸易与履约
+货运代理	freight forwarder	国际贸易与履约
+贸易壁垒	trade barrier	国际贸易与履约
+关税壁垒	tariff barrier	国际贸易与履约
+报关单	customs declaration form	国际贸易与履约
+商检证书	inspection certificate	国际贸易与履约
+货物运输保险	cargo insurance	国际贸易与履约
+运输成本	transportation cost	国际贸易与履约
+物流费用	logistics costs	国际贸易与履约
+仓储费用	storage charges	国际贸易与履约
+滞箱费	container detention charge	国际贸易与履约
+质量保证	quality assurance (QA)	国际贸易与履约
+质量控制	quality control (QC)	国际贸易与履约
+质量标准	quality standard	国际贸易与履约
+检验报告	inspection report	国际贸易与履约
+第三方检验	third-party inspection	国际贸易与履约
+验收标准	acceptance criteria	国际贸易与履约
+出厂验收测试	factory acceptance test (FAT)	国际贸易与履约
+现场验收测试	site acceptance test (SAT)	国际贸易与履约
+合格证书	certificate of conformity	国际贸易与履约
+保修期	warranty period	国际贸易与履约	质保期
+缺陷责任期	defects liability period (DLP)	国际贸易与履约
+售后服务	after-sales service	国际贸易与履约
+备品备件	spare parts	国际贸易与履约
+退换货政策	return and exchange policy	国际贸易与履约
+
+# --- 市场与渠道 ---
+市场战略	market strategy	市场与渠道
+市场拓展	market expansion	市场与渠道
+市场进入策略	market entry strategy	市场与渠道
+品牌推广	brand promotion	市场与渠道
+业务增长	business growth	市场与渠道
+年度预算	annual budget	市场与渠道
+客户反馈	customer feedback	市场与渠道
+品牌价值	brand value	市场与渠道
+市场调研	market research	市场与渠道
+市场分析	market analysis	市场与渠道
+市场需求	market demand	市场与渠道
+目标市场	target market	市场与渠道
+细分市场	market segment	市场与渠道
+市场细分	market segmentation	市场与渠道
+市场定位	market positioning	市场与渠道
+市场份额	market share	市场与渠道
+市场准入	market access	市场与渠道
+市场规模	market size	市场与渠道
+市场渗透率	market penetration rate	市场与渠道
+市场增长率	market growth rate	市场与渠道
+增长潜力	growth potential	市场与渠道
+行业趋势	industry trends	市场与渠道
+竞争格局	competitive landscape	市场与渠道
+竞争优势	competitive advantage	市场与渠道
+核心竞争力	core competitiveness	市场与渠道
+竞争对手	competitor	市场与渠道
+品牌知名度	brand awareness	市场与渠道
+品牌定位	brand positioning	市场与渠道
+产品组合	product portfolio	市场与渠道
+产品生命周期	product life cycle	市场与渠道
+产品差异化	product differentiation	市场与渠道
+价值主张	value proposition	市场与渠道
+独特卖点	unique selling proposition (USP)	市场与渠道
+商业模式	business model	市场与渠道
+商业计划书	business plan	市场与渠道
+定价策略	pricing strategy	市场与渠道
+成本优势	cost advantage	市场与渠道
+规模经济	economies of scale	市场与渠道
+销售渠道	sales channel	市场与渠道
+分销渠道	distribution channel	市场与渠道
+经销协议	distribution agreement	市场与渠道
+独家经销商	exclusive distributor	市场与渠道
+授权经销商	authorized dealer	市场与渠道
+区域代理商	regional agent	市场与渠道
+独家代理	exclusive agency	市场与渠道
+特许经营权	franchise rights	市场与渠道
+渠道合作伙伴	channel partner	市场与渠道
+潜在客户	prospective customer	市场与渠道
+目标客户	target customer	市场与渠道
+关键客户	key account	市场与渠道	大客户
+终端用户	end user	市场与渠道
+客户需求	customer needs	市场与渠道
+客户满意度	customer satisfaction	市场与渠道
+客户关系管理	customer relationship management (CRM)	市场与渠道
+客户留存率	customer retention rate	市场与渠道
+客户流失率	customer churn rate	市场与渠道
+获客成本	customer acquisition cost (CAC)	市场与渠道
+销售目标	sales target	市场与渠道
+销售预测	sales forecast	市场与渠道
+销售额	sales revenue	市场与渠道
+年度销售额	annual sales	市场与渠道
+成交量	transaction volume	市场与渠道
+销售线索	sales lead	市场与渠道
+销售转化率	sales conversion rate	市场与渠道
+平均订单金额	average order value (AOV)	市场与渠道	客单价
+复购率	repeat purchase rate	市场与渠道
+市场推广	marketing promotion	市场与渠道
+营销策略	marketing strategy	市场与渠道
+数字营销	digital marketing	市场与渠道
+跨境电商	cross-border e-commerce	市场与渠道
+电子商务	e-commerce	市场与渠道
+
+# --- 财务与投资 ---
+营业收入	operating revenue	财务与投资
+营业利润	operating profit	财务与投资
+净利润	net profit	财务与投资
+税前利润	profit before tax	财务与投资
+毛利润	gross profit	财务与投资	毛利
+毛利率	gross margin	财务与投资		gross profit margin
+净利率	net profit margin	财务与投资	净利润率	net margin
+利润率	profit margin	财务与投资		margin
+营业成本	cost of sales	财务与投资
+运营成本	operating costs	财务与投资	营运成本
+固定成本	fixed cost	财务与投资
+可变成本	variable cost	财务与投资	变动成本
+边际成本	marginal cost	财务与投资
+直接成本	direct cost	财务与投资
+间接成本	indirect cost	财务与投资
+资本回报率	return on capital (ROC)	财务与投资
+资产回报率	return on assets (ROA)	财务与投资
+股本回报率	return on equity (ROE)	财务与投资
+投资回报率	return on investment (ROI)	财务与投资
+投资回收期	payback period	财务与投资
+内部收益率	internal rate of return (IRR)	财务与投资
+净现值	net present value (NPV)	财务与投资
+折现率	discount rate	财务与投资
+机会成本	opportunity cost	财务与投资
+盈亏平衡点	break-even point	财务与投资
+盈亏平衡分析	break-even analysis	财务与投资
+总拥有成本	total cost of ownership (TCO)	财务与投资	总体拥有成本
+资本性支出	capital expenditure (CAPEX)	财务与投资	资本支出
+运营支出	operating expenditure (OPEX)	财务与投资	运营性支出
+现金流	cash flow	财务与投资
+自由现金流	free cash flow	财务与投资
+营运资金	working capital	财务与投资	流动资金
+资产负债表	balance sheet	财务与投资
+利润表	income statement	财务与投资	损益表	profit and loss statement
+现金流量表	cash flow statement	财务与投资
+资产负债率	debt-to-asset ratio	财务与投资
+偿债能力	debt servicing capacity	财务与投资
+财务报表	financial statements	财务与投资
+财务预测	financial forecast	财务与投资
+预算编制	budget preparation	财务与投资
+成本估算	cost estimate	财务与投资
+成本超支	cost overrun	财务与投资
+风险准备金	risk reserve	财务与投资
+股权融资	equity financing	财务与投资
+债务融资	debt financing	财务与投资
+风险投资	venture capital (VC)	财务与投资
+私募股权	private equity (PE)	财务与投资
+并购	mergers and acquisitions	财务与投资	兼并与收购	M&A
+合资企业	joint venture (JV)	财务与投资
+合资协议	joint venture agreement	财务与投资
+注册资本	registered capital	财务与投资
+持股比例	shareholding percentage	财务与投资
+控股股东	controlling shareholder	财务与投资
+少数股东	minority shareholder	财务与投资
+董事会	board of directors	财务与投资
+股东大会	general meeting of shareholders	财务与投资
+股东协议	shareholders agreement	财务与投资
+利润分配	profit distribution	财务与投资

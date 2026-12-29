@@ -1,7 +1,7 @@
 # @categories: enabled
-# @name: 交通工程
+# @name: 铁道工程
 # @asr_hints: 隧道,路基,无砟轨道,双块式无砟轨道,简支梁,连续梁,曲线半径,缓和曲线,夹直线,纵断面,横断面,仰拱,贯通误差,接触网,交点,超高,限界,围岩,初期支护,二次衬砌,桥墩,桥台,道岔,扣件,轨枕,动车组
-# 交通工程 3.1 · 本地词库。中文、首选英文、专业、中文别名、英文别名、风险标记（Tab 分隔）。
+# 铁道工程 3.2 · 本地词库。中文、首选英文、专业、中文别名、英文别名、风险标记（Tab 分隔）。
 # 参考 GB/T 50262-2013、GB/T 13317-2024、工程英语专业术语及常见问题汇编、铁路工程建设标准英语版翻译指南、铁路通信信息及信号资料、铁道工程专业英语、建筑工地常用语英汉对照、交通工程情景英语900句。
 
 # --- 基础术语 ---
@@ -20,13 +20,13 @@
 铁路便线	Temporary railway	铁路综合
 动车组	Electric multiple unit (EMU)	机务车辆		electric multiple-unit train
 设计速度	Design speed	铁路综合		design velocity
-轨距	Track gauge	轨道	铁路轨距|铁路轨道轨距	rail gauge|railway gauge|railway track gauge|railroad track gauge
+轨距	Track gauge	轨道	铁路轨距|铁路轨道轨距	rail gauge|railway gauge|railway track gauge|railroad track gauge|gauge|gauge of the track|gauge of a track|gauge of the railway track|gauge of railway track|track gage|rail gage
 轴重	Axle load	结构
 中-活载	CS-live load	结构
 ZK活载	ZK-live load	结构
 铁路限界	Railway clearance	铁路综合	铁路界限
 机车车辆限界	Rolling stock clearance	铁路综合
-建筑限界	Structure clearance	铁路综合
+建筑限界	Structure clearance	铁路综合		structure gauge|construction gauge
 桥梁建筑限界	Structure clearance on bridge	铁路综合	桥梁建筑界限	bridge structure clearance
 线路运营长度	Operating length	线路
 线路建筑长度	Construction length of railway line	线路
@@ -111,7 +111,7 @@ ZK活载	ZK-live load	结构
 物探	Geophysical prospecting	勘察测绘	物理勘探|地球物理勘探	geophysical exploration
 超前地质预报	Geology forecast	工程地质
 线路	Permanent way	线路			guard
-线形	Railway alignment	线路
+线形	Railway alignment	线路		alignment
 干线	Trunk line	线路			guard
 支线	Branch line	线路	分支线路	Spur line	guard
 正线	Main line	线路		main line (track)
@@ -170,7 +170,7 @@ CRTSⅢ型板式无砟轨道	CRTS III slab track	轨道	CRTS3型板式无砟轨�
 摩擦板	Friction plate	轨道
 端刺	End spur	轨道
 钢轨	Rail	轨道		steel rail|railway rail|railroad rail
-扣件	Fastening	轨道
+扣件	Fastening	轨道		rail fastening|rail fastener
 弹条	Clip	轨道
 轨枕	Sleeper	轨道		railway sleeper|railroad tie|railway tie|cross tie|crosstie
 护轨	Guard rail	轨道
@@ -191,11 +191,11 @@ CRTSⅢ型板式无砟轨道	CRTS III slab track	轨道	CRTS3型板式无砟轨�
 钢轨爬行	Rail creeping	轨道
 无缝线路	Continuously welded rail (CWR) track	轨道	无缝轨道	Continuously welded rail|continuously welded rail (CWR)
 长轨条	Long rail string	轨道
-设计锁定轨温	Design rail fastening down temperature	轨道		design fastening-down rail temperature
+设计锁定轨温	design rail locking temperature	轨道		design fastening-down rail temperature|Design rail fastening down temperature
 铝热焊	Thermit welding	轨道
 闪光焊	Flash butt welding	轨道
-道岔	Turnout	轨道	铁路道岔	railway turnout|railroad turnout|track turnout
-转辙器	Railway switch	轨道		track switch|railroad switch
+道岔	Turnout	轨道	铁路道岔	railway turnout|railroad turnout|track turnout|points
+转辙器	Railway switch	轨道		track switch|railroad switch|switch
 轨道交叉	Track crossing	轨道	铁路轨道交叉	railway track crossing|railroad track crossing
 无缝道岔	Gapless turnout	轨道		gapless (welded or glued) turnout
 可动心轨道岔	Movable-point frog (MPF)	轨道
@@ -210,7 +210,8 @@ CRTSⅢ型板式无砟轨道	CRTS III slab track	轨道	CRTS3型板式无砟轨�
 路堤	Embankment	路基
 路堑	Cutting	路基
 半堤半堑	Cut-fill section	路基
-路基面	Formation surface	路基
+路基面	Formation surface	路基		formation|railway formation
+路基面高程	Formation level	路基	路基面标高	formation elevation
 路拱	Crown	路基
 路肩	Subgrade shoulder	路基
 路基横断面	Subgrade cross-section	路基
@@ -398,10 +399,11 @@ TBM法	Tunnel boring machine (TBM) method	隧道			ambiguous
 横通道	Connection gallery	隧道		cross passage
 紧急救援站	Emergency rescue station	隧道
 编组站	Marshalling station	站场	铁路货运编组站	marshalling yard|marshaling yard|classification yard
-调车场	Shunting yard	站场
+调车场	Shunting yard	站场		switching yard
 咽喉区	Throat area	站场
-到发线	Receiving-departure track	站场
-牵出线	Shunting neck	站场
+到发线	arrival and departure track	站场		arrival-departure track|receiving and departure track|Receiving-departure track
+袋形线	pocket track	站场	袋式线
+牵出线	Shunting neck	站场		yard lead|headshunt|shunting lead
 安全线	Safety siding	站场
 避难线	Refuge siding	站场
 铁路旅客车站	Railway passenger station	旅客运输	铁路客运站	railway passenger terminal|passenger railway station
@@ -439,7 +441,7 @@ CTCS	Chinese train control system (CTCS)	信号			ambiguous
 应答器	Balise	信号
 计算机联锁	Computer based interlocking (CBI)	信号
 轨道电路	Track circuit	信号	铁路轨道电路	railway track circuit|railroad track circuit
-闭塞分区	Block section	信号
+闭塞分区	Block section	信号		signal block|block
 移动闭塞	Moving block	信号
 进路	Route	信号			guard
 牵引变电所	Traction substation	供电与接触网		traction power substation|traction substation (TS)
@@ -455,6 +457,7 @@ CTCS	Chinese train control system (CTCS)	信号			ambiguous
 软横跨	Head-span	供电与接触网
 拉出值	Stagger	供电与接触网
 电分相	Phase break	供电与接触网
+过分相	pass through a neutral section	供电与接触网			guard
 电分段	Electrical sectioning	供电与接触网
 受电弓	Pantograph	供电与接触网
 弓网关系	Interaction of pantograph and contact lines	供电与接触网
@@ -2005,7 +2008,7 @@ WGS-84大地坐标系统	World Geodetic System 1984	勘察测绘
 水下地形测量	underwater topographic survey	勘察测绘
 水下横断面测量	underwater sectioning	勘察测绘
 水下纵断面测量	underwater profiling	勘察测绘
-水准仪	level	勘察测绘			guard
+水准仪	level	勘察测绘		optical level|automatic level|surveying level	guard
 水准仪绳尺法	sectioning with level and tape	勘察测绘
 水准基点	base benchmark	勘察测绘
 水准基点表	benchmark table	勘察测绘
@@ -3649,7 +3652,7 @@ UIC标准	UIC standard	线路
 圆曲线半径	curve radius	线路
 地面坡度	ground surface gradient	线路
 均衡超高	balanced superelevation	线路
-坡度	gradient	线路
+坡度	gradient	线路		grade
 坡度标	grade post	线路
 坡段长度	length of grade section	线路
 坡道阻力	gradient resistance	线路	坡度阻力
@@ -3755,7 +3758,7 @@ UIC标准	UIC standard	线路
 设计最高时速	maximum design speed	线路
 货车联络线	freight train connecting line	线路
 起动缓坡	Easy grade for starting	线路		easy gradient for starting
-超高	Superelevation	线路		track cant
+超高	Superelevation	线路		track cant|cant|railway cant
 超高压输电设备	SHV power transmission equipment	线路
 超高时变率	change rate of superelevation time	线路
 超高顺坡	superelevation slope	线路
@@ -3783,7 +3786,7 @@ UIC标准	UIC standard	线路
 里程桩	mileage post	线路
 铁路建筑限界	railway construction clearance	线路		structure clearance for railway
 铁路线路安全保护区	safety protection area of railway lines	线路
-铁路网	railway network	线路
+铁路网	railway network	线路		rail network|railroad network
 铁路网规划	rail network planning	线路
 铁路路网规划	railway network planning	线路
 铁路运营长度	revenue length	线路	运营里程
@@ -3808,7 +3811,7 @@ II型混凝土轨枕	type II concrete sleeper	轨道	二型混凝土轨枕	type 
 三开道岔	three-way turnout	轨道
 不分开式扣件	direct fastening	轨道
 不对称三开道岔	unsymmetrical three-way turnout	轨道
-中和轨温	Neutral rail temperature	轨道		neutral trail temperature|neutral temperature
+中和轨温	Neutral rail temperature	轨道		neutral trail temperature|neutral temperature|rail neutral temperature
 中型轨道	medium-type track	轨道
 中间轨温	intermediate rail temperature	轨道
 伸缩力	force due to the thermal expansion of the deck	轨道
@@ -3864,7 +3867,7 @@ II型混凝土轨枕	type II concrete sleeper	轨道	二型混凝土轨枕	type 
 夹板	Splice	轨道			guard
 夹轨器	rail clamping device	轨道
 套轨	Mixed-gauge track	轨道			guard
-实际锁定轨温	actual fastening down rail temperature	轨道
+实际锁定轨温	actual rail locking temperature	轨道		actual fastening down rail temperature
 宽底钢轨	flat bottomed rail	轨道
 宽轨枕	broad sleeper	轨道
 宽轨距	Broad gauge	轨道
@@ -3876,7 +3879,7 @@ II型混凝土轨枕	type II concrete sleeper	轨道	二型混凝土轨枕	type 
 导向轨	Guiding rail	轨道
 导曲线半径	radius of lead curve	轨道
 导曲线支距	offset of lead curve	轨道
-尖轨	switch rail	轨道		tongue rail	guard
+尖轨	switch rail	轨道		tongue rail|point blade|switch point|point rail|switch blade	guard
 尖轨保护器	switch protector	轨道
 尖轨动程	throw of switch	轨道
 尖轨实际尖端	actual point of switch rail	轨道
@@ -3954,6 +3957,8 @@ II型混凝土轨枕	type II concrete sleeper	轨道	二型混凝土轨枕	type 
 枕木塞	tie plug	轨道
 查照间隔	check gauge	轨道	护轨与心轨的查照间隔	check gage
 标准轨距	Standard gauge	轨道		Standard railway gauge
+统一轨距	uniform gauge	轨道		uni gauge|unigauge
+统一轨距政策	uni gauge policy	轨道		unigauge policy|uniform gauge policy
 标准钢轨	Standard rail	轨道
 标准长度钢轨	standard length rail	轨道
 梁轨相互作用	girder-rail interaction	轨道
@@ -4034,7 +4039,7 @@ II型混凝土轨枕	type II concrete sleeper	轨道	二型混凝土轨枕	type 
 轨头垂直劈裂	vertical split of railhead	轨道
 轨头掉块	spalling of rail head	轨道
 轨头水平劈裂	horizontal split of rail head	轨道
-轨头波纹磨损	rail corrugation	轨道		corrugation of rail head
+轨头波纹磨损	rail corrugation	轨道	钢轨波磨|轨面波磨|钢轨波浪形磨耗|波磨	corrugation of rail head|railhead corrugation|corrugation of the rail
 轨头短波浪磨损	short wave wear of rail head	轨道
 轨头肥边	flow of rail head	轨道		slipping of rail head
 轨头长波浪磨损	long wave wear of rail head	轨道
@@ -4051,7 +4056,8 @@ II型混凝土轨枕	type II concrete sleeper	轨道	二型混凝土轨枕	type 
 轨端倒角	rail end chamfering	轨道	轨端倒棱
 轨端崩裂	rail end breakage	轨道
 轨缝	Rail joint gap	轨道		joint gap	guard
-轨腰	rail web	轨道			guard
+轨头	Rail head	轨道	钢轨头部	head of rail|head of the rail|head of a rail	guard
+轨腰	rail web	轨道		web of rail|web of the rail|web of a rail	guard
 轨腰劈裂	piped rail	轨道		split of rail web
 轨距加宽	gauge widening	轨道
 轨距拉杆	Gauge tie rod	轨道	轨距杆	gauge rod|gauge tie
@@ -4080,7 +4086,7 @@ II型混凝土轨枕	type II concrete sleeper	轨道	二型混凝土轨枕	type 
 轨道高低	longitudinal level	轨道
 轨面	top of rail	轨道			guard
 轨面电压	voltage of rail surface	轨道
-轨面高程	elevation of rail top	轨道
+轨面高程	elevation of rail top	轨道	轨顶高程|轨面标高	rail level|top of rail elevation
 轨顶坡	rail top slope	轨道
 轨顶面	rail top surface	轨道
 转辙器和辙叉	Points and crossings	轨道	转辙器和辙岔
@@ -4095,7 +4101,7 @@ II型混凝土轨枕	type II concrete sleeper	轨道	二型混凝土轨枕	type 
 辅轨小车	track-laying vehicle	轨道
 辅轨机	track-laying machine	轨道			ambiguous
 辅轨长度	length of track-laying	轨道
-辙叉	Frog	轨道	辙岔	railway frog|railroad frog|crossing frog	guard
+辙叉	Frog	轨道	辙岔	railway frog|railroad frog|crossing frog|turnout frog|electrofrog|electro frog	guard
 辙叉咽喉	throat of frog	轨道	辙岔咽喉
 辙叉尖端	point of frog	轨道	辙岔尖端
 辙叉心轨尖端	actual point of frog	轨道	辙岔心轨尖端
@@ -4194,10 +4200,10 @@ II型混凝土轨枕	type II concrete sleeper	轨道	二型混凝土轨枕	type 
 钢轨低接头	battered joint of rail	轨道
 钢轨固定系统	Rail fixation system	轨道
 钢轨垂直磨耗	rail vertical wear	轨道
-钢轨工作边	gauge face of rail	轨道
+钢轨工作边	gauge face of rail	轨道		gauge face
 钢轨打标记	branding of rails	轨道		stamping of rails
 钢轨折断	brittle fractures of rail	轨道		sudden rupture of rail
-钢轨接头	rail joint	轨道
+钢轨接头	rail joint	轨道		joint
 钢轨接头配件	Rail joint components	轨道
 钢轨接头阻力	rail joint resistance	轨道
 钢轨擦伤	wheel burn	轨道		engine burn
@@ -4220,7 +4226,7 @@ II型混凝土轨枕	type II concrete sleeper	轨道	二型混凝土轨枕	type 
 铁夯	tamping iron	轨道			guard
 铁路轨道	Railway track	轨道
 铺道砟	Ballasting	轨道	铺道碴		guard
-锁定轨温	fastening-down temperature	轨道		fastening-down temperature of rail
+锁定轨温	rail locking temperature	轨道		fastening-down temperature of rail|locking rail temperature|fastening-down temperature
 锐角辙叉	acute frog	轨道	锐角辙岔
 错牙	uneven rail ends in line or surface	轨道			guard
 错牙接头	rail ends unevenness in line or surface	轨道
@@ -5345,9 +5351,9 @@ V形斜撑	V-shaped inclined strut	桥涵			guard
 路桥过渡段	approach embankment	桥涵
 路桥过渡段声屏障	bridge approach sound barrier	桥涵
 车桥耦合动力响应	vehicle-bridge coupling dynamic response	桥涵
-轨底	rail foot	桥涵			guard
+轨底	rail foot	桥涵		foot of rail|foot of the rail|foot of a rail|base of the rail	guard
 轨道式架桥机	rail girder erecting machine	桥涵
-轨顶	rail top	桥涵			guard
+轨顶	rail top	桥涵		top of rail|top of the rail|top of a rail	guard
 转体架桥法	girder-erecting by swing method	桥涵
 转换跨	transition span	桥涵
 轮胎式运梁车	tyre girder transporter	桥涵
@@ -5701,12 +5707,12 @@ GPRS隧道协议	GPRS tunneling protocol (GTP)	隧道
 出发场	departure yard	站场
 出发线	departure track	站场
 分界点	boundary point	站场
-到发场	receiving-departure yard	站场
+到发场	receiving-departure yard	站场		arrival and departure yard
 到发线出岔电路	control circuit for switch on receiving-departure track	站场
-到发线有效长度	effective length of receiving-departure track	站场
+到发线有效长度	effective length of arrival and departure track	站场	到发线有效长	effective length of the arrival and departure track|effective length of an arrival and departure track|effective length of receiving-departure track
 到发线通过能力	carrying capacity of receiving-departure track	站场
 到达场	receiving yard	站场
-到达线	receiving track	站场
+到达线	receiving track	站场		arrival track
 制动位	retarder location	站场
 制动能高	braking consumption height	站场
 加冰线	ice supplying line	站场
@@ -5938,7 +5944,7 @@ GPRS隧道协议	GPRS tunneling protocol (GTP)	隧道
 调车作业	shunting operation	站场
 调车区	shunting area	站场
 调车场尾部	tail of hump yard	站场
-调车线	Shunting track	站场
+调车线	Shunting track	站场		classification track|switching track
 调速系统控制长度	track length under speed control system	站场
 货位	goods storage	站场			guard
 货区	freight area	站场			guard
@@ -5955,7 +5961,7 @@ GPRS隧道协议	GPRS tunneling protocol (GTP)	隧道
 越行站	Overtaking station	站场
 跨线旅客列车联络线	connecting line for cross-line passenger train	站场
 路网性编组站	network marshalling station	站场		railway network marshalling station
-车场	yard	站场			guard
+车场	yard	站场		rail yard|railroad yard|railway yard	guard
 车场线	yard track	站场
 车挡表示器	buffer stop indicator	站场
 车站中心	station center	站场
@@ -6098,7 +6104,7 @@ GPRS隧道协议	GPRS tunneling protocol (GTP)	隧道
 列车员	train conductor	旅客运输
 列车时刻表	timetable of passenger train	旅客运输
 列车种类	train type	旅客运输
-列车编组	passenger train composition	旅客运输
+列车编组	passenger train composition	旅客运输		train formation
 列车超员率	train overload rate	旅客运输
 列车长	chief conductor	旅客运输
 到站	arrival station	旅客运输			guard
@@ -6853,6 +6859,7 @@ V型天窗	V-shaped maintenance window	行车运输	V形天窗		guard
 机车电台	cab radio	机务车辆
 机车走行公里	Kilometers covered by locomotive	机务车辆
 机车走行线	Locomotive running track	机务车辆
+机车绕行线	runaround track	站场		runaround|runaround loop|run round loop|run round track|run around loop|run around track
 机车车辆上部限界	clearance limit for upper part of rolling stock	机务车辆
 机车运用	locomotive utilization	机务车辆
 机车运用指标	index of locomotive operation	机务车辆
@@ -6932,7 +6939,12 @@ V型天窗	V-shaped maintenance window	行车运输	V形天窗		guard
 调试库	testing and commissioning workshop	机务车辆	调试车间
 负荷试验线	Load test track	机务车辆
 货物列车检修作业场	freight train inspection and servicing yard	机务车辆		freight and train inspection and service point	ambiguous
-货车	freight car	机务车辆			guard
+货车	freight car	机务车辆		wagon|freight wagon	guard
+客车	passenger coach	机务车辆		railway coach|coach|passenger carriage	guard
+ICF型客车	ICF coach	机务车辆			guard
+LHB型客车	LHB coach	机务车辆			guard
+空车走行	empty movement	行车运输		empty running	guard
+维修作业	maintenance activity	机务车辆	维护作业	maintenance activities
 货车保有量	Daily stock of freight cars	机务车辆
 货车修车库	freight train repair shed	机务车辆
 货车故障轨边图像检测系统	trouble of trackside freight car detection system	机务车辆
@@ -6993,7 +7005,11 @@ V型天窗	V-shaped maintenance window	行车运输	V形天窗		guard
 转向设备	Turning equipment	机务车辆
 转子叶轮	rotor wheel	机务车辆
 转轮去湿机	wheel dehumidifier	机务车辆
-轮对	wheelset	机务车辆			guard
+轮对	wheelset	机务车辆		wheel set	guard
+车钩	coupler	机务车辆		train coupler|wagon coupler|railway coupler	ambiguous
+车轮踏面	wheel tread	机务车辆		wheel running surface
+车轮擦伤	wheel flat	机务车辆	车轮踏面擦伤|踏面擦伤|车轮扁疤|轮扁	flat spot|flat	ambiguous
+制动缸	brake cylinder	机务车辆
 轮对检修设备	wheel-pair service equipment	机务车辆
 轮对横向水平力	lateral force of wheelset	机务车辆
 轮对踏面诊断线	Wheelset tread diagnosis track	机务车辆
@@ -12124,7 +12140,7 @@ ZPW-2000系列轨道电路	ZPW-2000 (UM) series track circuit	信号	ZPW-2000UM�
 区间闭塞	section block	信号
 升级	upgrade	信号			guard
 半自动信号机	semi-automatic signal	信号
-半自动闭塞	semi-automatic blocking	信号		semi-automatic block system|semi-automatic block
+半自动闭塞	semi-automatic block	信号		semi-automatic block system|semi-automatic blocking
 半自动闭塞机	semi-automatic block machine	信号
 单动	single action	信号			guard
 单向减速顶	unidirectional dowty retarder	信号
@@ -12781,7 +12797,7 @@ ZPW-2000系列轨道电路	ZPW-2000 (UM) series track circuit	信号	ZPW-2000UM�
 机车牵引	locomotive traction	信号
 机车牵引吨数计算	draw tonnage calculation	信号
 机车设备	locomotive equipment	信号
-机车车辆	Rolling Stock (RS)	信号			guard
+机车车辆	Rolling Stock (RS)	信号		rolling stock|stock	guard
 权限	authority limit	信号			guard
 条件电源	conditional power source	信号
 条件电源屏	conditional power supply panel	信号
@@ -13326,6 +13342,7 @@ ZPW-2000系列轨道电路	ZPW-2000 (UM) series track circuit	信号	ZPW-2000UM�
 自动闭塞信号系统	Automatic Block Signal system (ABS)	信号
 自动闭塞信号线路	automatic block signal line	信号
 自动闭塞区间	automatic block section	信号	自动闭塞区段
+半自动闭塞区间	semi-automatic block section	信号	半自动闭塞区段
 自动闭塞系统	automatic block system	信号
 自动闭塞联系电路	liaison circuit with automatic blocks	信号
 自动限时解锁	route release with timer	信号		automatic route release with timer
@@ -13354,7 +13371,7 @@ ZPW-2000系列轨道电路	ZPW-2000 (UM) series track circuit	信号	ZPW-2000UM�
 行车许可终点	end of movement authority (EOA)	信号
 行车许可请求	Movement Authority Request (MAR)	信号
 行车许可限制	Limit of movement Authority (LoA)	信号
-行车间隔	headway	信号			guard
+行车间隔	headway	信号		train headway	guard
 补偿	compensation	信号			guard
 补强板	strengthening plate	信号
 补机作业	pusher operation	信号			ambiguous

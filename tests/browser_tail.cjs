@@ -75,6 +75,76 @@ async function run() {
       };
     });
     const matches = (row, line) => row && !row.waiting && row.src === line.text && row.dst === line.translation;
+    // A bottom-aligned streaming line must not collapse between two MT responses.
+    for (const width of [931,390,1366]) {
+      await page.setViewportSize({width,height:680});
+      await reset(width+50);
+      const base=Array.from({length:18},(_,i)=>({...opening,start:String(i)}));
+      const text='The station has a covered entrance for pedestr';
+      const more=text+'ians';
+      const tr='车站设有带顶棚的步行入口。'.repeat(5);
+      const live={speaker:1,track:'system',start:'00:01:30',confirmed:false,text,
+        preview:{text,translation:tr}};
+      const snapshot=()=>page.evaluate(()=>{
+        const row=[...stage.querySelectorAll('.seg')].at(-1);
+        return {src:row.querySelector('.src').textContent,dst:row.querySelector('.dst').textContent,
+          draft:row.classList.contains('preview'),height:row.getBoundingClientRect().height,
+          top:stage.scrollTop,gap:stage.scrollHeight-stage.clientHeight-stage.scrollTop};
+      });
+      const push=async line=>{
+        await render([line],'',base.length); await page.clock.runFor(34);return snapshot();
+      };
+      await render(base);
+      const first=await push(live);
+      const gap=await push({...live,text:more,preview:undefined});
+      assert.equal(gap.src,more);
+      assert.ok(gap.draft && gap.dst===tr,'short MT gap should not flash blank');
+      assert.ok(Math.abs(first.top-gap.top)<2 && Math.abs(first.height-gap.height)<2);
+      const next=await push({...live,text:more,preview:{text:more,translation:'车站设有带顶棚的步行入口。'}});
+      assert.equal(next.dst,'车站设有带顶棚的步行入口。');
+      const wait=await push({...live,text:more+'.',preview:undefined,confirmed:true});
+      assert.ok(wait.draft && wait.dst===next.dst && wait.top>=first.top-1);
+      const done=await push({...live,text:more+'.',confirmed:true,translation:'定稿。'});
+      assert.ok(!done.draft && done.dst==='定稿。' && done.top>=first.top-1 && done.gap<2, JSON.stringify({width,first,wait,done}));
+      await page.clock.runFor(1000);
+      assert.equal((await snapshot()).dst,'定稿。');
+      await push(live); await push({...live,text:more,preview:undefined});
+      await page.clock.runFor(800);
+      assert.equal((await snapshot()).dst,'','a delayed preview must expire');
+      for (const [a,b] of [['We can','not proceed'],['We can','’t approve'],['The cost is 4','0 dollars'],
+         ['The station en','trance is not safe'],['We will agree','d yesterday'],['The next rail','ing on the balcony'],
+         ['The train leave','s on Monday'],['The price is',' forty dollars'],['费用为二','十元'],['今天上午','不收取费用'],['The platform num','ber is 12']]) {
+        await push({...live,text:a,preview:{text:a,translation:'旧预译'}});
+        const update=await push({...live,text:a+b,preview:undefined});
+        assert.equal(update.dst,'',a+b);
+      }
+      for(const replacement of [{track:'mic'},{speaker:3},{start:'00:01:32'},{text:'A different sentence'}]){
+        await push(live);
+        const changed=await push({...live,text:more,preview:undefined,...replacement});
+        assert.equal(changed.dst,'');
+      }
+      await push(live);
+      const mic={...live,track:'mic',speaker:8,text:'计划周五发车',start:'00:01:31',
+        preview:{text:'计划周五发车',translation:'Departure on Friday'}};
+      await render([{...live,confirmed:true,preview:undefined},mic],'',base.length);
+      await page.clock.runFor(34);
+      const incoming=await snapshot();
+      await render([], '', base.length+2, [[base.length,{...live,confirmed:true,translation:'定稿。'}]]);
+      await page.clock.runFor(34);
+      const settled=await snapshot();
+      assert.equal(settled.dst,'Departure on Friday');
+      assert.ok(settled.top>=incoming.top-1,'a late final on the other track lifted the current row');
+      await push(live);
+      await render([{...live,text:more,preview:undefined}], '',base.length,[], '', '',false,'version2');
+      assert.equal((await snapshot()).dst,'','a glossary change must invalidate the display draft');
+      await push(live);await push({...live,text:more,preview:undefined});
+      await page.evaluate(()=>setMtDegraded(true));
+      assert.equal((await snapshot()).dst,'');
+      await page.evaluate(()=>setMtDegraded(false));
+      await push(live);await push({...live,text:more,preview:undefined});
+      await finish();
+      assert.equal((await snapshot()).dst,'');
+    }
     for (const width of [390, 864, 1366, 1920]) {
       await page.setViewportSize({width,height:800});
       await reset(width);

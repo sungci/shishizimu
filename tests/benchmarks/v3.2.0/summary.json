@@ -1,0 +1,114 @@
+{
+  "version": "3.2.0",
+  "pair_order": [
+    "before",
+    "after"
+  ],
+  "sha256": {
+    "primary_pcm": "8ed3f07845824bda8aec5380864b017132af1e12dfd18878f5bfd2e395fed745",
+    "translation_model": "857a2c94c3026d19f4e207863182ccddc8cc5a8adabaee8ecca351b1a8947597",
+    "primary_scorer": "83f234f8928a74c93071573f9cb434830c0b87e978b61d108d8866d619d54661",
+    "railway_pcm": "13c1fe86c34388bad68fbb6138ddbc822c769db4582eab002d8ee6c09fd9e0fe",
+    "railway_plan": "c490ca3ca84b7dbd154b6b4135bcbe74365c890eb582b73893d263da325259bd",
+    "railway_source_tsv": "559442788d104e4fda5a34b2e608ba684a29cc5fcb2e3b05db04a48faf528b74",
+    "railway_scorer": "b5746949627d95558a9a12036db9ccd77b0fe93260ffd2c8c610277264924c92",
+    "metrics": "9f6910bf178ff9375f2aa4f0e697f94f9c9ec9fa59424cf2483bafd1b1d39af6"
+  },
+  "metrics": {
+    "primary": {
+      "seconds": 1800,
+      "packets_per_run": 56250,
+      "timed_phrases": 156,
+      "target_terms": 196,
+      "target_hits": [196, 196],
+      "meeting_rows": 111,
+      "course_rows": 130,
+      "p95_ms": {
+        "meeting_source_to_first_mt": [1373.835, 1356.085],
+        "meeting_seal_to_final_mt": [262.705, 264.79],
+        "course_source_to_first_mt": [1249.445, 1229.769],
+        "speech_onset_to_source": [1045.113, 1040.961],
+        "speech_onset_to_first_mt": [2445.272, 2442.402],
+        "speech_end_to_final_mt": [2088.119, 2096.999]
+      },
+      "model_requests": [4410, 4410],
+      "cancellations": [17, 21],
+      "peak_pending_ms": [192, 192],
+      "peak_queue": [5, 5],
+      "congested_windows": [0, 0],
+      "synced_rows": [399, 399]
+    },
+    "independent_audio": {
+      "professional_n": 184,
+      "daily_n": 184,
+      "asr_target_hits": [174, 174],
+      "translated_target_hits": [178, 180],
+      "non_format_edits": [7, 7],
+      "harmful_final_edits": [0, 0],
+      "harmful_preview_edits": [0, 0],
+      "daily_forbidden_hint": [1, 1],
+      "daily_forbidden_sense": [2, 2],
+      "daily_hints_manual_review_n": 9,
+      "daily_obvious_hint_errors_lower_bound": [3, 3],
+      "p95_ms": {
+        "speech_onset_to_source": [1162.2, 1166.4],
+        "speech_onset_to_first_mt": [2369.6, 2338.1],
+        "speech_end_to_final_mt": [1179.1, 1184.4]
+      }
+    },
+    "railway_subset": {
+      "seconds": 473,
+      "professional_n": 60,
+      "daily_n": 60,
+      "unscored_lead_in_n": 28,
+      "target_hits": [55, 56],
+      "by_tag": {
+        "compound": {
+          "n": 22,
+          "hits": [19, 21]
+        },
+        "context": {
+          "n": 14,
+          "hits": [13, 12]
+        },
+        "pronunciation": {
+          "n": 12,
+          "hits": [12, 12]
+        },
+        "sense": {
+          "n": 12,
+          "hits": [11, 11]
+        }
+      },
+      "first_mt_p50_ms": [1971.075, 2026.795],
+      "first_mt_p95_ms": [2367.586, 2348.151]
+    },
+    "offline_retranslation": {
+      "lines": 449,
+      "line_term_pairs": 84,
+      "hits": [29, 71],
+      "forbidden_sense": [40, 11]
+    },
+    "development_text": {
+      "positive_n": 132,
+      "restored": [65, 90],
+      "negative_n": 132,
+      "false_edits": [0, 0]
+    },
+    "acceptance": {
+      "first_baseline_sender_lag_max_ms": 950.53,
+      "first_baseline_requests": 4397,
+      "first_passed": 37,
+      "repeat_sender_lag_max_ms": [44.72, 46.51],
+      "repeat_passed": 40,
+      "checks": 40,
+      "paired_first_mt_p95_max_increase_ms": 50
+    },
+    "candidate_diagnostics": {
+      "final_calls": 744,
+      "logged_final_calls": 744,
+      "dropped": 0,
+      "inherited_hints": 30
+    }
+  }
+}

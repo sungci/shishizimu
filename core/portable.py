@@ -1813,6 +1813,20 @@ def save_user_preferences(
     return cfg
 
 
+def _precompile_startup(inst: Path, python_exe: str, log: LogFn) -> None:
+    """Keep the cache local to the bundled interpreter. Other environments manage their own."""
+    if Path(python_exe).parent != inst / "runtime" or not (inst / "core/precompile.py").is_file():
+        return
+    log("[Python] 正在预编译便携版启动依赖...")
+    try:
+        rc = _stream_cmd([python_exe, "-I", "-B", "-X", "utf8", "core/precompile.py"], log, cwd=inst)
+    except OSError as exc:
+        log(f"[警告] 未能运行启动预编译，保留源码加载方式（{type(exc).__name__}）")
+        return
+    if rc:
+        log(f"[警告] 启动预编译未完成，缺少的缓存将从源码加载（退出码 {rc}）")
+
+
 def run_auto_setup(
     *,
     install_dir: str | Path,
@@ -1876,6 +1890,8 @@ def run_auto_setup(
 
     progress(0.42, "2/5 正在安装所需依赖组件（首次约需数分钟）...")
     install_python_dependencies(python_exe, inst, mirror=(eff_source != "official"), mirror_mode=eff_source, hw=hw, log=log)
+
+    _precompile_startup(inst, python_exe, log)
 
     progress(0.62, "2/5 正在准备音频与翻译运行组件...")
     if not ensure_portable_ffmpeg(inst, python_exe=python_exe, mirror=(eff_source != "official"), mirror_mode=eff_source, log=log):

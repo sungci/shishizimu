@@ -94,18 +94,18 @@ class TestIndexedTerms(TestCase):
         self.assertEqual(g.corrected_input("鬼枕", terms), "鬼枕")
         self.assertEqual(g.corrected_input("道岔附近的鬼枕", table("轨枕\tSleeper", "鬼枕\tName")), "道岔附近的鬼枕")
 
-    def test_category_view_is_opt_in_and_matches_only_its_rows(self):
+    def test_categories_remain_metadata_and_legacy_ids_load_whole_scene(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         with TemporaryDirectory() as d:
             p = Path(d) / "交通工程.txt"
             p.write_text("# @categories: enabled\n道岔\tTurnout\t轨道\n站台\tPlatform\t客运\n", encoding="utf-8")
             all_views = g.list_glossaries(d)
-            self.assertEqual([i["count"] for i in all_views], [2, 1, 1, 0])
-            view = all_views[1]["id"]
-            self.assertEqual(g.resolve_glossary_path(view, d), p)
-            terms = g.load_glossary_file(p, selection=view)["entries"]
-            self.assertEqual([r["src"] for r in terms], ["道岔"])
+            self.assertEqual([i["count"] for i in all_views], [2, 0])
+            self.assertEqual(g.resolve_glossary_path("交通工程::轨道", d), p)
+            table = g.load_glossary_file(p)
+            self.assertEqual(table["categories"], {"轨道": 1, "客运": 1})
+            self.assertEqual([r["src"] for r in table["entries"]], ["道岔", "站台"])
             self.assertFalse(g.remove_glossary_entry(p, "站台", category="轨道"))
             self.assertEqual(g.load_glossary_file(p)["count"], 2)
 

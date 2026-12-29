@@ -1,0 +1,3617 @@
+{
+ "sha256_source": "559442788d104e4fda5a34b2e608ba684a29cc5fcb2e3b05db04a48faf528b74",
+ "rate": 16000,
+ "format": "s16le",
+ "voice": "Microsoft Zira Desktop",
+ "lanes": [
+  "system",
+  "mic"
+ ],
+ "scenes": [
+  {
+   "id": "rail",
+   "glossary": "铁道工程",
+   "pcm": "rail.pcm",
+   "seconds": 473,
+   "sha256": "13c1fe86c34388bad68fbb6138ddbc822c769db4582eab002d8ee6c09fd9e0fe",
+   "samples": [
+    {
+     "id": "rail-01-pro",
+     "kind": "pro",
+     "tag": "context",
+     "side": 0,
+     "rate": 0,
+     "discipline": "survey",
+     "text": "Set up the level on a second tripod.",
+     "history": [
+      "Our survey crew is checking the railway alignment."
+     ],
+     "terms": [
+      "level"
+     ],
+     "accept": [
+      "水准仪",
+      "测平仪",
+      "水平仪",
+      "测量仪"
+     ],
+     "forbid": [
+      "等级",
+      "水平线",
+      "级别"
+     ],
+     "history_start": 1.0,
+     "history_end": 4.4,
+     "history_audio": "dccd093e311f47a190464fa5b6514fa60fbc3b2348042449289c1a46c8576ca8",
+     "start": 6.9,
+     "end": 9.805,
+     "audio": "4b1cb5bc8d251ca712a0d864f244d809e1ac52dc27e8a5e7bf113f1a702fd25d"
+    },
+    {
+     "id": "rail-01-daily",
+     "kind": "daily",
+     "tag": "context",
+     "side": 1,
+     "rate": 0,
+     "discipline": "survey",
+     "text": "She reached the highest level in her computer game.",
+     "history": [
+      "We used a surveying instrument on the hillside."
+     ],
+     "terms": [
+      "level"
+     ],
+     "accept": [
+      "关卡",
+      "级别",
+      "等级",
+      "一关",
+      "级",
+      "水平",
+      "层"
+     ],
+     "forbid": [
+      "水准仪",
+      "测平仪",
+      "测量仪"
+     ],
+     "history_start": 1.0,
+     "history_end": 4.19,
+     "history_audio": "bdbb7e09f8fb664f00b29fac63c52a0ebd35bcd3b09faeda821e28512ec75b2d",
+     "start": 6.69,
+     "end": 10.125,
+     "audio": "2b48db79647a70a1121f689d13210099aa83bbabbe33dcb0505a233fbf956f95"
+    },
+    {
+     "id": "rail-02-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "survey",
+     "text": "The surveyor set up a total station near the tunnel.",
+     "history": [],
+     "terms": [
+      "total station"
+     ],
+     "accept": [
+      "全站仪",
+      "全站型",
+      "全站测量仪"
+     ],
+     "forbid": [
+      "总站",
+      "全部车站",
+      "总车站"
+     ],
+     "start": 13.125,
+     "end": 16.53,
+     "audio": "48c431cdaa0e38f4799ac44660c38e717b90927ae25db8c5c5977e39bf51106b"
+    },
+    {
+     "id": "rail-02-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "survey",
+     "text": "Our total travel time includes a stop at the station.",
+     "history": [],
+     "terms": [
+      "station"
+     ],
+     "accept": [
+      "车站",
+      "火车站",
+      "站点",
+      "站台",
+      "车站里"
+     ],
+     "forbid": [
+      "全站仪",
+      "全站测量仪"
+     ],
+     "start": 13.125,
+     "end": 16.87,
+     "audio": "3ec2bf7878cd0089b02a3be04a8ca999f5263deebaa1bd15b22fb48a2cf877e2"
+    },
+    {
+     "id": "rail-03-pro",
+     "kind": "pro",
+     "tag": "pronunciation",
+     "side": 0,
+     "rate": 0,
+     "discipline": "survey",
+     "text": "The transition curve joins the straight track to the bend.",
+     "history": [],
+     "terms": [
+      "transition curve"
+     ],
+     "accept": [
+      "缓和曲线",
+      "过渡曲线",
+      "渐变曲线",
+      "过渡弯道",
+      "缓和弯道"
+     ],
+     "forbid": [
+      "过渡曲面",
+      "转移曲线"
+     ],
+     "start": 19.87,
+     "end": 23.505,
+     "audio": "cff90d207e9ec5706aaec8fec978e54a2da3c7b86a17240c8fb28eae9d79d1cd"
+    },
+    {
+     "id": "rail-03-daily",
+     "kind": "daily",
+     "tag": "pronunciation",
+     "side": 1,
+     "rate": 0,
+     "discipline": "survey",
+     "text": "The tailor drew a curve around the neckline.",
+     "history": [],
+     "terms": [
+      "curve"
+     ],
+     "accept": [
+      "曲线",
+      "弧线",
+      "弯曲",
+      "弧度",
+      "弯度"
+     ],
+     "forbid": [
+      "缓和曲线",
+      "过渡曲线"
+     ],
+     "start": 19.87,
+     "end": 22.82,
+     "audio": "996a942167d0493ff12fd1ca980236c99432a521bcbd772af86ce88a01723c17"
+    },
+    {
+     "id": "rail-04-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "survey",
+     "text": "The survey team checked two control points near the bridge.",
+     "history": [],
+     "terms": [
+      "control points"
+     ],
+     "accept": [
+      "控制点",
+      "测量点",
+      "基准点",
+      "控制桩"
+     ],
+     "forbid": [
+      "控制分数",
+      "关键得分"
+     ],
+     "start": 26.505,
+     "end": 30.51,
+     "audio": "36cbf9654ade5a092493e8e273287de60bb27d1400339b6fb913a9abaad9fe6c"
+    },
+    {
+     "id": "rail-04-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "survey",
+     "text": "Our team scored three points in the final minute.",
+     "history": [],
+     "terms": [
+      "points"
+     ],
+     "accept": [
+      "分数",
+      "得分",
+      "积分",
+      "三分",
+      "3分"
+     ],
+     "forbid": [
+      "测量控制点",
+      "控制桩",
+      "道岔"
+     ],
+     "start": 26.505,
+     "end": 29.78,
+     "audio": "5815388234ccff90a2e37f957b338f594d94a1e13a2dc841f54193d0c3ee0776"
+    },
+    {
+     "id": "rail-05-pro",
+     "kind": "pro",
+     "tag": "sense",
+     "side": 0,
+     "rate": 0,
+     "discipline": "survey",
+     "text": "The railway climbs a steep gradient beyond the station.",
+     "history": [],
+     "terms": [
+      "gradient"
+     ],
+     "accept": [
+      "坡度",
+      "坡率",
+      "纵坡",
+      "坡比",
+      "坡降",
+      "坡段"
+     ],
+     "forbid": [
+      "渐变色",
+      "颜色渐变",
+      "梯度下降"
+     ],
+     "start": 33.51,
+     "end": 37.31,
+     "audio": "9aa0794633182025589e645be08bc60ad6b9189fca0415f315257a9f8ccaca55"
+    },
+    {
+     "id": "rail-05-daily",
+     "kind": "daily",
+     "tag": "sense",
+     "side": 1,
+     "rate": 0,
+     "discipline": "survey",
+     "text": "The designer used a color gradient for the background.",
+     "history": [],
+     "terms": [
+      "gradient"
+     ],
+     "accept": [
+      "渐变",
+      "过渡",
+      "渐层",
+      "梯度"
+     ],
+     "forbid": [
+      "铁路坡度",
+      "线路坡度",
+      "纵坡"
+     ],
+     "start": 33.51,
+     "end": 37.11,
+     "audio": "bc4fabef049471756ff62a1c8259d69949828f4d0b986fbe0cc1cf86121e1742"
+    },
+    {
+     "id": "rail-06-pro",
+     "kind": "pro",
+     "tag": "context",
+     "side": 1,
+     "rate": 0,
+     "discipline": "earthworks",
+     "text": "Check the width of the formation before laying ballast.",
+     "history": [
+      "The track bed needs a compacted upper layer."
+     ],
+     "terms": [
+      "formation"
+     ],
+     "accept": [
+      "路基面",
+      "路基",
+      "基床",
+      "地基表面",
+      "路床",
+      "基底"
+     ],
+     "forbid": [
+      "阵型",
+      "队形",
+      "编队",
+      "形成过程"
+     ],
+     "history_start": 40.31,
+     "history_end": 43.455,
+     "history_audio": "9afdec120e780033a31541a09f297646ef7f70ffc0a6e860320eb8b6135ca11d",
+     "start": 45.955,
+     "end": 49.45,
+     "audio": "d1fbd07cab00879b2ffb40a2f86700a9bcb7705b739a4445ffc784c90de76450"
+    },
+    {
+     "id": "rail-06-daily",
+     "kind": "daily",
+     "tag": "context",
+     "side": 0,
+     "rate": 0,
+     "discipline": "earthworks",
+     "text": "Those geese fly in formation across the valley.",
+     "history": [
+      "The new rail embankment is nearly complete."
+     ],
+     "terms": [
+      "formation"
+     ],
+     "accept": [
+      "队形",
+      "编队",
+      "阵型",
+      "阵形",
+      "排列",
+      "人字形"
+     ],
+     "forbid": [
+      "路基面",
+      "基床",
+      "路床"
+     ],
+     "history_start": 40.31,
+     "history_end": 43.41,
+     "history_audio": "b0a692ccd9b3c9d58c0356f3dea3a701ba539c7f5e5a77366520b72bd3be89ac",
+     "start": 45.91,
+     "end": 49.235,
+     "audio": "46a653c30609941eee72c754821c42e45232f504b061351e34678081978ad708"
+    },
+    {
+     "id": "rail-07-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "earthworks",
+     "text": "The retaining wall supports soil beside the tracks.",
+     "history": [],
+     "terms": [
+      "retaining wall"
+     ],
+     "accept": [
+      "挡土墙",
+      "挡墙",
+      "护土墙",
+      "挡土结构",
+      "防护墙"
+     ],
+     "forbid": [
+      "保留墙",
+      "保留的墙"
+     ],
+     "start": 52.45,
+     "end": 56.055,
+     "audio": "93986912f8c53b1a7c011282b21fddb006955d7a4ac87706fb7f1246bf850601"
+    },
+    {
+     "id": "rail-07-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "earthworks",
+     "text": "The curator is keeping that wall for new paintings.",
+     "history": [],
+     "terms": [
+      "wall"
+     ],
+     "accept": [
+      "墙",
+      "围墙",
+      "墙壁"
+     ],
+     "forbid": [
+      "挡土墙",
+      "路堑边坡"
+     ],
+     "start": 52.45,
+     "end": 55.91,
+     "audio": "fc1f5eec9db3bf5c39a326db788ffa1409c74a2d15c7c8cfe77afb110112465f"
+    },
+    {
+     "id": "rail-08-pro",
+     "kind": "pro",
+     "tag": "sense",
+     "side": 1,
+     "rate": 0,
+     "discipline": "earthworks",
+     "text": "The railway embankment rises above the flood plain.",
+     "history": [],
+     "terms": [
+      "embankment"
+     ],
+     "accept": [
+      "路堤",
+      "堤坝",
+      "堤岸",
+      "路基",
+      "填方边坡",
+      "填方段",
+      "堤坡",
+      "土堤"
+     ],
+     "forbid": [
+      "银行",
+      "堆积物"
+     ],
+     "start": 59.055,
+     "end": 62.625,
+     "audio": "b3ae0511b6e738dbf6bd3a2513f6b7223623e23b8e31f4c7095f07d53f918872"
+    },
+    {
+     "id": "rail-08-daily",
+     "kind": "daily",
+     "tag": "sense",
+     "side": 0,
+     "rate": 0,
+     "discipline": "earthworks",
+     "text": "The bank opens early on weekdays.",
+     "history": [],
+     "terms": [
+      "bank"
+     ],
+     "accept": [
+      "银行",
+      "储蓄所"
+     ],
+     "forbid": [
+      "路堤",
+      "堤岸",
+      "挡土墙"
+     ],
+     "start": 59.055,
+     "end": 61.84,
+     "audio": "0105af12281c4fd49efe81e69a90517cf985a95f5b0f7780230a26fac7ff6c2d"
+    },
+    {
+     "id": "rail-09-pro",
+     "kind": "pro",
+     "tag": "pronunciation",
+     "side": 0,
+     "rate": 0,
+     "discipline": "earthworks",
+     "text": "The side ditch carries water away from the track.",
+     "history": [],
+     "terms": [
+      "side ditch"
+     ],
+     "accept": [
+      "边沟",
+      "排水沟",
+      "侧沟",
+      "沟渠",
+      "侧排水沟",
+      "水沟"
+     ],
+     "forbid": [
+      "配菜",
+      "侧盘",
+      "小菜"
+     ],
+     "start": 65.625,
+     "end": 68.94,
+     "audio": "dc414955811c270547a18be66612a0d64f98a2c1e790775013f33f123f716b6c"
+    },
+    {
+     "id": "rail-09-daily",
+     "kind": "daily",
+     "tag": "pronunciation",
+     "side": 1,
+     "rate": 0,
+     "discipline": "earthworks",
+     "text": "We ordered green beans as a side dish.",
+     "history": [],
+     "terms": [
+      "side dish"
+     ],
+     "accept": [
+      "配菜",
+      "小菜",
+      "副菜",
+      "辅菜",
+      "佐餐"
+     ],
+     "forbid": [
+      "边沟",
+      "排水沟",
+      "侧沟"
+     ],
+     "start": 65.625,
+     "end": 68.56,
+     "audio": "60cad4c966a68b5157f86daf48ac2845448f4e89ef5419cbbe3a55e365ee487c"
+    },
+    {
+     "id": "rail-10-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "earthworks",
+     "text": "The hillside above the tunnel needs slope protection.",
+     "history": [],
+     "terms": [
+      "slope protection"
+     ],
+     "accept": [
+      "边坡防护",
+      "护坡",
+      "坡面防护",
+      "边坡保护",
+      "斜坡防护",
+      "斜坡保护",
+      "坡面保护"
+     ],
+     "forbid": [
+      "保护坡度",
+      "坡度保护"
+     ],
+     "start": 71.94,
+     "end": 75.39,
+     "audio": "96d9f78a864c62c2c45b74638fd8316f759f89c940468428e5b609e663df9859"
+    },
+    {
+     "id": "rail-10-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "earthworks",
+     "text": "Children learned to ski on the gentle slope.",
+     "history": [],
+     "terms": [
+      "slope"
+     ],
+     "accept": [
+      "坡道",
+      "雪道",
+      "山坡",
+      "斜坡",
+      "坡面",
+      "坡上",
+      "坡度"
+     ],
+     "forbid": [
+      "护坡工程",
+      "边坡防护"
+     ],
+     "start": 71.94,
+     "end": 74.965,
+     "audio": "0b873611ae5a9520696f3cdbc3d41d855b4f5d6dbcbc720488c126e726a0cd63"
+    },
+    {
+     "id": "rail-11-pro",
+     "kind": "pro",
+     "tag": "context",
+     "side": 0,
+     "rate": 0,
+     "discipline": "bridges",
+     "text": "Inspect the bearing under the steel girder.",
+     "history": [
+      "The railway bridge expands in hot weather."
+     ],
+     "terms": [
+      "bearing"
+     ],
+     "accept": [
+      "支座",
+      "支承",
+      "支撑座",
+      "承座",
+      "支承垫",
+      "支撑垫"
+     ],
+     "forbid": [
+      "方向感",
+      "方位角",
+      "举止"
+     ],
+     "history_start": 78.39,
+     "history_end": 81.375,
+     "history_audio": "80b39ecdc4986d52181fd1b35705900499724eaeded22f4019f95bafcddecd4a",
+     "start": 83.875,
+     "end": 86.705,
+     "audio": "f44ff5d3a8d3e5526d5d04112360a2cb6cb376a80250ca06841c0af6bcfd8a64"
+    },
+    {
+     "id": "rail-11-daily",
+     "kind": "daily",
+     "tag": "context",
+     "side": 1,
+     "rate": 0,
+     "discipline": "bridges",
+     "text": "The hikers lost their bearings in the fog.",
+     "history": [
+      "Bridge inspectors documented every bearing."
+     ],
+     "terms": [
+      "bearings"
+     ],
+     "accept": [
+      "方位",
+      "方向",
+      "位置",
+      "迷路",
+      "辨别"
+     ],
+     "forbid": [
+      "桥梁支座",
+      "桥支座",
+      "支承垫"
+     ],
+     "history_start": 78.39,
+     "history_end": 81.48,
+     "history_audio": "85088b7efb2e397d1187ec1e4f1f6c74c6414f4688a8b94398944867344bcb18",
+     "start": 83.98,
+     "end": 86.92,
+     "audio": "da8efdf5637453108be439b0388d574cba683dacf89a0968d1c9ad84f01861db"
+    },
+    {
+     "id": "rail-12-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "bridges",
+     "text": "The bridge pier stands in the river.",
+     "history": [],
+     "terms": [
+      "bridge pier"
+     ],
+     "accept": [
+      "桥墩",
+      "桥柱",
+      "桥梁墩柱",
+      "桥墩柱"
+     ],
+     "forbid": [
+      "码头",
+      "桥面"
+     ],
+     "start": 89.92,
+     "end": 92.48,
+     "audio": "906d87dd6acf824ae7b6497132a2ebae470409764d1af294edf406dd2db145fd"
+    },
+    {
+     "id": "rail-12-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "bridges",
+     "text": "The fishing boat tied up at the pier.",
+     "history": [],
+     "terms": [
+      "pier"
+     ],
+     "accept": [
+      "码头",
+      "栈桥",
+      "栈道",
+      "突堤"
+     ],
+     "forbid": [
+      "桥墩",
+      "桥墩柱"
+     ],
+     "start": 89.92,
+     "end": 92.585,
+     "audio": "f5132def5177d89045de0a22f0e777ee6ba59b1e344cfd838e240d84e06e4299"
+    },
+    {
+     "id": "rail-13-pro",
+     "kind": "pro",
+     "tag": "pronunciation",
+     "side": 0,
+     "rate": 0,
+     "discipline": "bridges",
+     "text": "A steel truss carries both tracks across the canal.",
+     "history": [],
+     "terms": [
+      "steel truss"
+     ],
+     "accept": [
+      "钢桁架",
+      "钢桁梁",
+      "钢桁",
+      "钢制桁架",
+      "钢结构桁架",
+      "钢质桁架"
+     ],
+     "forbid": [
+      "钢信托",
+      "钢铁信任"
+     ],
+     "start": 95.585,
+     "end": 99.395,
+     "audio": "39728d1af2f58d99fb87061000f65585f58c95527c3ba7030950fa2c8687b84e"
+    },
+    {
+     "id": "rail-13-daily",
+     "kind": "daily",
+     "tag": "pronunciation",
+     "side": 1,
+     "rate": 0,
+     "discipline": "bridges",
+     "text": "We still trust the advice of our teacher.",
+     "history": [],
+     "terms": [
+      "trust"
+     ],
+     "accept": [
+      "信任",
+      "信赖",
+      "相信",
+      "信心"
+     ],
+     "forbid": [
+      "钢桁架",
+      "桁梁"
+     ],
+     "start": 95.585,
+     "end": 98.51,
+     "audio": "1382c07c3b07266d54bd41b8f9cb3eee4e28fbfaa646b97d8faa9ab36a68ef9b"
+    },
+    {
+     "id": "rail-14-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "bridges",
+     "text": "The bridge deck has an expansion joint at each end.",
+     "history": [],
+     "terms": [
+      "expansion joint"
+     ],
+     "accept": [
+      "伸缩缝",
+      "伸缩节",
+      "伸缩装置",
+      "膨胀缝",
+      "膨胀节",
+      "伸缩接头",
+      "伸缩连接",
+      "伸缩接缝"
+     ],
+     "forbid": [
+      "膨胀关节",
+      "合资"
+     ],
+     "start": 102.395,
+     "end": 105.79,
+     "audio": "171039c31d995618d208edd3641d0bd8126e021dd23c89d1a75d4cd885ebef70"
+    },
+    {
+     "id": "rail-14-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "bridges",
+     "text": "Her knee joint feels better after resting.",
+     "history": [],
+     "terms": [
+      "joint"
+     ],
+     "accept": [
+      "关节",
+      "膝盖",
+      "膝部"
+     ],
+     "forbid": [
+      "伸缩缝",
+      "钢轨接头",
+      "膨胀节"
+     ],
+     "start": 102.395,
+     "end": 105.375,
+     "audio": "1901a82387f9397f33a0cab03181b9658534f0c3c97dcc05a0ed2c72f80af922"
+    },
+    {
+     "id": "rail-15-pro",
+     "kind": "pro",
+     "tag": "sense",
+     "side": 0,
+     "rate": 0,
+     "discipline": "bridges",
+     "text": "The main span of the rail bridge is sixty meters.",
+     "history": [],
+     "terms": [
+      "span"
+     ],
+     "accept": [
+      "跨度",
+      "跨径",
+      "桥跨",
+      "跨距",
+      "跨长",
+      "一跨",
+      "主跨",
+      "桥段"
+     ],
+     "forbid": [
+      "寿命",
+      "时间段"
+     ],
+     "start": 108.79,
+     "end": 112.205,
+     "audio": "276c6cea84371da3f1a6803c6dfd7f6aa2aa1677fc5489ebf1ccdc06f5d9d2ea"
+    },
+    {
+     "id": "rail-15-daily",
+     "kind": "daily",
+     "tag": "sense",
+     "side": 1,
+     "rate": 0,
+     "discipline": "bridges",
+     "text": "A short attention span makes reading difficult.",
+     "history": [],
+     "terms": [
+      "span"
+     ],
+     "accept": [
+      "注意力",
+      "专注",
+      "时间",
+      "时长",
+      "持续"
+     ],
+     "forbid": [
+      "桥跨",
+      "桥梁跨度",
+      "跨径"
+     ],
+     "start": 108.79,
+     "end": 112.03,
+     "audio": "65d616a99af228bce6a3f92bf2cf83d9cc9ba1d1280d84c6e96c9bb9500786b3"
+    },
+    {
+     "id": "rail-16-pro",
+     "kind": "pro",
+     "tag": "context",
+     "side": 1,
+     "rate": 0,
+     "discipline": "tunnels",
+     "text": "They poured the concrete lining in several sections.",
+     "history": [
+      "Excavation of the railway tunnel ended yesterday."
+     ],
+     "terms": [
+      "lining"
+     ],
+     "accept": [
+      "衬砌",
+      "衬层",
+      "衬里",
+      "内衬",
+      "衬板",
+      "衬体"
+     ],
+     "forbid": [
+      "衣服内里",
+      "里布",
+      "衣衬"
+     ],
+     "history_start": 115.205,
+     "history_end": 118.645,
+     "history_audio": "a98dd97b0275745cc7d665e4b70c8d0cd6404ef6e6ed1344d482a729f249dc29",
+     "start": 121.145,
+     "end": 124.65,
+     "audio": "cfa55ac2bc71f3a69bfcdbb6f3010db4aac8678d4b400052493d44e46e9e3e11"
+    },
+    {
+     "id": "rail-16-daily",
+     "kind": "daily",
+     "tag": "context",
+     "side": 0,
+     "rate": 0,
+     "discipline": "tunnels",
+     "text": "My winter coat has a soft silk lining.",
+     "history": [
+      "The workers finished the tunnel lining yesterday."
+     ],
+     "terms": [
+      "lining"
+     ],
+     "accept": [
+      "衬里",
+      "内衬",
+      "里衬",
+      "里布",
+      "内里",
+      "衬布",
+      "衬子"
+     ],
+     "forbid": [
+      "隧道衬砌",
+      "二次衬砌",
+      "混凝土衬砌"
+     ],
+     "history_start": 115.205,
+     "history_end": 118.4,
+     "history_audio": "5c2079540e9eb9a25079e6ca8637243b0dadc8cdf3273b455677c827e9a881a3",
+     "start": 120.9,
+     "end": 123.945,
+     "audio": "97db1a8d2e0a1493291c1c02f8658cf5a8b77b8bfc7b54fa8f44fcd5e84f1214"
+    },
+    {
+     "id": "rail-17-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "tunnels",
+     "text": "The tunnel boring machine has reached the next shaft.",
+     "history": [],
+     "terms": [
+      "tunnel boring machine"
+     ],
+     "accept": [
+      "隧道掘进机",
+      "隧道钻机",
+      "隧道钻孔机",
+      "隧道挖掘机",
+      "盾构机",
+      "隧道开挖机",
+      "掘进机",
+      "隧道钻进机",
+      "TBM"
+     ],
+     "forbid": [
+      "无聊的机器",
+      "乏味的机器"
+     ],
+     "start": 127.65,
+     "end": 131.19,
+     "audio": "e1a1d0cc9a4ebb83a1ccbd6e2f9f1177571fee4a4525085278508aeba990e1f0"
+    },
+    {
+     "id": "rail-17-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "tunnels",
+     "text": "My brother found the documentary boring and fell asleep.",
+     "history": [],
+     "terms": [
+      "boring"
+     ],
+     "accept": [
+      "无聊",
+      "乏味",
+      "枯燥",
+      "无趣",
+      "沉闷"
+     ],
+     "forbid": [
+      "隧道掘进机",
+      "盾构机",
+      "钻孔机"
+     ],
+     "start": 127.65,
+     "end": 131.485,
+     "audio": "a0f9e819b7bb2e64df6d6914ca26dba7dcb8d5af314b217fb059fe94bb6e0f39"
+    },
+    {
+     "id": "rail-18-pro",
+     "kind": "pro",
+     "tag": "sense",
+     "side": 1,
+     "rate": 0,
+     "discipline": "tunnels",
+     "text": "The tunnel portal is next to a mountain stream.",
+     "history": [],
+     "terms": [
+      "portal"
+     ],
+     "accept": [
+      "洞口",
+      "隧道口",
+      "入口",
+      "隧道门",
+      "洞门",
+      "山洞口",
+      "隧道门户",
+      "隧道出入口"
+     ],
+     "forbid": [
+      "门户网站",
+      "传送门",
+      "网页"
+     ],
+     "start": 134.485,
+     "end": 137.775,
+     "audio": "2d29186951a9dbba772d340181fffd56c044fe87dad3ed6e376b93cda8e78639"
+    },
+    {
+     "id": "rail-18-daily",
+     "kind": "daily",
+     "tag": "sense",
+     "side": 0,
+     "rate": 0,
+     "discipline": "tunnels",
+     "text": "Students can check grades on the school portal.",
+     "history": [],
+     "terms": [
+      "portal"
+     ],
+     "accept": [
+      "门户",
+      "网站",
+      "平台",
+      "系统",
+      "入口"
+     ],
+     "forbid": [
+      "洞门",
+      "隧道口",
+      "隧道入口"
+     ],
+     "start": 134.485,
+     "end": 137.69,
+     "audio": "6a5e814d4cfc4b32a976ab5ceb8bcda7610fd66b9ca00c9207db7aa1cda13fd6"
+    },
+    {
+     "id": "rail-19-pro",
+     "kind": "pro",
+     "tag": "pronunciation",
+     "side": 0,
+     "rate": 0,
+     "discipline": "tunnels",
+     "text": "The tunnel crew chose drill and blast for hard rock.",
+     "history": [],
+     "terms": [
+      "drill and blast"
+     ],
+     "accept": [
+      "钻爆",
+      "钻孔爆破",
+      "钻探爆破",
+      "钻孔和爆破",
+      "钻孔与爆破",
+      "钻凿爆破",
+      "钻眼爆破",
+      "钻炸"
+     ],
+     "forbid": [
+      "演习和爆炸",
+      "训练爆炸"
+     ],
+     "start": 140.775,
+     "end": 144.33,
+     "audio": "5ceb07f5baa76d7eec0b534dd313be8a48a19f4408a95b396b3603def5fe7f70"
+    },
+    {
+     "id": "rail-19-daily",
+     "kind": "daily",
+     "tag": "pronunciation",
+     "side": 1,
+     "rate": 0,
+     "discipline": "tunnels",
+     "text": "The fire drill took less than ten minutes.",
+     "history": [],
+     "terms": [
+      "drill"
+     ],
+     "accept": [
+      "演习",
+      "演练",
+      "训练"
+     ],
+     "forbid": [
+      "钻爆",
+      "钻孔爆破"
+     ],
+     "start": 140.775,
+     "end": 143.8,
+     "audio": "66600045af8587717789f20ceff0fa0a22a6824702e084c1498842de56818b2b"
+    },
+    {
+     "id": "rail-20-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "tunnels",
+     "text": "The ventilation shaft brings fresh air into the tunnel.",
+     "history": [],
+     "terms": [
+      "ventilation shaft"
+     ],
+     "accept": [
+      "通风井",
+      "风井",
+      "通风竖井",
+      "通风管道",
+      "通风道",
+      "通风筒",
+      "通风竖管",
+      "通风口"
+     ],
+     "forbid": [
+      "传动轴",
+      "通风轴承"
+     ],
+     "start": 147.33,
+     "end": 151.0,
+     "audio": "b213fecced5feeb0cc0ad353fb89d40568f5eb7fbe4c405feaceab918c277cd1"
+    },
+    {
+     "id": "rail-20-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "tunnels",
+     "text": "The motor shaft turns the fan blades.",
+     "history": [],
+     "terms": [
+      "shaft"
+     ],
+     "accept": [
+      "轴",
+      "传动杆",
+      "驱动杆",
+      "杆身"
+     ],
+     "forbid": [
+      "通风井",
+      "竖井",
+      "风井"
+     ],
+     "start": 147.33,
+     "end": 150.335,
+     "audio": "f5c50d50ac908f8b8e0fa31f248feb56dc7d70c2a67c94dd80264c56ee6846e5"
+    },
+    {
+     "id": "rail-21-pro",
+     "kind": "pro",
+     "tag": "context",
+     "side": 0,
+     "rate": 0,
+     "discipline": "track",
+     "text": "Look for wear on the nose of the frog.",
+     "history": [
+      "There is a turnout at the end of this siding."
+     ],
+     "terms": [
+      "frog"
+     ],
+     "accept": [
+      "辙叉",
+      "岔心",
+      "叉心",
+      "叉芯",
+      "道岔心",
+      "道岔叉",
+      "道岔交叉",
+      "交叉心",
+      "岔芯"
+     ],
+     "forbid": [
+      "青蛙",
+      "蛙类",
+      "蛙腿",
+      "蟾蜍"
+     ],
+     "history_start": 154.0,
+     "history_end": 156.945,
+     "history_audio": "7f4f3087f84971b4bf0387501472e9456ddc26dfb9757765df74ee20b898cd1c",
+     "start": 159.445,
+     "end": 162.22,
+     "audio": "ed0ea6cd32a5e13def4b0ef32e92d0466674e41b051d120335cc0012c2c3bf70"
+    },
+    {
+     "id": "rail-21-daily",
+     "kind": "daily",
+     "tag": "context",
+     "side": 1,
+     "rate": 0,
+     "discipline": "track",
+     "text": "A frog jumped into the pond behind our garden.",
+     "history": [
+      "A new switch rail arrived at the depot."
+     ],
+     "terms": [
+      "frog"
+     ],
+     "accept": [
+      "青蛙",
+      "蛙",
+      "田鸡",
+      "蛤蟆"
+     ],
+     "forbid": [
+      "辙叉",
+      "叉心",
+      "道岔"
+     ],
+     "history_start": 154.0,
+     "history_end": 156.84,
+     "history_audio": "94485f823f09ea67a1aa32add333bd326149190b8cbedea9c4c7d3376f1efc8f",
+     "start": 159.34,
+     "end": 162.655,
+     "audio": "f28ebe7de41415477622170f3f17122955dae3d81aeeb7b078028c83011fbca3"
+    },
+    {
+     "id": "rail-22-pro",
+     "kind": "pro",
+     "tag": "context",
+     "side": 1,
+     "rate": 0,
+     "discipline": "track",
+     "text": "The gauge stays the same through the curve.",
+     "history": [
+      "Measure the spacing between the two rails."
+     ],
+     "terms": [
+      "gauge"
+     ],
+     "accept": [
+      "轨距",
+      "轨间距",
+      "轨宽",
+      "钢轨间距"
+     ],
+     "forbid": [
+      "仪表",
+      "量表",
+      "压力表",
+      "计量器"
+     ],
+     "history_start": 165.655,
+     "history_end": 168.715,
+     "history_audio": "a4e95b4080b11f4990b9fc616568f0921d7241a9f8882ec7fc4a56e2ba8a361f",
+     "start": 171.215,
+     "end": 173.975,
+     "audio": "22da2d5ed49e3114e7f40fd1b28661a677218930b51d59766601582f4c447e05"
+    },
+    {
+     "id": "rail-22-daily",
+     "kind": "daily",
+     "tag": "context",
+     "side": 0,
+     "rate": 0,
+     "discipline": "track",
+     "text": "Read the pressure gauge on the bicycle pump.",
+     "history": [
+      "The railway uses a standard track gauge."
+     ],
+     "terms": [
+      "gauge"
+     ],
+     "accept": [
+      "压力表",
+      "气压计",
+      "仪表",
+      "表盘",
+      "测压计",
+      "气压表",
+      "表上",
+      "读数"
+     ],
+     "forbid": [
+      "轨距",
+      "轨宽",
+      "钢轨间距"
+     ],
+     "history_start": 165.655,
+     "history_end": 168.775,
+     "history_audio": "a4c6af28ec51e20e72c9d76ca98442a9799dd92f32720f2fdcf89576298e5f0f",
+     "start": 171.275,
+     "end": 174.315,
+     "audio": "2a9925632d841c8f09ba5d73bc2005ebe42f265fae4b6d34d16816947a59f155"
+    },
+    {
+     "id": "rail-23-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "track",
+     "text": "Continuous welded rail reduces the number of track joints.",
+     "history": [],
+     "terms": [
+      "continuous welded rail",
+      "continuously welded rail"
+     ],
+     "accept": [
+      "连续焊接钢轨",
+      "无缝线路",
+      "长焊轨",
+      "无缝钢轨",
+      "连续焊轨",
+      "连续焊接轨道",
+      "连续焊接轨",
+      "连续焊接铁轨",
+      "无缝轨道",
+      "长钢轨",
+      "连续焊接的钢轨"
+     ],
+     "forbid": [
+      "焊接护栏",
+      "焊制栏杆"
+     ],
+     "start": 177.315,
+     "end": 181.35,
+     "audio": "cb10a3f9a0f38d591e955e5d9497c82c8c091d4d111ae5838a0e0d9dfd2d2a85"
+    },
+    {
+     "id": "rail-23-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "track",
+     "text": "Hold the rail as you walk down the stairs.",
+     "history": [],
+     "terms": [
+      "rail"
+     ],
+     "accept": [
+      "栏杆",
+      "扶手",
+      "护栏",
+      "围栏"
+     ],
+     "forbid": [
+      "无缝线路",
+      "连续焊轨",
+      "钢轨接头"
+     ],
+     "start": 177.315,
+     "end": 180.305,
+     "audio": "fe0d308ee54f742a1123f3fab7b4c35facc0371deee704001ab2969d6fcd0b7f"
+    },
+    {
+     "id": "rail-24-pro",
+     "kind": "pro",
+     "tag": "pronunciation",
+     "side": 1,
+     "rate": 0,
+     "discipline": "track",
+     "text": "Concrete sleepers support the rails along this straight section.",
+     "history": [],
+     "terms": [
+      "sleepers"
+     ],
+     "accept": [
+      "轨枕",
+      "枕木",
+      "铁路枕",
+      "道枕",
+      "混凝土枕"
+     ],
+     "forbid": [
+      "睡眠者",
+      "睡觉的人",
+      "卧铺"
+     ],
+     "start": 184.35,
+     "end": 188.46,
+     "audio": "36002364085ee6926c3eedb714683fc0064a5e90157dbf4e9bdbfca332db6444"
+    },
+    {
+     "id": "rail-24-daily",
+     "kind": "daily",
+     "tag": "pronunciation",
+     "side": 0,
+     "rate": 0,
+     "discipline": "track",
+     "text": "My slippers are drying beside the fireplace.",
+     "history": [],
+     "terms": [
+      "slippers"
+     ],
+     "accept": [
+      "拖鞋",
+      "便鞋",
+      "室内鞋"
+     ],
+     "forbid": [
+      "轨枕",
+      "钢轨",
+      "混凝土枕"
+     ],
+     "start": 184.35,
+     "end": 187.695,
+     "audio": "8385f516d726308d9594b602cf5cca763dfd6b90f9d2b168bb1fc45bde64535e"
+    },
+    {
+     "id": "rail-25-pro",
+     "kind": "pro",
+     "tag": "sense",
+     "side": 0,
+     "rate": 0,
+     "discipline": "track",
+     "text": "The railway gang replaced the ballast under the sleepers.",
+     "history": [],
+     "terms": [
+      "ballast"
+     ],
+     "accept": [
+      "道砟",
+      "道碴",
+      "路砟",
+      "路碴",
+      "道床",
+      "碎石",
+      "砟石",
+      "石碴"
+     ],
+     "forbid": [
+      "压舱物",
+      "镇流器",
+      "压载水"
+     ],
+     "start": 191.46,
+     "end": 195.2,
+     "audio": "7fd9bf78f324cde4f9b6a778c985846b7a9851632daff45e6ca348ea51c58c18"
+    },
+    {
+     "id": "rail-25-daily",
+     "kind": "daily",
+     "tag": "sense",
+     "side": 1,
+     "rate": 0,
+     "discipline": "track",
+     "text": "The ship took on ballast before leaving port.",
+     "history": [],
+     "terms": [
+      "ballast"
+     ],
+     "accept": [
+      "压舱",
+      "压载",
+      "配重",
+      "平衡物",
+      "压重",
+      "底舱"
+     ],
+     "forbid": [
+      "道砟",
+      "道碴",
+      "铁路道床"
+     ],
+     "start": 191.46,
+     "end": 194.685,
+     "audio": "9ce1a041855cc193e8413067ddab96507887bb1ef41a1cc7be0ff65ce19a3b01"
+    },
+    {
+     "id": "rail-26-pro",
+     "kind": "pro",
+     "tag": "context",
+     "side": 1,
+     "rate": 0,
+     "discipline": "yards",
+     "text": "The yard can handle twelve trains every night.",
+     "history": [
+      "Three new sidings connect to the freight terminal."
+     ],
+     "terms": [
+      "yard"
+     ],
+     "accept": [
+      "车场",
+      "调车场",
+      "编组场",
+      "编组站",
+      "站场",
+      "货场",
+      "停车场",
+      "场站",
+      "车辆段",
+      "货运站"
+     ],
+     "forbid": [
+      "院子",
+      "庭院",
+      "花园",
+      "码数",
+      "一码"
+     ],
+     "history_start": 198.2,
+     "history_end": 201.44,
+     "history_audio": "8c24263d6c6d3c0331d197fe1908cf86063ccc5b5dca17f7a8e2f0e8609efe6f",
+     "start": 203.94,
+     "end": 207.26,
+     "audio": "7d39ea7a60d0faf06fb421a710b115a0886f39d473606e4a025163c2f624685c"
+    },
+    {
+     "id": "rail-26-daily",
+     "kind": "daily",
+     "tag": "context",
+     "side": 0,
+     "rate": 0,
+     "discipline": "yards",
+     "text": "Our cat waits in the front yard at noon.",
+     "history": [
+      "The last freight train entered the marshalling yard."
+     ],
+     "terms": [
+      "yard"
+     ],
+     "accept": [
+      "院子",
+      "庭院",
+      "花园",
+      "后院",
+      "院中",
+      "院里"
+     ],
+     "forbid": [
+      "调车场",
+      "车场",
+      "货场",
+      "编组站",
+      "编组场"
+     ],
+     "history_start": 198.2,
+     "history_end": 201.47,
+     "history_audio": "6531fc8181845b390f30368f7b8b68e0c34afcdd7ca4278f6cd2c954164a9392",
+     "start": 203.97,
+     "end": 206.915,
+     "audio": "125cc8425b728b75cfb4587839469764274c69e157b71ad35b2cc846b9868a74"
+    },
+    {
+     "id": "rail-27-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "yards",
+     "text": "A long yard lead keeps shunting clear of the main line.",
+     "history": [],
+     "terms": [
+      "yard lead"
+     ],
+     "accept": [
+      "牵出线",
+      "调车引线",
+      "调车牵出线",
+      "调车走行线",
+      "车场牵出线",
+      "引入线",
+      "引出线",
+      "调车引出线",
+      "调车线",
+      "引导线"
+     ],
+     "forbid": [
+      "领先",
+      "院子",
+      "领导",
+      "优势",
+      "铅笔",
+      "一码"
+     ],
+     "start": 210.26,
+     "end": 213.95,
+     "audio": "896fca92a0b04d5b74da316b6af21f2ffd3f9699dab541b137a02ad9518b8b4b"
+    },
+    {
+     "id": "rail-27-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "yards",
+     "text": "The runner kept a narrow lead until the finish.",
+     "history": [],
+     "terms": [
+      "lead"
+     ],
+     "accept": [
+      "领先",
+      "优势",
+      "领跑",
+      "第一"
+     ],
+     "forbid": [
+      "车场",
+      "引出线",
+      "牵出线",
+      "调车线"
+     ],
+     "start": 210.26,
+     "end": 213.305,
+     "audio": "0a8f8d43659d56cb2c1a751d578da6030edfdd20b48555fb56523be9ff658b3c"
+    },
+    {
+     "id": "rail-28-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "yards",
+     "text": "Wagons roll downhill in the hump yard.",
+     "history": [],
+     "terms": [
+      "hump yard"
+     ],
+     "accept": [
+      "驼峰调车场",
+      "驼峰编组场",
+      "驼峰编组站",
+      "驼峰车场",
+      "驼峰式调车场",
+      "驼峰式编组站",
+      "驼峰式编组场",
+      "驼峰站场",
+      "驼峰场"
+     ],
+     "forbid": [
+      "院子",
+      "庭院",
+      "码头"
+     ],
+     "start": 216.95,
+     "end": 219.925,
+     "audio": "3bd88aa2ade997ded0078121bc3e3e21a8968fb5e7759d1b53220b3293eac502"
+    },
+    {
+     "id": "rail-28-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "yards",
+     "text": "The camel has a large hump on its back.",
+     "history": [],
+     "terms": [
+      "hump"
+     ],
+     "accept": [
+      "驼峰",
+      "隆起",
+      "背峰",
+      "驼背"
+     ],
+     "forbid": [
+      "调车场",
+      "编组场",
+      "编组站"
+     ],
+     "start": 216.95,
+     "end": 219.89,
+     "audio": "6b0d27b1ddbf4cd41a662c16f97529850cabfe6da7d13f3e08f5f28cb5c85e80"
+    },
+    {
+     "id": "rail-29-pro",
+     "kind": "pro",
+     "tag": "pronunciation",
+     "side": 0,
+     "rate": 0,
+     "discipline": "yards",
+     "text": "The freight train left the siding for the main line.",
+     "history": [],
+     "terms": [
+      "main line"
+     ],
+     "accept": [
+      "正线",
+      "干线",
+      "主线",
+      "主要线路",
+      "主干线",
+      "干道",
+      "主线路",
+      "主干道",
+      "主轨道"
+     ],
+     "forbid": [
+      "电话线",
+      "主要观点"
+     ],
+     "start": 222.925,
+     "end": 226.175,
+     "audio": "fb29f3de03f58e1393635a924add51ba4bb5ffb96be87823c975967d9c1fce97"
+    },
+    {
+     "id": "rail-29-daily",
+     "kind": "daily",
+     "tag": "pronunciation",
+     "side": 1,
+     "rate": 0,
+     "discipline": "yards",
+     "text": "The actor forgot his last line on stage.",
+     "history": [],
+     "terms": [
+      "line"
+     ],
+     "accept": [
+      "台词",
+      "对白",
+      "诗句",
+      "词句"
+     ],
+     "forbid": [
+      "铁路干线",
+      "正线",
+      "主轨道"
+     ],
+     "start": 222.925,
+     "end": 226.17,
+     "audio": "abad716587355ff8cec11c65d74da8b72ec1cd102e993af41b5091472f3a53ed"
+    },
+    {
+     "id": "rail-30-pro",
+     "kind": "pro",
+     "tag": "sense",
+     "side": 1,
+     "rate": 0,
+     "discipline": "yards",
+     "text": "The signal operator locked the points for shunting.",
+     "history": [],
+     "terms": [
+      "points"
+     ],
+     "accept": [
+      "道岔",
+      "转辙器",
+      "岔道",
+      "尖轨",
+      "转辙机",
+      "转轨器",
+      "扳道器"
+     ],
+     "forbid": [
+      "积分",
+      "分数",
+      "观点"
+     ],
+     "start": 229.175,
+     "end": 232.52,
+     "audio": "88bd826103e70be303abc2bb73290d00ff83231f0af7afffb6a0fb6113646d0f"
+    },
+    {
+     "id": "rail-30-daily",
+     "kind": "daily",
+     "tag": "sense",
+     "side": 0,
+     "rate": 0,
+     "discipline": "yards",
+     "text": "You can redeem these points for a free dinner.",
+     "history": [],
+     "terms": [
+      "points"
+     ],
+     "accept": [
+      "积分",
+      "点数",
+      "奖励点",
+      "分值",
+      "奖励分",
+      "分数"
+     ],
+     "forbid": [
+      "道岔",
+      "转辙机",
+      "尖轨",
+      "转辙器"
+     ],
+     "start": 229.175,
+     "end": 232.09,
+     "audio": "b3c2876cbb816b2bcea37f5be9407f871103dd4e1671e81feab44750e9fb0f87"
+    },
+    {
+     "id": "rail-31-pro",
+     "kind": "pro",
+     "tag": "context",
+     "side": 0,
+     "rate": 0,
+     "discipline": "vehicles",
+     "text": "Three extra coaches were coupled at the rear.",
+     "history": [
+      "Every seat on the express train was booked."
+     ],
+     "terms": [
+      "coaches"
+     ],
+     "accept": [
+      "车厢",
+      "客车",
+      "客运车辆",
+      "客运车",
+      "旅客列车",
+      "客运列车",
+      "乘客车厢"
+     ],
+     "forbid": [
+      "教练",
+      "大巴",
+      "长途汽车"
+     ],
+     "history_start": 235.52,
+     "history_end": 238.54,
+     "history_audio": "1b26d9ad6fa5661bb94ac874083a8d0490250476e01d2674ad8cb768a3a95996",
+     "start": 241.04,
+     "end": 244.145,
+     "audio": "c6f19fe77d4bbcfc1e9b828c349f2f83ae3e9f0176973fdc38162f729f0e959f"
+    },
+    {
+     "id": "rail-31-daily",
+     "kind": "daily",
+     "tag": "context",
+     "side": 1,
+     "rate": 0,
+     "discipline": "vehicles",
+     "text": "The tennis coaches taught the children to serve.",
+     "history": [
+      "Two passenger carriages were sent to the workshop."
+     ],
+     "terms": [
+      "coaches"
+     ],
+     "accept": [
+      "教练",
+      "指导员",
+      "导师"
+     ],
+     "forbid": [
+      "车厢",
+      "铁路客车",
+      "客运车",
+      "旅客列车"
+     ],
+     "history_start": 235.52,
+     "history_end": 239.0,
+     "history_audio": "428894f798373a00f81a8fcbd2f0e89db75cee39f79841822460d2fd8a958f0f",
+     "start": 241.5,
+     "end": 244.66,
+     "audio": "d569de892f670413dd033d1642063aba705fd3f0ce4de7e12859c25a6b70b496"
+    },
+    {
+     "id": "rail-32-pro",
+     "kind": "pro",
+     "tag": "context",
+     "side": 1,
+     "rate": 0,
+     "discipline": "vehicles",
+     "text": "These wagons are ready for loading now.",
+     "history": [
+      "An empty freight train arrived at the port terminal."
+     ],
+     "terms": [
+      "wagons"
+     ],
+     "accept": [
+      "货车",
+      "货运车",
+      "货厢",
+      "车厢",
+      "敞车",
+      "车皮",
+      "货运车辆"
+     ],
+     "forbid": [
+      "马车",
+      "手推车",
+      "篷车"
+     ],
+     "history_start": 247.66,
+     "history_end": 251.015,
+     "history_audio": "cd4c7d1ec0e65ef2ac31fe3618a3b28e96e4773d118fd1ab52c4cbe1afdf3ac0",
+     "start": 253.515,
+     "end": 256.215,
+     "audio": "e4917f86859b6e93e75e03b18bde55ba741e9422e26c9711203c515c90eff2a7"
+    },
+    {
+     "id": "rail-32-daily",
+     "kind": "daily",
+     "tag": "context",
+     "side": 0,
+     "rate": 0,
+     "discipline": "vehicles",
+     "text": "Horses pulled two wooden wagons along the trail.",
+     "history": [
+      "We passed a line of loaded rail wagons."
+     ],
+     "terms": [
+      "wagons"
+     ],
+     "accept": [
+      "马车",
+      "篷车",
+      "木车",
+      "大车",
+      "货车"
+     ],
+     "forbid": [
+      "铁路货车",
+      "铁路车辆",
+      "货运列车",
+      "车皮"
+     ],
+     "history_start": 247.66,
+     "history_end": 250.7,
+     "history_audio": "b17d8383580e2cb2c94de776172b29d586ef2272c0c4eee62a3131c8850f2894",
+     "start": 253.2,
+     "end": 256.685,
+     "audio": "ff1604f27408cdaf21f61471665ab7f39b3fc2689148b8de38ed692ef6fe7402"
+    },
+    {
+     "id": "rail-33-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "vehicles",
+     "text": "The railway plans to renew its rolling stock.",
+     "history": [],
+     "terms": [
+      "rolling stock"
+     ],
+     "accept": [
+      "机车车辆",
+      "车辆",
+      "列车",
+      "铁路机车",
+      "车组",
+      "机车和车辆"
+     ],
+     "forbid": [
+      "滚动库存",
+      "滚动股票",
+      "滚筒",
+      "溜放"
+     ],
+     "start": 259.685,
+     "end": 263.02,
+     "audio": "8e53fe6f54517b9e7896ea4da84696121b0651b4852d16a5f84668c0e0842e94"
+    },
+    {
+     "id": "rail-33-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "vehicles",
+     "text": "The stock price fell after the earnings report.",
+     "history": [],
+     "terms": [
+      "stock"
+     ],
+     "accept": [
+      "股票",
+      "股价",
+      "股市",
+      "股权"
+     ],
+     "forbid": [
+      "机车车辆",
+      "铁路车辆",
+      "铁道车辆"
+     ],
+     "start": 259.685,
+     "end": 263.0,
+     "audio": "0959693c97b500c274f22e92db952f0a1af3d35c8c097f1120516887f4b34273"
+    },
+    {
+     "id": "rail-34-pro",
+     "kind": "pro",
+     "tag": "pronunciation",
+     "side": 1,
+     "rate": 0,
+     "discipline": "vehicles",
+     "text": "One wheelset has a worn axle bearing on the bogie.",
+     "history": [],
+     "terms": [
+      "wheelset",
+      "wheel set"
+     ],
+     "accept": [
+      "轮对",
+      "车轮组",
+      "轮组",
+      "轮轴组",
+      "轮轴",
+      "车轮对"
+     ],
+     "forbid": [
+      "方向盘",
+      "轮子设置"
+     ],
+     "start": 266.02,
+     "end": 269.545,
+     "audio": "69e317c2af293368c5a6dd4e45d8ec3b89c756ebc15efcf093e68d80c682ae71"
+    },
+    {
+     "id": "rail-34-daily",
+     "kind": "daily",
+     "tag": "pronunciation",
+     "side": 0,
+     "rate": 0,
+     "discipline": "vehicles",
+     "text": "A loose wheel made the grocery cart shake.",
+     "history": [],
+     "terms": [
+      "wheel"
+     ],
+     "accept": [
+      "车轮",
+      "轮子",
+      "滚轮",
+      "转轮"
+     ],
+     "forbid": [
+      "轮对",
+      "轮轴组",
+      "车轮对"
+     ],
+     "start": 266.02,
+     "end": 269.04,
+     "audio": "e8492995ea8ed47fd162c7e2d4446ed8c95f0f3d9b8785d92078ff4b21cab76e"
+    },
+    {
+     "id": "rail-35-pro",
+     "kind": "pro",
+     "tag": "sense",
+     "side": 0,
+     "rate": 0,
+     "discipline": "vehicles",
+     "text": "The coupler connects two freight wagons on the siding.",
+     "history": [],
+     "terms": [
+      "coupler"
+     ],
+     "accept": [
+      "车钩",
+      "挂钩",
+      "车厢连接器",
+      "联结器",
+      "连接装置",
+      "联挂装置",
+      "耦合器",
+      "联接器",
+      "连接器"
+     ],
+     "forbid": [
+      "光耦",
+      "光纤耦合"
+     ],
+     "start": 272.545,
+     "end": 276.02,
+     "audio": "f2ef73174b7ea2c2335aaebcbc77c281eff3897fa0ab4efcb836b38258bdbcb1"
+    },
+    {
+     "id": "rail-35-daily",
+     "kind": "daily",
+     "tag": "sense",
+     "side": 1,
+     "rate": 0,
+     "discipline": "vehicles",
+     "text": "The optical coupler splits light between two fibers.",
+     "history": [],
+     "terms": [
+      "coupler"
+     ],
+     "accept": [
+      "耦合器",
+      "分光器",
+      "耦合装置",
+      "连接器",
+      "耦合元件",
+      "耦合"
+     ],
+     "forbid": [
+      "车钩",
+      "机车车辆",
+      "铁路挂钩"
+     ],
+     "start": 272.545,
+     "end": 276.3,
+     "audio": "c7ba5cdc74aa67ae3286a2a82a0cbc2bc7334a5d2ff8764a4e3c393140ac1872"
+    },
+    {
+     "id": "rail-36-pro",
+     "kind": "pro",
+     "tag": "context",
+     "side": 1,
+     "rate": 0,
+     "discipline": "traction",
+     "text": "More traction is needed on the steep climb.",
+     "history": [
+      "The locomotive is hauling a heavy train."
+     ],
+     "terms": [
+      "traction"
+     ],
+     "accept": [
+      "牵引力",
+      "牵引",
+      "牵引功率",
+      "牵引性能",
+      "牵引功"
+     ],
+     "forbid": [
+      "吸引力",
+      "市场关注"
+     ],
+     "history_start": 279.3,
+     "history_end": 282.23,
+     "history_audio": "af5552adb39952fca32ce7abeb4cc55b46c9c9df7d8661a4a6f276941d74475e",
+     "start": 284.73,
+     "end": 287.765,
+     "audio": "6c3b64da18d5014f9676bca090c965d377d7915624b329c21e243ab7a8d9c532"
+    },
+    {
+     "id": "rail-36-daily",
+     "kind": "daily",
+     "tag": "context",
+     "side": 0,
+     "rate": 0,
+     "discipline": "traction",
+     "text": "Her new podcast gained traction among young readers.",
+     "history": [
+      "Our discussion began with electric locomotives."
+     ],
+     "terms": [
+      "traction"
+     ],
+     "accept": [
+      "关注",
+      "欢迎",
+      "认可",
+      "人气",
+      "吸引力",
+      "进展",
+      "势头",
+      "反响",
+      "支持",
+      "发展"
+     ],
+     "forbid": [
+      "牵引电机",
+      "列车牵引",
+      "牵引供电"
+     ],
+     "history_start": 279.3,
+     "history_end": 282.705,
+     "history_audio": "db3258db62e94b50fb0e29d5cc616e25569e38afa32a697e7012398e38940c34",
+     "start": 285.205,
+     "end": 288.955,
+     "audio": "70d6561ff6e4c43bef6ca334533cca0386911125b5f6442ddc721a1958e48d66"
+    },
+    {
+     "id": "rail-37-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "traction",
+     "text": "A traction motor drives each powered axle.",
+     "history": [],
+     "terms": [
+      "traction motor"
+     ],
+     "accept": [
+      "牵引电机",
+      "牵引马达",
+      "牵引电动机",
+      "驱动电机",
+      "牵引发动机"
+     ],
+     "forbid": [
+      "牵引汽车",
+      "拖拉机"
+     ],
+     "start": 291.955,
+     "end": 295.26,
+     "audio": "72900bca6aca770f4ba9e05db26f37ace8780ec284e84559968a4e4729f24faf"
+    },
+    {
+     "id": "rail-37-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "traction",
+     "text": "The motor in my kitchen blender needs repair.",
+     "history": [],
+     "terms": [
+      "motor"
+     ],
+     "accept": [
+      "电机",
+      "电动机",
+      "马达",
+      "发动机"
+     ],
+     "forbid": [
+      "牵引电动机",
+      "牵引电机",
+      "牵引马达"
+     ],
+     "start": 291.955,
+     "end": 295.115,
+     "audio": "eaf476417e5d92d7fbc6bbd8ccc46736981ea2337351ca4c1bcd3868cc7bf635"
+    },
+    {
+     "id": "rail-38-pro",
+     "kind": "pro",
+     "tag": "pronunciation",
+     "side": 1,
+     "rate": 0,
+     "discipline": "traction",
+     "text": "Regenerative braking returns energy to the supply network.",
+     "history": [],
+     "terms": [
+      "regenerative braking"
+     ],
+     "accept": [
+      "再生制动",
+      "再生刹车",
+      "能量回收制动",
+      "回馈制动",
+      "回生制动",
+      "能量回收刹车",
+      "再生式制动",
+      "再生式刹车"
+     ],
+     "forbid": [
+      "再生破坏",
+      "再生断裂"
+     ],
+     "start": 298.26,
+     "end": 302.415,
+     "audio": "00a39fd55a3ea5c6194022159ad7573471911d3e01fda633f4668611891b84ec"
+    },
+    {
+     "id": "rail-38-daily",
+     "kind": "daily",
+     "tag": "pronunciation",
+     "side": 0,
+     "rate": 0,
+     "discipline": "traction",
+     "text": "The sound of breaking glass woke the baby.",
+     "history": [],
+     "terms": [
+      "breaking"
+     ],
+     "accept": [
+      "打破",
+      "破碎",
+      "打碎",
+      "弄碎",
+      "碎裂"
+     ],
+     "forbid": [
+      "再生制动",
+      "再生刹车",
+      "制动系统"
+     ],
+     "start": 298.26,
+     "end": 301.27,
+     "audio": "30267de0e6e398392b5d51a4ac88fffa6511bd07f9f7848062f3ade39237c6fd"
+    },
+    {
+     "id": "rail-39-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "traction",
+     "text": "An electric locomotive hauled the container train.",
+     "history": [],
+     "terms": [
+      "electric locomotive"
+     ],
+     "accept": [
+      "电力机车",
+      "电动机车",
+      "电力火车头",
+      "电动火车头",
+      "电气机车",
+      "电力机头",
+      "电动火车"
+     ],
+     "forbid": [
+      "电动汽车",
+      "电动摩托"
+     ],
+     "start": 305.415,
+     "end": 308.855,
+     "audio": "4ead8d8dc597168807058a5dad13cc5af872c700287d8d40d725494262de75e5"
+    },
+    {
+     "id": "rail-39-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "traction",
+     "text": "My neighbor rides an electric bicycle to work.",
+     "history": [],
+     "terms": [
+      "electric"
+     ],
+     "accept": [
+      "电动",
+      "电力",
+      "电气",
+      "用电"
+     ],
+     "forbid": [
+      "电力机车",
+      "电动机车"
+     ],
+     "start": 305.415,
+     "end": 308.76,
+     "audio": "9839a7d0d9d5fd9831791ff19c828dabf4c3a8a3b038c575c5cd44532df3fcad"
+    },
+    {
+     "id": "rail-40-pro",
+     "kind": "pro",
+     "tag": "sense",
+     "side": 1,
+     "rate": 0,
+     "discipline": "traction",
+     "text": "The train mechanic checked the brake cylinder pressure.",
+     "history": [],
+     "terms": [
+      "brake cylinder"
+     ],
+     "accept": [
+      "制动缸",
+      "制动气缸",
+      "刹车缸",
+      "制动油缸",
+      "制动汽缸",
+      "刹车气缸",
+      "制动圆筒"
+     ],
+     "forbid": [
+      "气瓶",
+      "钢瓶"
+     ],
+     "start": 311.855,
+     "end": 315.33,
+     "audio": "a5cfe3797b79fa57b4dc0af834b32ea3b7a58ec6f37b6a7099f930f9111c214f"
+    },
+    {
+     "id": "rail-40-daily",
+     "kind": "daily",
+     "tag": "sense",
+     "side": 0,
+     "rate": 0,
+     "discipline": "traction",
+     "text": "A cylinder has two circular ends.",
+     "history": [],
+     "terms": [
+      "cylinder"
+     ],
+     "accept": [
+      "圆柱",
+      "柱体",
+      "圆筒"
+     ],
+     "forbid": [
+      "制动缸",
+      "制动气缸"
+     ],
+     "start": 311.855,
+     "end": 314.76,
+     "audio": "343372446acd580eb05d4b92478a20def9b05053ae16290b0d7a43b07537065e"
+    },
+    {
+     "id": "rail-41-pro",
+     "kind": "pro",
+     "tag": "context",
+     "side": 0,
+     "rate": 0,
+     "discipline": "power",
+     "text": "The contact wire shows wear near the station.",
+     "history": [
+      "The train collects power through a pantograph."
+     ],
+     "terms": [
+      "contact wire"
+     ],
+     "accept": [
+      "接触线",
+      "接触导线",
+      "接触电线",
+      "接触网导线",
+      "接触网线",
+      "接触网",
+      "接触电缆",
+      "接触导体"
+     ],
+     "forbid": [
+      "电话线",
+      "联系电线"
+     ],
+     "history_start": 318.33,
+     "history_end": 321.525,
+     "history_audio": "45424c27a5cec5c727d1be3a2a33c2cf4dc9656480bbc3ae4a4f7953790db8b0",
+     "start": 324.025,
+     "end": 327.27,
+     "audio": "ec5ff59ba14118d05ebdae0f97fd8f3be5b677f75dacac6ecad24ff44efe5667"
+    },
+    {
+     "id": "rail-41-daily",
+     "kind": "daily",
+     "tag": "context",
+     "side": 1,
+     "rate": 0,
+     "discipline": "power",
+     "text": "Please contact the hotel about our reservation.",
+     "history": [
+      "The overhead wire supplies power to the train."
+     ],
+     "terms": [
+      "contact"
+     ],
+     "accept": [
+      "联系",
+      "联络",
+      "接洽",
+      "沟通"
+     ],
+     "forbid": [
+      "接触线",
+      "接触网",
+      "接触导线"
+     ],
+     "history_start": 318.33,
+     "history_end": 321.7,
+     "history_audio": "480c09215870bd7334224df36b64cc1543b33d3e018c1c392ec12aa9d21550f6",
+     "start": 324.2,
+     "end": 327.615,
+     "audio": "1c9d90689d92d52346f9e1cf7a96be076ea245cad5846d4eb0358a0f5f959fae"
+    },
+    {
+     "id": "rail-42-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "power",
+     "text": "The traction substation supplies the northern railway section.",
+     "history": [],
+     "terms": [
+      "traction substation"
+     ],
+     "accept": [
+      "牵引变电所",
+      "牵引变电站",
+      "牵引供电站",
+      "牵引供电变电所",
+      "牵引配电站",
+      "牵引变电设施"
+     ],
+     "forbid": [
+      "附属车站",
+      "牵引分站"
+     ],
+     "start": 330.615,
+     "end": 334.77,
+     "audio": "7b3840b3a1cb201b5fe100b7e7d0995da517520b72bb373ca172d3e64a6c7115"
+    },
+    {
+     "id": "rail-42-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "power",
+     "text": "The local station reports sports after the weather.",
+     "history": [],
+     "terms": [
+      "station"
+     ],
+     "accept": [
+      "电视台",
+      "电台",
+      "广播站",
+      "频道"
+     ],
+     "forbid": [
+      "牵引变电站",
+      "牵引变电所"
+     ],
+     "start": 330.615,
+     "end": 334.08,
+     "audio": "f3508355dca974a207947c9500a66815facdc91b5495793936621b7671894031"
+    },
+    {
+     "id": "rail-43-pro",
+     "kind": "pro",
+     "tag": "pronunciation",
+     "side": 0,
+     "rate": 0,
+     "discipline": "power",
+     "text": "The subway uses a third rail for power.",
+     "history": [],
+     "terms": [
+      "third rail"
+     ],
+     "accept": [
+      "第三轨",
+      "三轨",
+      "第三根钢轨",
+      "第三条轨",
+      "第三条铁轨",
+      "第三根铁轨",
+      "供电轨",
+      "接触轨",
+      "第三条钢轨",
+      "第三根轨",
+      "第三条导轨"
+     ],
+     "forbid": [
+      "第三条栏杆",
+      "第三根扶手"
+     ],
+     "start": 337.77,
+     "end": 340.715,
+     "audio": "ba63b8745b46d1cae87eb3385be2eaa37962ab01e336edaf310bfa2671f150d5"
+    },
+    {
+     "id": "rail-43-daily",
+     "kind": "daily",
+     "tag": "pronunciation",
+     "side": 1,
+     "rate": 0,
+     "discipline": "power",
+     "text": "The painter coated the balcony rail in white.",
+     "history": [],
+     "terms": [
+      "rail"
+     ],
+     "accept": [
+      "栏杆",
+      "围栏",
+      "扶手",
+      "栏",
+      "护栏"
+     ],
+     "forbid": [
+      "第三轨",
+      "接触轨",
+      "供电轨"
+     ],
+     "start": 337.77,
+     "end": 340.855,
+     "audio": "76fc5de1ed7b74504ada1808382fc8fc40dcae9f6ce35648da47845c3a858d2e"
+    },
+    {
+     "id": "rail-44-pro",
+     "kind": "pro",
+     "tag": "sense",
+     "side": 1,
+     "rate": 0,
+     "discipline": "power",
+     "text": "The train raised its pantograph under the overhead wire.",
+     "history": [],
+     "terms": [
+      "pantograph"
+     ],
+     "accept": [
+      "受电弓",
+      "集电弓",
+      "集电器",
+      "受流器",
+      "集电装置"
+     ],
+     "forbid": [
+      "绘图仪",
+      "缩放仪",
+      "缩放器"
+     ],
+     "start": 343.855,
+     "end": 347.59,
+     "audio": "b9d2365e99fc905468740f2763f2adc1b3f2236c0571ac5b5ba707a6f34c7626"
+    },
+    {
+     "id": "rail-44-daily",
+     "kind": "daily",
+     "tag": "sense",
+     "side": 0,
+     "rate": 0,
+     "discipline": "power",
+     "text": "The graph shows rising sales during winter.",
+     "history": [],
+     "terms": [
+      "graph"
+     ],
+     "accept": [
+      "图表",
+      "图形",
+      "曲线",
+      "统计图",
+      "图示",
+      "图中",
+      "图上"
+     ],
+     "forbid": [
+      "受电弓",
+      "集电弓"
+     ],
+     "start": 343.855,
+     "end": 347.02,
+     "audio": "27493a7f644ec1c9bb3a996d9162ab61c13aa42c541d31692154b0028b6e15ce"
+    },
+    {
+     "id": "rail-45-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "power",
+     "text": "The main circuit breaker opened during the fault.",
+     "history": [],
+     "terms": [
+      "circuit breaker"
+     ],
+     "accept": [
+      "断路器",
+      "断路开关",
+      "断电器",
+      "空气开关",
+      "断路装置",
+      "电路断路器"
+     ],
+     "forbid": [
+      "破坏者",
+      "破碎机"
+     ],
+     "start": 350.59,
+     "end": 353.71,
+     "audio": "1d6329fdf9d683faaf141da9cb4f2e359106487266761c9929c9dc3258d15e9d"
+    },
+    {
+     "id": "rail-45-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "power",
+     "text": "We played a short ice breaker at the party.",
+     "history": [],
+     "terms": [
+      "breaker"
+     ],
+     "accept": [
+      "破冰",
+      "活跃气氛",
+      "打破僵局",
+      "缓解尴尬"
+     ],
+     "forbid": [
+      "断路器",
+      "空气开关"
+     ],
+     "start": 350.59,
+     "end": 353.63,
+     "audio": "bd0680921ee8c8f0f0d756dfa9b4f7d7fac7daa0239c6b013fc5e581b1610c0a"
+    },
+    {
+     "id": "rail-46-pro",
+     "kind": "pro",
+     "tag": "context",
+     "side": 1,
+     "rate": 0,
+     "discipline": "signals",
+     "text": "The next block remains occupied by a train.",
+     "history": [
+      "The control room is monitoring the track circuits."
+     ],
+     "terms": [
+      "block"
+     ],
+     "accept": [
+      "闭塞分区",
+      "闭塞区间",
+      "闭塞段",
+      "区间",
+      "闭塞区",
+      "区段",
+      "分区",
+      "闭塞区域",
+      "路段"
+     ],
+     "forbid": [
+      "街区",
+      "积木",
+      "障碍物"
+     ],
+     "history_start": 356.71,
+     "history_end": 360.105,
+     "history_audio": "441cb63d7acd84c618b1729817578b5fd9ae006b74775143d3f97a629abf277b",
+     "start": 362.605,
+     "end": 365.95,
+     "audio": "2a86a75a5ca782cd941f3bc24205a021fbbf1696f2aed348f5f52fa9dd91f122"
+    },
+    {
+     "id": "rail-46-daily",
+     "kind": "daily",
+     "tag": "context",
+     "side": 0,
+     "rate": 0,
+     "discipline": "signals",
+     "text": "My apartment is one block from the bakery.",
+     "history": [
+      "The train has cleared the first block."
+     ],
+     "terms": [
+      "block"
+     ],
+     "accept": [
+      "街区",
+      "街道",
+      "街段",
+      "街口",
+      "马路",
+      "街角",
+      "一条街"
+     ],
+     "forbid": [
+      "闭塞分区",
+      "闭塞区间",
+      "轨道电路"
+     ],
+     "history_start": 356.71,
+     "history_end": 359.495,
+     "history_audio": "e23f0fc4d15d29d3a977b75fd689252578b3f692a039821d344a74d380b3293f",
+     "start": 361.995,
+     "end": 365.065,
+     "audio": "b08976977f73e9017fd060196fef2ea0037ab1eda8e121a8b88fa01e0f6ff3ad"
+    },
+    {
+     "id": "rail-47-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "signals",
+     "text": "A track circuit detects trains in this section.",
+     "history": [],
+     "terms": [
+      "track circuit"
+     ],
+     "accept": [
+      "轨道电路",
+      "轨道回路",
+      "钢轨电路",
+      "铁轨电路",
+      "轨道线路",
+      "轨电路"
+     ],
+     "forbid": [
+      "赛道",
+      "跑道电路",
+      "田径场"
+     ],
+     "start": 368.95,
+     "end": 372.285,
+     "audio": "bf03233be3cb5d7bc2ccdf69c2f26529a393943ff3f34f312ca8ca8626a82d74"
+    },
+    {
+     "id": "rail-47-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "signals",
+     "text": "The runners sprinted twice around the track.",
+     "history": [],
+     "terms": [
+      "track"
+     ],
+     "accept": [
+      "赛道",
+      "跑道",
+      "田径场",
+      "环道"
+     ],
+     "forbid": [
+      "轨道电路",
+      "铁路轨道",
+      "钢轨"
+     ],
+     "start": 368.95,
+     "end": 372.015,
+     "audio": "742bbddd65b4801496e62120db996e9f5322eabfde8fa728b20010754d2f2f92"
+    },
+    {
+     "id": "rail-48-pro",
+     "kind": "pro",
+     "tag": "pronunciation",
+     "side": 1,
+     "rate": 0,
+     "discipline": "signals",
+     "text": "The axle counter recorded the last pair of wheels.",
+     "history": [],
+     "terms": [
+      "axle counter"
+     ],
+     "accept": [
+      "计轴器",
+      "计轴设备",
+      "计轴系统",
+      "车轴计数器",
+      "轴计数器",
+      "计轴装置",
+      "车轴计数装置",
+      "轴数计数器"
+     ],
+     "forbid": [
+      "车轴柜台",
+      "轴承柜台"
+     ],
+     "start": 375.285,
+     "end": 378.905,
+     "audio": "d6f07c7612877fc2d2f458533ebcf04e443c49be659a7f216702f44b42929cd5"
+    },
+    {
+     "id": "rail-48-daily",
+     "kind": "daily",
+     "tag": "pronunciation",
+     "side": 0,
+     "rate": 0,
+     "discipline": "signals",
+     "text": "My keys are on the kitchen counter.",
+     "history": [],
+     "terms": [
+      "counter"
+     ],
+     "accept": [
+      "柜台",
+      "台面",
+      "料理台",
+      "吧台",
+      "桌面",
+      "橱柜",
+      "厨台"
+     ],
+     "forbid": [
+      "计轴器",
+      "计轴设备",
+      "轴计数器"
+     ],
+     "start": 375.285,
+     "end": 377.925,
+     "audio": "29a8e5ee8e274764bd7e224c54eb73d666bb0db27a0a11289e41be7baee4d68c"
+    },
+    {
+     "id": "rail-49-pro",
+     "kind": "pro",
+     "tag": "sense",
+     "side": 0,
+     "rate": 0,
+     "discipline": "signals",
+     "text": "The interlocking prevents conflicting routes through the station.",
+     "history": [],
+     "terms": [
+      "interlocking"
+     ],
+     "accept": [
+      "联锁",
+      "连锁",
+      "联动",
+      "互锁"
+     ],
+     "forbid": [
+      "交错图案",
+      "交织"
+     ],
+     "start": 381.905,
+     "end": 385.71,
+     "audio": "3e04fb9775ce7e7618559cf85e6dc5c0482e0fbdb0a12205ed6b785dc77576d1"
+    },
+    {
+     "id": "rail-49-daily",
+     "kind": "daily",
+     "tag": "sense",
+     "side": 1,
+     "rate": 0,
+     "discipline": "signals",
+     "text": "This wooden puzzle has interlocking pieces.",
+     "history": [],
+     "terms": [
+      "interlocking"
+     ],
+     "accept": [
+      "交错",
+      "交织",
+      "扣合",
+      "拼接",
+      "咬合",
+      "互扣",
+      "相扣",
+      "相连",
+      "互锁",
+      "嵌合",
+      "环扣"
+     ],
+     "forbid": [
+      "计算机联锁",
+      "信号联锁",
+      "车站联锁"
+     ],
+     "start": 381.905,
+     "end": 385.035,
+     "audio": "58424e8b782fd585493e5b609274f0a9f22c1efad95f4b993efbb91e5943e8c6"
+    },
+    {
+     "id": "rail-50-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "signals",
+     "text": "The old signal box controlled the station switches.",
+     "history": [],
+     "terms": [
+      "signal box"
+     ],
+     "accept": [
+      "信号楼",
+      "信号房",
+      "信号室",
+      "信号所",
+      "信号塔",
+      "信号控制室",
+      "信号站",
+      "信号箱",
+      "信号亭",
+      "信号控制楼"
+     ],
+     "forbid": [
+      "盒子",
+      "邮政箱"
+     ],
+     "start": 388.71,
+     "end": 392.37,
+     "audio": "ee4935645f9530d36b63db9e7691ae73f80a5aa95aa8950ce2e69036a613ea1a"
+    },
+    {
+     "id": "rail-50-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "signals",
+     "text": "The cardboard box held a dozen oranges.",
+     "history": [],
+     "terms": [
+      "box"
+     ],
+     "accept": [
+      "箱子",
+      "盒子",
+      "纸箱",
+      "纸盒",
+      "包装箱",
+      "盒中",
+      "箱中"
+     ],
+     "forbid": [
+      "信号楼",
+      "信号室",
+      "信号箱"
+     ],
+     "start": 388.71,
+     "end": 391.775,
+     "audio": "328e3b4cf3ae96406ca2cfa04aabe90edf57564b510341e9707a108e34d8b8e8"
+    },
+    {
+     "id": "rail-51-pro",
+     "kind": "pro",
+     "tag": "context",
+     "side": 0,
+     "rate": 0,
+     "discipline": "telecom",
+     "text": "A new base station extends coverage into the valley.",
+     "history": [
+      "The railway radio network serves train drivers."
+     ],
+     "terms": [
+      "base station"
+     ],
+     "accept": [
+      "基站",
+      "无线电台",
+      "基地台",
+      "基台"
+     ],
+     "forbid": [
+      "基本车站",
+      "基地车站"
+     ],
+     "history_start": 395.37,
+     "history_end": 398.985,
+     "history_audio": "43d3c9695fb8a90a18a05f404f91f2db0c3627dd91e7d054aed9810067b8efd5",
+     "start": 401.485,
+     "end": 404.96,
+     "audio": "cb0a0de09049127e0d7561b74e9972e2ebb82b6c55a7e9f7fea19f0d32b0821d"
+    },
+    {
+     "id": "rail-51-daily",
+     "kind": "daily",
+     "tag": "context",
+     "side": 1,
+     "rate": 0,
+     "discipline": "telecom",
+     "text": "The climbers returned to base camp before sunset.",
+     "history": [
+      "The radio tower covers the eastern tunnel."
+     ],
+     "terms": [
+      "base"
+     ],
+     "accept": [
+      "基地",
+      "大本营",
+      "营地",
+      "据点"
+     ],
+     "forbid": [
+      "无线基站",
+      "移动基站",
+      "通信基站"
+     ],
+     "history_start": 395.37,
+     "history_end": 398.475,
+     "history_audio": "ed6573a967ce4b60861e6ded484c64ee5f716fa88fc1c6e98d2f579c22ee8134",
+     "start": 400.975,
+     "end": 404.475,
+     "audio": "6fcb51cb98d2d54672139554b353d9052765f50dee17560c8194b5ed539e1026"
+    },
+    {
+     "id": "rail-52-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "telecom",
+     "text": "Optical fiber links the control room to the stations.",
+     "history": [],
+     "terms": [
+      "optical fiber",
+      "optical fibre"
+     ],
+     "accept": [
+      "光纤",
+      "光导纤维",
+      "光缆",
+      "光学纤维"
+     ],
+     "forbid": [
+      "食用纤维",
+      "膳食纤维"
+     ],
+     "start": 407.96,
+     "end": 411.71,
+     "audio": "42d79f8cd70066ccd1c26073d9a8e7a604b0556aac83b32cf8a7cf94f2d2fef1"
+    },
+    {
+     "id": "rail-52-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "telecom",
+     "text": "Oats and beans are good sources of dietary fiber.",
+     "history": [],
+     "terms": [
+      "fiber"
+     ],
+     "accept": [
+      "纤维",
+      "粗纤维"
+     ],
+     "forbid": [
+      "光纤",
+      "光缆",
+      "光导纤维"
+     ],
+     "start": 407.96,
+     "end": 411.54,
+     "audio": "703768780806b9c8e22893a2e4b21197557fcf9c9fbc3cbd7af0920e6fba0c1b"
+    },
+    {
+     "id": "rail-53-pro",
+     "kind": "pro",
+     "tag": "pronunciation",
+     "side": 0,
+     "rate": 0,
+     "discipline": "telecom",
+     "text": "A radio link connects the driver and dispatcher.",
+     "history": [],
+     "terms": [
+      "radio link"
+     ],
+     "accept": [
+      "无线电链路",
+      "无线链路",
+      "无线通信链路",
+      "无线电连接",
+      "无线连接",
+      "无线电通信",
+      "无线电联络",
+      "无线通信",
+      "无线电联系",
+      "无线电线路"
+     ],
+     "forbid": [
+      "网页链接",
+      "收音机链接"
+     ],
+     "start": 414.71,
+     "end": 418.115,
+     "audio": "af909c11d0362a4b2897b29877e7372fa8c55687e094264c578625fce75b8bfa"
+    },
+    {
+     "id": "rail-53-daily",
+     "kind": "daily",
+     "tag": "pronunciation",
+     "side": 1,
+     "rate": 0,
+     "discipline": "telecom",
+     "text": "I sent my sister a link to the recipe.",
+     "history": [],
+     "terms": [
+      "link"
+     ],
+     "accept": [
+      "链接",
+      "网址",
+      "连接",
+      "连结"
+     ],
+     "forbid": [
+      "无线电链路",
+      "无线链路"
+     ],
+     "start": 414.71,
+     "end": 417.63,
+     "audio": "1836dc6df18359d8c190e8f0daff085ee37fb132e657f73911d78c2af571c59d"
+    },
+    {
+     "id": "rail-54-pro",
+     "kind": "pro",
+     "tag": "sense",
+     "side": 1,
+     "rate": 0,
+     "discipline": "telecom",
+     "text": "The communication network needs more bandwidth for video.",
+     "history": [],
+     "terms": [
+      "bandwidth"
+     ],
+     "accept": [
+      "带宽",
+      "频宽",
+      "频带宽度",
+      "带宽度"
+     ],
+     "forbid": [
+      "乐队宽度",
+      "宽带乐队"
+     ],
+     "start": 421.115,
+     "end": 424.97,
+     "audio": "88d6d3dd8ff890df549ef28aa1c9c973d5a6065951ecd4e8d3d836ee8247800c"
+    },
+    {
+     "id": "rail-54-daily",
+     "kind": "daily",
+     "tag": "sense",
+     "side": 0,
+     "rate": 0,
+     "discipline": "telecom",
+     "text": "That band played three songs after dinner.",
+     "history": [],
+     "terms": [
+      "band"
+     ],
+     "accept": [
+      "乐队",
+      "组合",
+      "乐团"
+     ],
+     "forbid": [
+      "频带宽度",
+      "通信带宽",
+      "无线频段"
+     ],
+     "start": 421.115,
+     "end": 424.17,
+     "audio": "8eb6f0c20011ea5b441002e65182603490fc973a9ff7ddcc1fd42b7b59ffc101"
+    },
+    {
+     "id": "rail-55-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "telecom",
+     "text": "The driver made an emergency call over the train radio.",
+     "history": [],
+     "terms": [
+      "emergency call"
+     ],
+     "accept": [
+      "紧急呼叫",
+      "紧急通话",
+      "紧急电话",
+      "紧急求助",
+      "应急呼叫",
+      "紧急报警",
+      "紧急联络",
+      "紧急求救",
+      "紧急通讯",
+      "应急通话"
+     ],
+     "forbid": [
+      "紧急召集会议",
+      "紧急点名"
+     ],
+     "start": 427.97,
+     "end": 431.72,
+     "audio": "edce69e6ed030ef1533c69b93b2d74252fa81211c2e1379d4f35cee133d34ecc"
+    },
+    {
+     "id": "rail-55-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "telecom",
+     "text": "I missed a call from my grandfather.",
+     "history": [],
+     "terms": [
+      "call"
+     ],
+     "accept": [
+      "电话",
+      "通话",
+      "致电",
+      "来电",
+      "打给"
+     ],
+     "forbid": [
+      "紧急呼叫",
+      "应急呼叫",
+      "列车无线"
+     ],
+     "start": 427.97,
+     "end": 430.695,
+     "audio": "452e7025243f7ac5fa71027c803fc744ee51309c28cdb8e0cedcfb7478cd4c9e"
+    },
+    {
+     "id": "rail-56-pro",
+     "kind": "pro",
+     "tag": "context",
+     "side": 1,
+     "rate": 0,
+     "discipline": "operations",
+     "text": "The minimum headway is now three minutes.",
+     "history": [
+      "The metro runs more trains during the morning peak."
+     ],
+     "terms": [
+      "headway"
+     ],
+     "accept": [
+      "行车间隔",
+      "列车间隔",
+      "发车间隔",
+      "追踪间隔",
+      "间隔时间",
+      "车头时距",
+      "运行间隔",
+      "班次间隔",
+      "车距",
+      "间隔",
+      "时距"
+     ],
+     "forbid": [
+      "进展",
+      "进步",
+      "前进速度"
+     ],
+     "history_start": 434.72,
+     "history_end": 438.175,
+     "history_audio": "12d81ada1659a362af70a56104446efce95f944fa65046e0e173e729a78ededf",
+     "start": 440.675,
+     "end": 443.635,
+     "audio": "9277cc41a98e2fe1441848d50e2ea4ae1c8d5d87a670d202693a92ad9233306e"
+    },
+    {
+     "id": "rail-56-daily",
+     "kind": "daily",
+     "tag": "context",
+     "side": 0,
+     "rate": 0,
+     "discipline": "operations",
+     "text": "Our team made steady headway on the new proposal.",
+     "history": [
+      "We examined the timetable for commuter trains."
+     ],
+     "terms": [
+      "headway"
+     ],
+     "accept": [
+      "进展",
+      "进步",
+      "进度",
+      "推进",
+      "进取",
+      "突破",
+      "进益"
+     ],
+     "forbid": [
+      "行车间隔",
+      "列车间隔",
+      "发车间隔",
+      "车头时距"
+     ],
+     "history_start": 434.72,
+     "history_end": 438.185,
+     "history_audio": "a596bd9f5f5ae93b4d32dcd62627b98a9bd974fb81984736fe27129d03a7062a",
+     "start": 440.685,
+     "end": 444.09,
+     "audio": "5b159f85dc45b49135f8015e097c6163ecaaff7f0dd49b8f98b00e30a7380186"
+    },
+    {
+     "id": "rail-57-pro",
+     "kind": "pro",
+     "tag": "sense",
+     "side": 0,
+     "rate": 0,
+     "discipline": "operations",
+     "text": "Passengers waited on the platform for the next train.",
+     "history": [],
+     "terms": [
+      "platform"
+     ],
+     "accept": [
+      "站台",
+      "月台",
+      "乘车站台",
+      "乘车平台",
+      "候车平台"
+     ],
+     "forbid": [
+      "软件平台",
+      "云平台",
+      "网络平台"
+     ],
+     "start": 447.09,
+     "end": 450.77,
+     "audio": "4c329f2c2d28261b5b61a4e597767950b8a7054afcd6bab18bc15b3aff395b19"
+    },
+    {
+     "id": "rail-57-daily",
+     "kind": "daily",
+     "tag": "sense",
+     "side": 1,
+     "rate": 0,
+     "discipline": "operations",
+     "text": "This online platform helps artists sell their work.",
+     "history": [],
+     "terms": [
+      "platform"
+     ],
+     "accept": [
+      "平台",
+      "网站",
+      "系统"
+     ],
+     "forbid": [
+      "站台",
+      "月台",
+      "客运站"
+     ],
+     "start": 447.09,
+     "end": 450.87,
+     "audio": "8c17fa850af30830b717de97367e638997224b42386b046462bf91a7511ed931"
+    },
+    {
+     "id": "rail-58-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "operations",
+     "text": "The gates closed at the railway level crossing.",
+     "history": [],
+     "terms": [
+      "level crossing"
+     ],
+     "accept": [
+      "平交道口",
+      "平面交叉",
+      "道口",
+      "平交路口",
+      "铁道路口",
+      "铁路交叉口",
+      "平交口",
+      "平交处"
+     ],
+     "forbid": [
+      "水平过渡",
+      "水平穿越"
+     ],
+     "start": 453.87,
+     "end": 457.07,
+     "audio": "9228d0c9021e0a0f213bac211d2152cb8d1c36a3e97d9e8d83845d435e2a27ec"
+    },
+    {
+     "id": "rail-58-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "operations",
+     "text": "We used the pedestrian crossing outside the school.",
+     "history": [],
+     "terms": [
+      "crossing"
+     ],
+     "accept": [
+      "过街",
+      "人行横道",
+      "斑马线",
+      "过马路",
+      "横穿",
+      "人行道",
+      "过街通道"
+     ],
+     "forbid": [
+      "铁路道口",
+      "平交道口"
+     ],
+     "start": 453.87,
+     "end": 457.345,
+     "audio": "93be23a4c987eeb018aacfb02eebd94ad7fbe01316c7e263e0a7cea873fc14d9"
+    },
+    {
+     "id": "rail-59-pro",
+     "kind": "pro",
+     "tag": "pronunciation",
+     "side": 0,
+     "rate": 0,
+     "discipline": "operations",
+     "text": "Rail grinding restores the profile of worn rails.",
+     "history": [],
+     "terms": [
+      "rail grinding"
+     ],
+     "accept": [
+      "钢轨打磨",
+      "钢轨磨削",
+      "钢轨研磨",
+      "磨轨",
+      "铁轨打磨",
+      "轨道打磨",
+      "轨道磨削",
+      "铁轨研磨",
+      "钢轨修磨",
+      "钢轨磨光"
+     ],
+     "forbid": [
+      "研磨咖啡",
+      "磨制栏杆"
+     ],
+     "start": 460.345,
+     "end": 464.145,
+     "audio": "09ee8e9d5e0b753e97ef821be7e3b6816d46a5fda6be12fe4c972c776572c1a8"
+    },
+    {
+     "id": "rail-59-daily",
+     "kind": "daily",
+     "tag": "pronunciation",
+     "side": 1,
+     "rate": 0,
+     "discipline": "operations",
+     "text": "The cafe started grinding fresh coffee beans.",
+     "history": [],
+     "terms": [
+      "grinding"
+     ],
+     "accept": [
+      "研磨",
+      "磨碎",
+      "磨粉",
+      "磨豆",
+      "磨成",
+      "磨咖啡",
+      "磨制",
+      "磨着"
+     ],
+     "forbid": [
+      "钢轨打磨",
+      "轨道打磨",
+      "磨轨"
+     ],
+     "start": 460.345,
+     "end": 463.925,
+     "audio": "f021b7f1e70d935ec3312e5208ae6a14732719c501a6403972d2ba8f27b3d26b"
+    },
+    {
+     "id": "rail-60-pro",
+     "kind": "pro",
+     "tag": "compound",
+     "side": 1,
+     "rate": 0,
+     "discipline": "operations",
+     "text": "The railway reserved a maintenance window after midnight.",
+     "history": [],
+     "terms": [
+      "maintenance window"
+     ],
+     "accept": [
+      "天窗",
+      "检修窗口",
+      "维护窗口",
+      "维修窗口",
+      "养护窗口",
+      "维修时段",
+      "检修时段",
+      "维护时段",
+      "维修时间段",
+      "维护时间",
+      "检修时间",
+      "维修时间",
+      "养护时间"
+     ],
+     "forbid": [
+      "玻璃窗",
+      "车窗",
+      "维修窗户"
+     ],
+     "start": 467.145,
+     "end": 470.77,
+     "audio": "4f27908cb38dfcd8fba028336e672d172f5d24c91b5552a86c8b18a8e4af6151"
+    },
+    {
+     "id": "rail-60-daily",
+     "kind": "daily",
+     "tag": "compound",
+     "side": 0,
+     "rate": 0,
+     "discipline": "operations",
+     "text": "We opened a window to let in fresh air.",
+     "history": [],
+     "terms": [
+      "window"
+     ],
+     "accept": [
+      "窗户",
+      "窗口",
+      "窗子",
+      "车窗",
+      "窗外",
+      "窗台"
+     ],
+     "forbid": [
+      "维修天窗",
+      "维护窗口",
+      "检修天窗"
+     ],
+     "start": 467.145,
+     "end": 470.01,
+     "audio": "15845109f64cd194f5721d64f493a4623b7760b3839eef6bb3ad345af574ba0c"
+    }
+   ]
+  }
+ ]
+}

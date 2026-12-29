@@ -1,0 +1,389 @@
+# @categories: enabled
+# @name: 交通工程
+# 交通工程 · 中英文术语。按 Tab 划分主词、首选译名、专业、中文别名、英文别名与匹配保护。
+
+# --- 交通规划与调查 ---
+交通工程	traffic engineering	交通规划与调查
+交通运输工程	transportation engineering	交通规划与调查
+综合交通运输体系	integrated transportation network	交通规划与调查
+交通规划	transportation planning	交通规划与调查		transport planning
+道路交通	road traffic	交通规划与调查
+交通调查	traffic survey	交通规划与调查
+交通网络	transport network	交通规划与调查
+交通方式	mode of transport	交通规划与调查
+交通供给	transport supply	交通规划与调查
+出行需求	travel demand	交通规划与调查
+交通基础设施	transport infrastructure	交通规划与调查
+综合交通规划	integrated transport planning	交通规划与调查		integrated transportation planning
+城市交通规划	urban transport planning	交通规划与调查
+区域交通规划	regional transport planning	交通规划与调查
+交通专项规划	sectoral transport plan	交通规划与调查
+综合交通体系	integrated transport system	交通规划与调查
+城市道路网	urban road network	交通规划与调查
+道路网密度	road network density	交通规划与调查	路网密度
+交通需求预测	travel demand forecasting	交通规划与调查		transport demand forecasting
+交通生成	trip generation	交通规划与调查	出行生成
+交通分布	trip distribution	交通规划与调查	出行分布
+交通方式划分	mode choice	交通规划与调查	方式划分	modal split
+交通分配	traffic assignment	交通规划与调查
+四阶段法	four-step travel demand model	交通规划与调查	四阶段模型	four-step model
+出行方式分担率	modal share	交通规划与调查	交通方式分担率	mode share
+交通小区	traffic analysis zone (TAZ)	交通规划与调查	交通分析区
+出行起讫点调查	origin-destination survey	交通规划与调查	起讫点调查|OD调查	OD survey
+起讫点矩阵	origin-destination matrix	交通规划与调查	OD矩阵	OD matrix
+出行链	trip chain	交通规划与调查
+出行目的	trip purpose	交通规划与调查
+出行距离	trip distance	交通规划与调查
+平均出行距离	average trip length	交通规划与调查
+出行时间	travel time	交通规划与调查
+出行率	trip rate	交通规划与调查
+居民出行调查	household travel survey	交通规划与调查
+交通量调查	traffic volume survey	交通规划与调查
+路段交通量	link traffic volume	交通规划与调查
+交通影响评价	traffic impact assessment (TIA)	交通规划与调查	交通影响评估|交评	traffic impact study
+交通需求管理	transportation demand management (TDM)	交通规划与调查		travel demand management
+诱增交通量	induced traffic	交通规划与调查
+交通可达性	transport accessibility	交通规划与调查
+交通仿真	traffic simulation	交通规划与调查
+微观交通仿真	microscopic traffic simulation	交通规划与调查
+公交导向开发	transit-oriented development (TOD)	交通规划与调查	以公共交通为导向的开发
+可持续交通	sustainable transport	交通规划与调查
+绿色出行	green travel	交通规划与调查
+职住平衡	jobs-housing balance	交通规划与调查
+通勤出行	commuting trip	交通规划与调查
+交通走廊	transport corridor	交通规划与调查
+换乘需求	transfer demand	交通规划与调查
+广义出行成本	generalized cost of travel	交通规划与调查		generalised cost of travel
+
+# --- 交通流与通行能力 ---
+交通流量	traffic volume	交通流与通行能力	交通量|车流量	volume
+交通流理论	traffic flow theory	交通流与通行能力
+交通流密度	traffic density	交通流与通行能力	交通密度
+交通流模型	traffic flow model	交通流与通行能力
+交通流基本图	fundamental diagram of traffic flow	交通流与通行能力
+交通流率	traffic flow rate	交通流与通行能力
+交通流向	direction of traffic flow	交通流与通行能力
+混合交通流	mixed traffic flow	交通流与通行能力
+连续交通流	uninterrupted flow	交通流与通行能力
+间断交通流	interrupted flow	交通流与通行能力
+道路通行能力	road capacity	交通流与通行能力	道路容量	roadway capacity|capacity|highway capacity
+车道通行能力	lane capacity	交通流与通行能力		capacity per lane
+交叉口通行能力	intersection capacity	交通流与通行能力
+基本通行能力	basic capacity	交通流与通行能力
+服务水平	level of service (LOS)	交通流与通行能力
+设计小时交通量	design hourly volume (DHV)	交通流与通行能力
+平均日交通量	average daily traffic (ADT)	交通流与通行能力
+年平均日交通量	annual average daily traffic (AADT)	交通流与通行能力
+高峰小时交通量	peak-hour volume	交通流与通行能力
+高峰小时系数	peak hour factor (PHF)	交通流与通行能力
+早高峰	morning peak hour	交通流与通行能力		morning peak
+晚高峰	evening peak hour	交通流与通行能力		evening peak
+高峰时段	peak period	交通流与通行能力
+非高峰时段	off-peak period	交通流与通行能力
+方向分布系数	directional distribution factor	交通流与通行能力
+交通组成	traffic composition	交通流与通行能力
+小客车当量	passenger car equivalent (PCE)	交通流与通行能力
+标准小客车单位	passenger car unit (PCU)	交通流与通行能力
+重型车辆比例	heavy vehicle percentage	交通流与通行能力
+交通量增长率	traffic growth rate	交通流与通行能力
+车头时距	time headway	交通流与通行能力
+车头间距	space headway	交通流与通行能力
+跟驰模型	car-following model	交通流与通行能力
+换道模型	lane-changing model	交通流与通行能力
+排队长度	queue length	交通流与通行能力
+最大排队长度	maximum queue length	交通流与通行能力
+排队溢出	queue spillback	交通流与通行能力	排队回溢
+交通拥堵	traffic congestion	交通流与通行能力	交通拥挤
+瓶颈路段	bottleneck section	交通流与通行能力
+平均延误	average delay	交通流与通行能力
+平均车速	average vehicle speed	交通流与通行能力
+交通流	traffic flow	交通流与通行能力
+交通瓶颈	traffic bottleneck	交通流与通行能力
+交叉口延误	intersection delay	交通流与通行能力
+拥堵路段	congested road section	交通流与通行能力
+通行能力分析	capacity analysis	交通流与通行能力
+排队模型	queueing model	交通流与通行能力		queuing model
+控制延误	control delay	交通流与通行能力
+自由流速度	free-flow speed	交通流与通行能力
+运行速度	operating speed	交通流与通行能力
+行程速度	journey speed	交通流与通行能力		travel speed
+地点车速	spot speed	交通流与通行能力
+时间平均速度	time mean speed	交通流与通行能力
+空间平均速度	space mean speed	交通流与通行能力
+拥堵指数	congestion index	交通流与通行能力
+交通饱和度	degree of saturation	交通流与通行能力	饱和度
+流量容量比	volume-to-capacity ratio	交通流与通行能力	流量与通行能力比	V/C ratio
+
+# --- 公路与城市道路 ---
+公路工程	highway engineering	公路与城市道路
+道路工程	road engineering	公路与城市道路
+公路线形	highway alignment	公路与城市道路
+道路几何设计	geometric design of roads	公路与城市道路
+道路中心线	road centerline	公路与城市道路		road centreline
+道路等级	road classification	公路与城市道路
+设计交通量	design traffic volume	公路与城市道路
+设计车辆	design vehicle	公路与城市道路
+双向车道	two-way lane	公路与城市道路
+出入口控制	access management	公路与城市道路
+交通设施	traffic facilities	公路与城市道路
+高速公路	expressway	公路与城市道路		freeway|motorway
+一级公路	class I highway	公路与城市道路
+二级公路	class II highway	公路与城市道路
+三级公路	class III highway	公路与城市道路
+四级公路	class IV highway	公路与城市道路
+国道	national highway	公路与城市道路
+省道	provincial highway	公路与城市道路
+农村公路	rural road	公路与城市道路
+城市快速路	urban expressway	公路与城市道路
+城市主干路	arterial road	公路与城市道路	主干路	principal arterial
+次干路	secondary arterial road	公路与城市道路
+城市支路	local street	公路与城市道路
+主车道	through lane	公路与城市道路
+机动车道	motor vehicle lane	公路与城市道路
+非机动车道	non-motorized vehicle lane	公路与城市道路		non-motorised vehicle lane
+双向四车道	four-lane two-way road	公路与城市道路
+双向六车道	six-lane two-way road	公路与城市道路
+车道宽度	lane width	公路与城市道路
+车道数	number of lanes	公路与城市道路
+车行道	carriageway	公路与城市道路
+快车道	fast lane	公路与城市道路
+慢车道	slow lane	公路与城市道路
+超车道	passing lane	公路与城市道路		overtaking lane
+应急车道	emergency lane	公路与城市道路
+爬坡车道	climbing lane	公路与城市道路
+潮汐车道	reversible lane	公路与城市道路	可逆车道	tidal flow lane
+高乘载车道	high-occupancy vehicle lane	公路与城市道路	多乘员车道	HOV lane
+停车带	parking strip	公路与城市道路
+路肩	road shoulder	公路与城市道路		shoulder
+硬路肩	hard shoulder	公路与城市道路
+中央分隔带	median strip	公路与城市道路		central reservation|median
+侧分带	side separator	公路与城市道路
+路缘石	curb	公路与城市道路	道路侧石	kerb	ambiguous
+道路红线	road right-of-way boundary	公路与城市道路
+道路横断面	road cross section	公路与城市道路
+道路纵断面	road longitudinal profile	公路与城市道路
+平面线形	horizontal alignment	公路与城市道路
+纵断面线形	vertical alignment	公路与城市道路
+平曲线	horizontal curve	公路与城市道路
+竖曲线	vertical curve	公路与城市道路
+缓和曲线	transition curve	公路与城市道路
+最小平曲线半径	minimum horizontal curve radius	公路与城市道路
+道路纵坡	longitudinal grade	公路与城市道路
+路拱横坡	cross slope	公路与城市道路		road camber
+弯道超高	curve superelevation	公路与城市道路
+设计速度	design speed	公路与城市道路
+停车视距	stopping sight distance (SSD)	公路与城市道路
+超车视距	passing sight distance	公路与城市道路
+会车视距	meeting sight distance	公路与城市道路
+视距三角形	sight triangle	公路与城市道路
+路侧净区	roadside clear zone	公路与城市道路
+建筑限界	clearance envelope	公路与城市道路
+净空高度	vertical clearance	公路与城市道路
+辅路	frontage road	公路与城市道路		service road
+进出通道	access road	公路与城市道路
+收费广场	toll plaza	公路与城市道路
+公路服务区	highway service area	公路与城市道路
+紧急停车带	emergency stopping bay	公路与城市道路
+
+# --- 交叉口与互通 ---
+交叉口	intersection	交叉口与互通	交叉路口	road junction
+交叉口间距	intersection spacing	交叉口与互通
+平面交叉口	at-grade intersection	交叉口与互通	平交路口
+信号交叉口	signalized intersection	交叉口与互通	信号控制交叉口	signalised intersection
+无信号交叉口	unsignalized intersection	交叉口与互通		unsignalised intersection
+十字交叉口	four-way intersection	交叉口与互通	十字路口	crossroads
+丁字交叉口	T-junction	交叉口与互通	丁字路口	T-intersection
+环形交叉口	roundabout	交叉口与互通	环岛		ambiguous
+错位交叉口	staggered intersection	交叉口与互通
+渠化交叉口	channelized intersection	交叉口与互通
+交叉口渠化	intersection channelization	交叉口与互通		intersection channelisation
+交通岛	traffic island	交叉口与互通
+导流岛	channelizing island	交叉口与互通
+安全岛	pedestrian refuge island	交叉口与互通	行人安全岛
+进口道	intersection approach	交叉口与互通
+出口道	departure leg	交叉口与互通
+进口道展宽	approach widening	交叉口与互通
+左转专用车道	exclusive left-turn lane	交叉口与互通
+右转专用车道	exclusive right-turn lane	交叉口与互通
+直行车道	through traffic lane	交叉口与互通
+左转待转区	left-turn waiting area	交叉口与互通
+掉头车道	U-turn lane	交叉口与互通
+立体交叉	grade-separated crossing	交叉口与互通	立交	grade separation
+互通式立交	interchange	交叉口与互通	互通式立体交叉		ambiguous
+菱形立交	diamond interchange	交叉口与互通
+苜蓿叶式立交	cloverleaf interchange	交叉口与互通
+喇叭形立交	trumpet interchange	交叉口与互通
+定向匝道	directional ramp	交叉口与互通
+入口匝道	on-ramp	交叉口与互通		entrance ramp
+出口匝道	off-ramp	交叉口与互通		exit ramp
+环形匝道	loop ramp	交叉口与互通
+匝道控制	ramp metering	交叉口与互通
+变速车道	speed-change lane	交叉口与互通
+加速车道	acceleration lane	交叉口与互通
+减速车道	deceleration lane	交叉口与互通
+交织区	weaving area	交叉口与互通
+交织长度	weaving length	交叉口与互通
+合流区	merge area	交叉口与互通		merging area
+分流区	diverge area	交叉口与互通		diverging area
+冲突点	conflict point	交叉口与互通
+转弯半径	turning radius	交叉口与互通
+转向交通量	turning movement volume	交叉口与互通
+
+# --- 信号控制与交通管理 ---
+交通信号控制	traffic signal control	信号控制与交通管理
+信号控制系统	signal control system	信号控制与交通管理
+信号配时优化	signal timing optimization	信号控制与交通管理
+行人信号灯	pedestrian signal	信号控制与交通管理
+交通信号灯	traffic signal	信号控制与交通管理	红绿灯	traffic light|signal
+交通信号控制机	traffic signal controller	信号控制与交通管理
+信号配时	signal timing	信号控制与交通管理
+信号周期	signal cycle	信号控制与交通管理		traffic signal cycle|cycle
+周期时长	cycle length	信号控制与交通管理
+信号相位	signal phase	信号控制与交通管理		phase
+相位差	phase offset	信号控制与交通管理
+相位序列	phase sequence	信号控制与交通管理
+绿信比	green split	信号控制与交通管理		green ratio
+饱和流率	saturation flow rate	信号控制与交通管理	饱和流量	saturation flow
+有效绿灯时间	effective green time	信号控制与交通管理
+黄灯时间	yellow interval	信号控制与交通管理		amber interval
+全红时间	all-red interval	信号控制与交通管理
+最小绿灯时间	minimum green time	信号控制与交通管理
+最大绿灯时间	maximum green time	信号控制与交通管理
+行人过街时间	pedestrian crossing time	信号控制与交通管理
+行人清空时间	pedestrian clearance time	信号控制与交通管理
+相位损失时间	phase lost time	信号控制与交通管理
+绿波带	green wave band	信号控制与交通管理
+绿波协调控制	green wave coordination	信号控制与交通管理
+定时控制	fixed-time control	信号控制与交通管理
+感应控制	actuated signal control	信号控制与交通管理		actuated control
+自适应信号控制	adaptive signal control	信号控制与交通管理
+干线协调控制	arterial signal coordination	信号控制与交通管理
+区域交通控制	area traffic control	信号控制与交通管理
+公交信号优先	transit signal priority (TSP)	信号控制与交通管理		bus signal priority
+车辆检测器	vehicle detector	信号控制与交通管理
+感应线圈检测器	inductive loop detector	信号控制与交通管理	地感线圈
+交通管制	traffic restriction	信号控制与交通管理
+交通组织方案	traffic management plan	信号控制与交通管理
+施工导改	traffic diversion	信号控制与交通管理	交通导改
+单向交通	one-way traffic	信号控制与交通管理
+道路交通标志	road traffic sign	信号控制与交通管理
+道路交通标线	road marking	信号控制与交通管理		pavement marking
+停止线	stop line	信号控制与交通管理
+停车让行标志	stop sign	信号控制与交通管理
+减速让行标志	yield sign	信号控制与交通管理		give way sign
+指路标志	guide sign	信号控制与交通管理
+禁令标志	prohibitory sign	信号控制与交通管理
+警告标志	warning sign	信号控制与交通管理
+限速	speed limit	公路与城市道路	限制速度	posted speed limit
+限速标志	speed limit sign	信号控制与交通管理
+可变信息标志	variable message sign (VMS)	信号控制与交通管理	可变情报板	dynamic message sign
+
+# --- 公交与慢行 ---
+公共交通	public transport	公交与慢行	公共运输	public transportation
+公共交通枢纽	public transport hub	公交与慢行
+综合交通枢纽	multimodal transport hub	公交与慢行
+快速公交系统	bus rapid transit (BRT)	公交与慢行	快速公交
+常规公交	conventional bus service	公交与慢行
+公交专用道	dedicated bus lane	公交与慢行		bus-only lane
+公交优先	bus priority	公交与慢行
+公交线路	bus route	公交与慢行
+公交线网	bus network	公交与慢行
+公交场站	bus depot	公交与慢行
+公交站台	bus stop platform	公交与慢行
+港湾式公交站	bus bay	公交与慢行
+公交站间距	bus stop spacing	公交与慢行
+发车间隔	service headway	公交与慢行
+发车频率	service frequency	公交与慢行
+车辆满载率	vehicle load factor	公交与慢行
+换乘距离	transfer distance	公交与慢行
+换乘时间	transfer time	公交与慢行
+换乘系数	transfer coefficient	公交与慢行
+换乘中心	transfer center	公交与慢行		transfer centre
+接驳公交	feeder bus service	公交与慢行
+城市轨道交通	urban rail transit	公交与慢行
+轻轨交通	light rail transit (LRT)	公交与慢行
+有轨电车	tram	公交与慢行		streetcar
+慢行交通	walking and cycling	公交与慢行
+步行系统	pedestrian network	公交与慢行
+人行道	sidewalk	公交与慢行		footway
+人行横道	pedestrian crossing	公交与慢行	斑马线	crosswalk|zebra crossing
+人行天桥	pedestrian overpass	公交与慢行	行人过街天桥	footbridge
+人行地道	pedestrian underpass	公交与慢行
+无障碍通道	accessible route	公交与慢行
+缘石坡道	curb ramp	公交与慢行
+盲道	tactile paving	公交与慢行
+自行车道	bicycle lane	公交与慢行		cycle lane|bike lane
+共享单车	bike sharing	公交与慢行
+步行街	pedestrian street	公交与慢行
+步行可达性	pedestrian accessibility	公交与慢行
+
+# --- 交通安全与智能交通 ---
+道路交通安全	road traffic safety	交通安全与智能交通
+交通安全评价	traffic safety assessment	交通安全与智能交通
+交通安全审计	road safety audit (RSA)	交通安全与智能交通
+交通事故	traffic crash	交通安全与智能交通		traffic accident
+事故多发点	crash black spot	交通安全与智能交通	事故黑点	accident black spot
+交通事故率	crash rate	交通安全与智能交通
+碰撞风险	collision risk	交通安全与智能交通
+交通冲突	traffic conflict	交通安全与智能交通
+碰撞时间	time to collision (TTC)	交通安全与智能交通	碰撞时间指标|碰撞时间裕度
+交通稳静化	traffic calming	交通安全与智能交通	交通宁静化
+减速带	speed hump	交通安全与智能交通		speed bump
+防撞护栏	crash barrier	交通安全与智能交通		safety barrier
+波形梁护栏	W-beam guardrail	交通安全与智能交通
+防撞垫	crash cushion	交通安全与智能交通
+轮廓标	delineator	交通安全与智能交通
+防眩板	anti-glare screen	交通安全与智能交通
+道路照明	road lighting	交通安全与智能交通
+交通事件检测	traffic incident detection	交通安全与智能交通
+应急疏散	emergency evacuation	交通安全与智能交通
+施工区交通安全	work zone safety	交通安全与智能交通
+智能交通系统	intelligent transportation system (ITS)	交通安全与智能交通	智能交通|智慧交通系统|智慧交通	intelligent transport system
+电子不停车收费	electronic toll collection (ETC)	交通安全与智能交通	不停车收费
+自动车牌识别	automatic number plate recognition (ANPR)	交通安全与智能交通		automatic license plate recognition
+浮动车数据	floating car data (FCD)	交通安全与智能交通
+车路协同	vehicle-infrastructure cooperation	交通安全与智能交通
+车路通信	vehicle-to-infrastructure communication (V2I)	交通安全与智能交通
+车与万物通信	vehicle-to-everything communication (V2X)	交通安全与智能交通
+自动驾驶车辆	autonomous vehicle	交通安全与智能交通
+交通管理中心	traffic management center (TMC)	交通安全与智能交通
+
+# --- 停车与路面工程 ---
+停车场	parking lot	停车与路面工程		car park
+停车设施	parking facilities	停车与路面工程
+地下停车库	underground parking garage	停车与路面工程
+停车需求	parking demand	停车与路面工程
+停车供给	parking supply	停车与路面工程
+停车泊位	parking space	停车与路面工程	停车位
+停车周转率	parking turnover rate	停车与路面工程
+车位占用率	parking occupancy rate	停车与路面工程
+路内停车	on-street parking	停车与路面工程
+路外停车	off-street parking	停车与路面工程
+停车诱导系统	parking guidance system	停车与路面工程
+停车换乘	park and ride	停车与路面工程		P+R
+停车收费	parking fee	停车与路面工程
+充电车位	EV charging space	停车与路面工程
+路面结构	pavement structure	停车与路面工程
+柔性路面	flexible pavement	停车与路面工程
+刚性路面	rigid pavement	停车与路面工程
+沥青路面	asphalt pavement	停车与路面工程
+水泥混凝土路面	cement concrete pavement	停车与路面工程
+路面基层	pavement base course	停车与路面工程
+路面底基层	pavement subbase	停车与路面工程
+路面面层	pavement surface course	停车与路面工程
+路基压实度	degree of subgrade compaction	停车与路面工程
+路面平整度	pavement smoothness	停车与路面工程		surface evenness
+国际平整度指数	international roughness index (IRI)	停车与路面工程
+沥青混合料	asphalt mixture	停车与路面工程
+沥青混凝土	asphalt concrete	停车与路面工程
+水泥稳定碎石	cement-stabilized crushed stone	停车与路面工程
+透层油	prime coat	停车与路面工程
+粘层油	tack coat	停车与路面工程	黏层油
+路面车辙	rutting	停车与路面工程
+路面抗滑性能	skid resistance	停车与路面工程
+路面养护	pavement maintenance	停车与路面工程
+预防性养护	preventive maintenance	停车与路面工程
+路面弯沉	pavement deflection	停车与路面工程
+桥面铺装	bridge deck surfacing	停车与路面工程
+公路桥	highway bridge	停车与路面工程
+公路隧道	road tunnel	停车与路面工程

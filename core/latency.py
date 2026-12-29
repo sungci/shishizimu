@@ -50,6 +50,10 @@ class LatencyTrace:
         folder = enabled and os.environ.get("CAPTION_DIAG_DIR")
         self.path = Path(folder) / f"latency-{component}.jsonl" if folder else None
         self.engine = component == "engine"
+        self.terms = None
+        if self.engine and self.path:
+            from .term_diagnostics import Sink
+            self.terms = Sink(self.path.parent, session if type(session) is int else 0)
         self._scheduler = scheduler if self.engine else None
         self.session = session if type(session) is int else 0
         self._lock = threading.Lock()
@@ -240,6 +244,8 @@ class LatencyTrace:
             while True:
                 final = self._stop.wait(self.interval)
                 self._write(final, hardware.sample() if hardware else {})
+                if self.terms is not None:
+                    self.terms.flush()
                 if final:
                     break
         finally:

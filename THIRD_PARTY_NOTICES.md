@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [CPython](https://docs.python.org/3/license.html) 与 Tcl/Tk | 桌面启动器和配置窗口。Python 使用 PSF 许可，Windows 运行库和 Tcl/Tk 等组件另有许可与声明。 | `THIRD_PARTY_LICENSES.txt` 中的 CPython 部分，含 Windows 附加条款与组件许可。 |
 | [PyInstaller](https://pyinstaller.org/en/stable/license.html) | 单文件打包。启动加载器适用 GNU GPL v2 或后续版本及 PyInstaller 的 Bootloader Exception。 | `THIRD_PARTY_LICENSES.txt` 中保留打包所用版本的 `COPYING.txt`。 |
-| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/blob/master/LICENSE) | 流式语音识别与说话人特征提取，Apache-2.0。3.0.0 与 3.1.0 使用含[上游修复 #4580](https://github.com/k2-fsa/sherpa-onnx/pull/4580) 的 [2.0.4 构建](https://github.com/k2-fsa/sherpa-onnx/commit/2fc80d5496508485582ea1d2f3595c4e6b0f6afe)。 | `native-runtime/NOTICE.txt`、`native-runtime/LICENSE-sherpa-onnx.txt` |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/blob/master/LICENSE) | 流式语音识别与说话人特征提取，Apache-2.0。3.0.0 至 3.2.0 使用含[上游修复 #4580](https://github.com/k2-fsa/sherpa-onnx/pull/4580) 的 [2.0.4 构建](https://github.com/k2-fsa/sherpa-onnx/commit/2fc80d5496508485582ea1d2f3595c4e6b0f6afe)。 | `native-runtime/NOTICE.txt`、`native-runtime/LICENSE-sherpa-onnx.txt` |
 | [Microsoft ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) | 语音模型推理，1.32.0，MIT。内含组件的条款单独列出。 | `native-runtime/ONNX-Runtime-LICENSE.txt`、`native-runtime/ONNX-Runtime-ThirdPartyNotices.txt` |
 
 从源码打包时，`tools/collect_licenses.py` 从构建用的 Windows Python 和 PyInstaller 读取上游许可，生成 `THIRD_PARTY_LICENSES.txt`。原生库及其许可由 `tools/prepare_native_runtime.py` 准备。单文件启动器内含相关文件，便携 ZIP 可直接查阅。
@@ -48,6 +48,12 @@ GitHub 的 Windows 正式版附件不含 `bin/` 工具集或模型权重。安�
 
 用户的会议音频、转写记录、导出文件和外部测试视频均不属于本项目随附的开源材料。
 
-## 3.1.0 本地交通工程词库
+## 3.2.0 内置行业词库
 
-本地扩充词库据用户提供的 GB/T 50262、GB/T 13317、铁路工程建设标准英语版翻译指南、工程英语术语汇编、铁路通信信息及信号、施工等参考资料整理，包含规范化、专业分类与别名选择。词库用于辅助实时翻译，正式工程文件须按适用标准和项目要求复核。来源资料及其相关权利归各自权利人，项目自有代码的 Apache-2.0 许可不代表对第三方资料的授权。本地扩充版未公开发布，公开分发前应单独核查许可。
+铁道工程词表参考 GB/T 50262、GB/T 13317、铁路工程建设标准英语版翻译指南、工程英语术语汇编、铁路通信信息及信号、施工等资料整理，包含规范化词对、专业分类、别名和匹配标记。词库用于辅助实时翻译，正式工程文件须按适用标准和项目要求复核。来源资料及其相关权利归各自权利人，项目自有代码的 Apache-2.0 许可不代表对第三方资料的授权。项目仅提供整理后的术语表。两种 Windows 安装包都将其内嵌在程序中，不单独提供词表附件，不分发原始参考资料。
+
+原交通工程词表在 3.2.0 中改名为铁道工程。交通工程、ICT技术、工民建筑工程、商务洽谈和 AI 是另行编写的常用词对，未作为行业标准译名核定。
+
+## 离线汉语读音数据
+
+`core/_syllables.py` 源于 [pypinyin 0.55.0](https://pypi.org/project/pypinyin/0.55.0/) 的单字读音数据，按 MIT 许可证使用。完整版权和许可文本随生成文件提供。`tools/build_syllables.py` 只在重新生成表时使用 wheel，运行时无需安装 pypinyin。

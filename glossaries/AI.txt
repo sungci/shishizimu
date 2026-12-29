@@ -1,0 +1,497 @@
+# @categories: enabled
+# @name: AI
+# AI · 中英文术语。按 Tab 划分主词、首选译名、专业、中文别名、英文别名与匹配保护。
+
+# --- 机器学习基础 ---
+人工智能技术	AI technology	机器学习基础
+人工智能应用	AI application	机器学习基础
+生成式模型	generative model	机器学习基础
+判别式模型	discriminative model	机器学习基础
+机器智能	machine intelligence	机器学习基础
+人工智能	artificial intelligence (AI)	机器学习基础
+通用人工智能	artificial general intelligence (AGI)	机器学习基础
+生成式人工智能	generative AI	机器学习基础	生成式AI	generative artificial intelligence|GenAI
+人工智能生成内容	AI-generated content (AIGC)	机器学习基础	AI生成内容
+机器学习	machine learning (ML)	机器学习基础
+深度学习	deep learning (DL)	机器学习基础
+统计学习	statistical learning	机器学习基础
+模式识别	pattern recognition	机器学习基础
+自主学习系统	autonomous learning system	机器学习基础
+监督学习	supervised learning	机器学习基础	有监督学习
+无监督学习	unsupervised learning	机器学习基础
+半监督学习	semi-supervised learning	机器学习基础
+自监督学习	self-supervised learning	机器学习基础
+强化学习	reinforcement learning (RL)	机器学习基础
+迁移学习	transfer learning	机器学习基础
+联邦学习	federated learning	机器学习基础
+多任务学习	multi-task learning	机器学习基础
+持续学习	continual learning	机器学习基础	连续学习
+主动学习	active learning	机器学习基础
+对比学习	contrastive learning	机器学习基础
+集成学习	ensemble learning	机器学习基础
+元学习	meta-learning	机器学习基础
+表示学习	representation learning	机器学习基础	表征学习
+在线学习	online learning	机器学习基础
+增量学习	incremental learning	机器学习基础
+模仿学习	imitation learning	机器学习基础
+线性回归	linear regression	机器学习基础
+逻辑回归	logistic regression	机器学习基础
+支持向量机	support vector machine (SVM)	机器学习基础
+决策树	decision tree	机器学习基础
+随机森林	random forest	机器学习基础
+梯度提升树	gradient boosted decision tree (GBDT)	机器学习基础
+朴素贝叶斯	naive Bayes	机器学习基础
+贝叶斯网络	Bayesian network	机器学习基础
+贝叶斯优化	Bayesian optimization	机器学习基础
+高斯混合模型	Gaussian mixture model (GMM)	机器学习基础
+隐马尔可夫模型	hidden Markov model (HMM)	机器学习基础
+主成分分析	principal component analysis (PCA)	机器学习基础
+聚类分析	cluster analysis	机器学习基础
+层次聚类	hierarchical clustering	机器学习基础
+K均值聚类	K-means clustering	机器学习基础
+K近邻算法	K-nearest neighbors (KNN)	机器学习基础
+异常检测	anomaly detection	机器学习基础
+推荐系统	recommender system	机器学习基础		recommendation system
+协同过滤	collaborative filtering	机器学习基础
+时间序列预测	time series forecasting	机器学习基础
+特征工程	feature engineering	机器学习基础
+特征提取	feature extraction	机器学习基础
+特征选择	feature selection	机器学习基础
+特征向量	feature vector	机器学习基础
+特征空间	feature space	机器学习基础
+特征重要性	feature importance	机器学习基础
+降维	dimensionality reduction	机器学习基础
+独热编码	one-hot encoding	机器学习基础
+分类任务	classification task	机器学习基础
+二分类	binary classification	机器学习基础
+多标签分类	multi-label classification	机器学习基础
+多分类	multiclass classification	机器学习基础
+模型泛化	generalization ability	机器学习基础	泛化能力	generalisation ability
+
+# --- 神经网络与模型架构 ---
+变换器架构	Transformer architecture	神经网络与模型架构	Transformer架构
+视觉变换器	Vision Transformer	神经网络与模型架构	视觉Transformer	ViT
+自回归生成	autoregressive generation	神经网络与模型架构
+神经网络	neural network	神经网络与模型架构
+人工神经网络	artificial neural network (ANN)	神经网络与模型架构
+深度神经网络	deep neural network (DNN)	神经网络与模型架构
+卷积神经网络	convolutional neural network (CNN)	神经网络与模型架构
+循环神经网络	recurrent neural network (RNN)	神经网络与模型架构
+长短期记忆网络	long short-term memory (LSTM)	神经网络与模型架构	长短期记忆
+门控循环单元	gated recurrent unit (GRU)	神经网络与模型架构
+图神经网络	graph neural network (GNN)	神经网络与模型架构
+多层感知机	multilayer perceptron (MLP)	神经网络与模型架构
+前馈神经网络	feedforward neural network (FFN)	神经网络与模型架构
+残差网络	residual network	神经网络与模型架构		ResNet
+卷积层	convolutional layer	神经网络与模型架构
+池化层	pooling layer	神经网络与模型架构
+全连接层	fully connected layer	神经网络与模型架构
+输入层	input layer	神经网络与模型架构
+输出层	output layer	神经网络与模型架构
+隐藏层	hidden layer	神经网络与模型架构
+隐藏状态	hidden state	神经网络与模型架构
+激活函数	activation function	神经网络与模型架构
+线性整流单元	rectified linear unit	神经网络与模型架构		ReLU
+批归一化	batch normalization	神经网络与模型架构	批量归一化
+层归一化	layer normalization	神经网络与模型架构
+残差连接	residual connection	神经网络与模型架构
+跳跃连接	skip connection	神经网络与模型架构
+神经元	neuron	神经网络与模型架构
+神经网络权重	neural network weights	神经网络与模型架构		weight|weights
+注意力机制	attention mechanism	神经网络与模型架构
+自注意力	self-attention	神经网络与模型架构	自注意力机制
+交叉注意力	cross-attention	神经网络与模型架构
+多头注意力	multi-head attention (MHA)	神经网络与模型架构		multihead attention
+多查询注意力	multi-query attention (MQA)	神经网络与模型架构
+分组查询注意力	grouped-query attention (GQA)	神经网络与模型架构
+因果注意力	causal attention	神经网络与模型架构
+稀疏注意力	sparse attention	神经网络与模型架构
+滑动窗口注意力	sliding window attention	神经网络与模型架构
+注意力头	attention head	神经网络与模型架构		head
+自注意力头	self-attention head	神经网络与模型架构
+注意力掩码	attention mask	神经网络与模型架构		mask
+位置编码	positional encoding	神经网络与模型架构
+旋转位置编码	rotary position embedding	神经网络与模型架构		RoPE
+编码器	encoder	神经网络与模型架构
+解码器	decoder	神经网络与模型架构
+编码器解码器架构	encoder-decoder architecture	神经网络与模型架构
+自回归模型	autoregressive model	神经网络与模型架构
+混合专家模型	mixture of experts	神经网络与模型架构	混合专家架构	MoE
+稠密模型	dense model	神经网络与模型架构
+稀疏模型	sparse model	神经网络与模型架构
+专家路由	expert routing	神经网络与模型架构
+状态空间模型	state space model (SSM)	神经网络与模型架构
+序列到序列模型	sequence-to-sequence model	神经网络与模型架构		seq2seq model
+生成对抗网络	generative adversarial network (GAN)	神经网络与模型架构
+自编码器	autoencoder	神经网络与模型架构
+变分自编码器	variational autoencoder (VAE)	神经网络与模型架构
+扩散模型	diffusion model	神经网络与模型架构
+潜在空间	latent space	神经网络与模型架构	隐空间
+潜在扩散模型	latent diffusion model (LDM)	神经网络与模型架构
+
+# --- 数据与训练 ---
+训练数据	training data	数据与训练
+训练集	training set	数据与训练
+验证集	validation set	数据与训练
+测试集	test set	数据与训练
+数据集	dataset	数据与训练		data set
+标注数据	labeled data	数据与训练		labelled data
+未标注数据	unlabeled data	数据与训练		unlabelled data
+合成数据	synthetic data	数据与训练
+数据标注	data annotation	数据与训练		data labeling
+人工标注	human annotation	数据与训练
+数据增强	data augmentation	数据与训练
+数据去重	data deduplication	数据与训练
+数据清洗	data cleaning	数据与训练		data cleansing
+数据预处理	data preprocessing	数据与训练
+数据采样	data sampling	数据与训练
+类别不平衡	class imbalance	数据与训练
+训练语料	training corpus	数据与训练
+平行语料库	parallel corpus	数据与训练
+数据泄漏	data leakage	数据与训练
+数据污染	data contamination	数据与训练
+模型性能	model performance	数据与训练
+参数初始化	parameter initialization	数据与训练
+训练成本	training cost	数据与训练
+学习曲线	learning curve	数据与训练
+梯度更新	gradient update	数据与训练
+推理成本	inference cost	数据与训练
+模型训练	model training	数据与训练
+预训练	pretraining	数据与训练		pre-training
+预训练模型	pretrained model	数据与训练		pre-trained model
+模型微调	fine-tuning	数据与训练	微调	finetuning
+有监督微调	supervised fine-tuning (SFT)	数据与训练	监督微调
+指令微调	instruction tuning	数据与训练
+全参数微调	full fine-tuning	数据与训练		full-parameter fine-tuning
+参数高效微调	parameter-efficient fine-tuning (PEFT)	数据与训练	高效参数微调
+低秩适配	low-rank adaptation	数据与训练	低秩自适应	LoRA
+量化低秩适配	quantized low-rank adaptation	数据与训练		QLoRA
+持续预训练	continued pretraining	数据与训练
+知识蒸馏	knowledge distillation	数据与训练
+教师模型	teacher model	数据与训练
+学生模型	student model	数据与训练
+模型对齐	model alignment	数据与训练
+人类反馈强化学习	reinforcement learning from human feedback (RLHF)	数据与训练	基于人类反馈的强化学习
+直接偏好优化	direct preference optimization (DPO)	数据与训练
+近端策略优化	proximal policy optimization (PPO)	数据与训练
+奖励模型	reward model	数据与训练
+奖励函数	reward function	数据与训练
+价值函数	value function	数据与训练
+策略梯度	policy gradient	数据与训练
+策略网络	policy network	数据与训练
+离线强化学习	offline reinforcement learning	数据与训练
+模型参数	model parameters	数据与训练
+超参数	hyperparameter	数据与训练
+超参数调优	hyperparameter tuning	数据与训练
+学习率	learning rate	数据与训练
+学习率调度	learning rate scheduling	数据与训练
+学习率预热	learning rate warmup	数据与训练
+批量大小	batch size	数据与训练	批大小
+训练轮次	training epoch	数据与训练
+训练步数	training steps	数据与训练
+损失函数	loss function	数据与训练
+交叉熵损失	cross-entropy loss	数据与训练
+目标函数	objective function	数据与训练
+梯度下降	gradient descent	数据与训练
+随机梯度下降	stochastic gradient descent (SGD)	数据与训练
+反向传播	backpropagation	数据与训练		back propagation
+前向传播	forward propagation	数据与训练		forward pass
+梯度累积	gradient accumulation	数据与训练
+梯度裁剪	gradient clipping	数据与训练
+梯度消失	vanishing gradients	数据与训练
+梯度爆炸	exploding gradients	数据与训练
+权重衰减	weight decay	数据与训练
+正则化	regularization	数据与训练		regularisation
+早停法	early stopping	数据与训练	提前停止训练
+训练收敛	training convergence	数据与训练
+混合精度训练	mixed-precision training	数据与训练
+分布式训练	distributed training	数据与训练
+数据并行	data parallelism	数据与训练
+模型并行	model parallelism	数据与训练
+张量并行	tensor parallelism	数据与训练
+流水线并行	pipeline parallelism	数据与训练
+梯度检查点	gradient checkpointing	数据与训练
+模型检查点	model checkpoint	数据与训练
+
+# --- 大语言模型与提示 ---
+自然语言处理	natural language processing (NLP)	大语言模型与提示
+自然语言理解	natural language understanding (NLU)	大语言模型与提示
+自然语言生成	natural language generation (NLG)	大语言模型与提示
+语言模型	language model	大语言模型与提示
+大语言模型	large language model (LLM)	大语言模型与提示	大型语言模型|大规模语言模型|大模型
+小语言模型	small language model (SLM)	大语言模型与提示	小型语言模型
+基础模型	foundation model	大语言模型与提示
+通用大模型	general-purpose foundation model	大语言模型与提示
+推理模型	reasoning model	大语言模型与提示
+对话模型	conversational model	大语言模型与提示
+指令模型	instruction-tuned model	大语言模型与提示
+开源模型	open-source model	大语言模型与提示
+开放权重模型	open-weight model	大语言模型与提示
+分词器	tokenizer	大语言模型与提示		tokeniser
+分词算法	tokenization algorithm	大语言模型与提示
+词元	token	大语言模型与提示	词符		ambiguous
+子词分词	subword tokenization	大语言模型与提示
+字节对编码	byte pair encoding (BPE)	大语言模型与提示
+词表大小	vocabulary size	大语言模型与提示	词汇表大小
+上下文窗口	context window	大语言模型与提示
+上下文长度	context length	大语言模型与提示
+长上下文	long context	大语言模型与提示
+上下文学习	in-context learning (ICL)	大语言模型与提示	语境学习
+零样本学习	zero-shot learning	大语言模型与提示
+少样本学习	few-shot learning	大语言模型与提示	小样本学习
+零样本提示	zero-shot prompting	大语言模型与提示
+少样本提示	few-shot prompting	大语言模型与提示
+提示词	prompt	大语言模型与提示			ambiguous
+提示工程	prompt engineering	大语言模型与提示	提示词工程
+系统提示词	system prompt	大语言模型与提示	系统提示
+用户提示词	user prompt	大语言模型与提示
+提示模板	prompt template	大语言模型与提示
+思维链	chain of thought	大语言模型与提示	推理链	chain-of-thought reasoning|CoT
+结构化输出	structured output	大语言模型与提示
+指令遵循	instruction following	大语言模型与提示
+对话历史	conversation history	大语言模型与提示
+多轮对话	multi-turn conversation	大语言模型与提示
+输出长度	output length	大语言模型与提示
+生成长度	generation length	大语言模型与提示
+提示词缓存	prompt caching	大语言模型与提示
+上下文压缩	context compression	大语言模型与提示
+上下文管理	context management	大语言模型与提示
+解码策略	decoding strategy	大语言模型与提示
+贪心解码	greedy decoding	大语言模型与提示
+束搜索	beam search	大语言模型与提示	集束搜索|波束搜索
+核采样	nucleus sampling	大语言模型与提示		top-p sampling
+前K采样	top-k sampling	大语言模型与提示
+采样温度	sampling temperature	大语言模型与提示
+重复惩罚	repetition penalty	大语言模型与提示
+停止序列	stop sequence	大语言模型与提示
+文本生成	text generation	大语言模型与提示
+文本分类	text classification	大语言模型与提示
+命名实体识别	named entity recognition (NER)	大语言模型与提示
+情感分析	sentiment analysis	大语言模型与提示
+文本摘要	text summarization	大语言模型与提示
+自动问答	automatic question answering	大语言模型与提示
+机器翻译	machine translation (MT)	大语言模型与提示
+神经机器翻译	neural machine translation (NMT)	大语言模型与提示
+同步翻译	simultaneous interpretation	大语言模型与提示	同声传译|同传	simultaneous translation
+
+# --- 知识检索与智能体 ---
+检索增强生成	retrieval-augmented generation (RAG)	知识检索与智能体	检索增强式生成
+向量数据库	vector database	知识检索与智能体
+向量索引	vector index	知识检索与智能体
+向量检索	vector search	知识检索与智能体		vector retrieval
+语义检索	semantic search	知识检索与智能体	语义搜索
+全文检索	full-text search	知识检索与智能体
+混合检索	hybrid retrieval	知识检索与智能体		hybrid search
+稠密检索	dense retrieval	知识检索与智能体
+稀疏检索	sparse retrieval	知识检索与智能体
+跨语言检索	cross-lingual retrieval	知识检索与智能体
+信息检索	information retrieval (IR)	知识检索与智能体
+多模态检索	multimodal retrieval	知识检索与智能体
+知识库	knowledge base	知识检索与智能体
+知识图谱	knowledge graph	知识检索与智能体
+实体链接	entity linking	知识检索与智能体
+关系抽取	relation extraction	知识检索与智能体
+嵌入模型	embedding model	知识检索与智能体	向量化模型
+词嵌入	word embedding	知识检索与智能体	词向量	word vector
+文本嵌入	text embedding	知识检索与智能体
+句向量	sentence embedding	知识检索与智能体		sentence vector
+向量嵌入	vector embedding	知识检索与智能体
+嵌入维度	embedding dimension	知识检索与智能体
+语义相似度	semantic similarity	知识检索与智能体
+余弦相似度	cosine similarity	知识检索与智能体
+欧氏距离	Euclidean distance	知识检索与智能体
+近似最近邻搜索	approximate nearest neighbor search	知识检索与智能体
+最近邻检索	nearest neighbor search	知识检索与智能体
+文档切分	document chunking	知识检索与智能体	文档分块
+文本分块	text chunking	知识检索与智能体
+查询改写	query rewriting	知识检索与智能体
+查询扩展	query expansion	知识检索与智能体
+重排序	reranking	知识检索与智能体	重排	re-ranking
+重排序模型	reranker	知识检索与智能体		reranking model
+检索器	retriever	知识检索与智能体
+文档索引	document index	知识检索与智能体
+知识库检索	knowledge base retrieval	知识检索与智能体
+检索召回率	retrieval recall	知识检索与智能体
+检索精确率	retrieval precision	知识检索与智能体
+上下文相关性	context relevance	知识检索与智能体
+智能体	AI agent	知识检索与智能体	智能代理	intelligent agent|agent
+多智能体系统	multi-agent system	知识检索与智能体
+智能体工作流	agentic workflow	知识检索与智能体
+任务规划	task planning	知识检索与智能体
+任务分解	task decomposition	知识检索与智能体
+函数调用	function calling	知识检索与智能体		function call
+工具调用	tool calling	知识检索与智能体		tool use|tool call
+模型上下文协议	model context protocol (MCP)	知识检索与智能体
+工具链	toolchain	知识检索与智能体
+长期记忆	long-term memory	知识检索与智能体
+短期记忆	short-term memory	知识检索与智能体
+记忆检索	memory retrieval	知识检索与智能体
+人机协同	human-AI collaboration	知识检索与智能体
+人在回路	human-in-the-loop	知识检索与智能体	人在环中
+自主智能体	autonomous agent	知识检索与智能体
+任务编排	task orchestration	知识检索与智能体
+
+# --- 多模态与语音 ---
+多模态学习	multimodal learning	多模态与语音
+多模态理解	multimodal understanding	多模态与语音
+视觉推理	visual reasoning	多模态与语音
+多模态模型	multimodal model	多模态与语音
+多模态大模型	large multimodal model (LMM)	多模态与语音
+视觉语言模型	vision-language model (VLM)	多模态与语音
+视觉编码器	vision encoder	多模态与语音
+计算机视觉	computer vision (CV)	多模态与语音
+图像识别	image recognition	多模态与语音
+图像分类	image classification	多模态与语音
+目标检测	object detection	多模态与语音
+目标跟踪	object tracking	多模态与语音
+语义分割	semantic segmentation	多模态与语音
+实例分割	instance segmentation	多模态与语音
+姿态估计	pose estimation	多模态与语音
+人脸识别	face recognition	多模态与语音
+光学字符识别	optical character recognition (OCR)	多模态与语音
+图像分割	image segmentation	多模态与语音
+文本生成图像	text-to-image generation	多模态与语音	文生图
+图像生成视频	image-to-video generation	多模态与语音	图生视频
+文本生成视频	text-to-video generation	多模态与语音	文生视频
+图像描述	image captioning	多模态与语音
+视觉问答	visual question answering (VQA)	多模态与语音
+图文对齐	image-text alignment	多模态与语音
+视频理解	video understanding	多模态与语音
+多模态融合	multimodal fusion	多模态与语音
+跨模态对齐	cross-modal alignment	多模态与语音
+视觉特征	visual features	多模态与语音
+目标边界框	bounding box	多模态与语音
+自动语音识别	automatic speech recognition (ASR)	多模态与语音	语音识别	speech recognition
+语音转文字	speech to text (STT)	多模态与语音	语音转写	speech transcription
+文字转语音	text to speech (TTS)	多模态与语音	文本转语音
+语音合成	speech synthesis	多模态与语音
+术语匹配	terminology matching	多模态与语音
+术语表	glossary	多模态与语音
+术语一致性	terminology consistency	多模态与语音
+专有名词	proper noun	多模态与语音
+双语字幕	bilingual subtitles	多模态与语音
+说话人标注	speaker labeling	多模态与语音
+语音翻译	speech translation	多模态与语音
+流式语音识别	streaming speech recognition	多模态与语音		streaming ASR
+实时转写	real-time transcription	多模态与语音
+实时字幕	live captions	多模态与语音		real-time captions
+增量翻译	incremental translation	多模态与语音
+流式翻译	streaming translation	多模态与语音
+声学模型	acoustic model	多模态与语音
+语音活动检测	voice activity detection (VAD)	多模态与语音
+语音端点检测	speech endpoint detection	多模态与语音
+说话人分离	speaker diarization	多模态与语音	说话人分段
+说话人识别	speaker recognition	多模态与语音
+说话人确认	speaker verification	多模态与语音
+声纹识别	voiceprint recognition	多模态与语音
+说话人嵌入	speaker embedding	多模态与语音
+语音增强	speech enhancement	多模态与语音
+语音降噪	speech denoising	多模态与语音
+回声消除	echo cancellation	多模态与语音
+噪声抑制	noise suppression	多模态与语音
+强制对齐	forced alignment	多模态与语音
+时间戳对齐	timestamp alignment	多模态与语音
+标点恢复	punctuation restoration	多模态与语音
+热词增强	hotword boosting	多模态与语音
+词错误率	word error rate (WER)	多模态与语音	词错率
+字符错误率	character error rate (CER)	多模态与语音	字错率
+
+# --- 推理优化与部署 ---
+模型推理	inference	推理优化与部署		model inference	ambiguous
+推理引擎	inference engine	推理优化与部署
+在线推理	online inference	推理优化与部署
+离线推理	offline inference	推理优化与部署
+批量推理	batch inference	推理优化与部署
+端侧推理	on-device inference	推理优化与部署
+边缘推理	edge inference	推理优化与部署
+本地部署	local deployment	推理优化与部署
+私有化部署	private deployment	推理优化与部署
+模型部署	model deployment	推理优化与部署
+模型服务	model serving	推理优化与部署
+推理加速	inference acceleration	推理优化与部署
+推理延迟	inference latency	推理优化与部署
+端到端延迟	end-to-end latency	推理优化与部署
+首词元延迟	time to first token (TTFT)	推理优化与部署	首字延迟|首个词元时间
+词元间延迟	inter-token latency (ITL)	推理优化与部署
+每秒词元数	tokens per second	推理优化与部署
+吞吐量	throughput	推理优化与部署
+并发请求	concurrent requests	推理优化与部署
+动态批处理	dynamic batching	推理优化与部署
+连续批处理	continuous batching	推理优化与部署
+推测解码	speculative decoding	推理优化与部署	投机解码
+键值缓存	key-value cache	推理优化与部署	KV缓存	KV cache
+前缀缓存	prefix caching	推理优化与部署
+提示词预填充	prompt prefill	推理优化与部署
+预填充阶段	prefill phase	推理优化与部署
+解码阶段	decoding phase	推理优化与部署
+模型压缩	model compression	推理优化与部署
+模型量化	quantization	推理优化与部署	量化	model quantization
+训练后量化	post-training quantization (PTQ)	推理优化与部署
+量化感知训练	quantization-aware training (QAT)	推理优化与部署
+权重量化	weight quantization	推理优化与部署
+低比特量化	low-bit quantization	推理优化与部署
+模型剪枝	model pruning	推理优化与部署
+结构化剪枝	structured pruning	推理优化与部署
+算子融合	operator fusion	推理优化与部署
+混合精度	mixed precision	推理优化与部署
+半精度浮点数	half-precision floating point	推理优化与部署		FP16
+单精度浮点数	single-precision floating point	推理优化与部署		FP32
+图形处理器	graphics processing unit (GPU)	推理优化与部署
+中央处理器	central processing unit (CPU)	推理优化与部署
+神经网络处理器	neural processing unit (NPU)	推理优化与部署
+张量处理器	tensor processing unit (TPU)	推理优化与部署
+显存占用	GPU memory usage	推理优化与部署		VRAM usage
+显存带宽	GPU memory bandwidth	推理优化与部署
+模型权重	model weights	推理优化与部署
+模型大小	model size	推理优化与部署
+模型版本	model version	推理优化与部署
+模型加载	model loading	推理优化与部署
+上下文缓存	context cache	推理优化与部署
+参数量	parameter count	推理优化与部署
+浮点运算次数	floating point operations	推理优化与部署
+算力需求	compute requirements	推理优化与部署
+设备映射	device placement	推理优化与部署
+模型分片	model sharding	推理优化与部署
+
+# --- 模型评测与治理 ---
+模型评估	model evaluation	模型评测与治理	模型评测
+基准测试	benchmarking	模型评测与治理		benchmark test
+评测数据集	evaluation dataset	模型评测与治理
+交叉验证	cross-validation	模型评测与治理
+评估指标	evaluation metric	模型评测与治理
+准确率	accuracy	模型评测与治理	正确率		ambiguous
+精确率	precision	模型评测与治理	查准率		ambiguous
+召回率	recall	模型评测与治理	查全率		ambiguous
+F1分数	F1 score	模型评测与治理
+混淆矩阵	confusion matrix	模型评测与治理
+假阳性率	false positive rate (FPR)	模型评测与治理	误报率
+假阴性率	false negative rate (FNR)	模型评测与治理	漏报率
+真阳性率	true positive rate (TPR)	模型评测与治理
+均方误差	mean squared error (MSE)	模型评测与治理
+均方根误差	root mean squared error (RMSE)	模型评测与治理
+平均绝对误差	mean absolute error (MAE)	模型评测与治理
+困惑度	perplexity	模型评测与治理			ambiguous
+人工评估	human evaluation	模型评测与治理
+消融实验	ablation study	模型评测与治理
+过拟合	overfitting	模型评测与治理
+欠拟合	underfitting	模型评测与治理
+偏差方差权衡	bias-variance tradeoff	模型评测与治理
+鲁棒性	robustness	模型评测与治理	稳健性
+可解释性	explainability	模型评测与治理
+模型可解释性	model interpretability	模型评测与治理
+置信度分数	confidence score	模型评测与治理
+模型幻觉	hallucination	模型评测与治理	幻觉	model hallucination	ambiguous
+事实一致性	factual consistency	模型评测与治理
+事实核查	fact checking	模型评测与治理
+模型偏见	model bias	模型评测与治理
+算法公平性	algorithmic fairness	模型评测与治理
+数据隐私	data privacy	模型评测与治理
+隐私保护	privacy protection	模型评测与治理
+敏感信息	sensitive information	模型评测与治理
+个人身份信息	personally identifiable information (PII)	模型评测与治理
+内容审核	content moderation	模型评测与治理
+安全评估	safety evaluation	模型评测与治理
+模型治理	model governance	模型评测与治理
+负责任的人工智能	responsible AI	模型评测与治理
+人工智能伦理	AI ethics	模型评测与治理
+合成内容标识	synthetic content labeling	模型评测与治理

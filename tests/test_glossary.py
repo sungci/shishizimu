@@ -1,4 +1,4 @@
-"""内嵌交通工程术语表、术语目录扫描与双向按句匹配单元测试。"""
+"""内嵌铁道工程术语表、术语目录扫描与双向按句匹配单元测试。"""
 import sys
 import tempfile
 import unittest
@@ -15,12 +15,12 @@ class TestGlossaryModule(unittest.TestCase):
         gdir = ROOT / "glossaries"
         items = glossary.list_glossaries(gdir)
         self.assertGreaterEqual(len(items), 2)
-        self.assertEqual(items[0]["id"], "交通工程")
-        self.assertEqual(items[0]["name"], "交通工程")
+        self.assertEqual(items[0]["id"], "铁道工程")
+        self.assertEqual(items[0]["name"], "铁道工程")
         self.assertGreaterEqual(items[0]["count"], 200)
         self.assertEqual(items[-1]["id"], "none")
 
-        loaded = glossary.load_glossary_file(gdir / "交通工程.txt")
+        loaded = glossary.load_glossary_file(gdir / "铁道工程.txt")
         src_map = {e["src"]: e["dst"] for e in loaded["entries"]}
         self.assertIn("隧道", src_map)
         self.assertIn("路基", src_map)
@@ -31,18 +31,18 @@ class TestGlossaryModule(unittest.TestCase):
     def test_parses_tsv_and_csv_and_skips_headers_and_duplicates(self):
         with tempfile.TemporaryDirectory() as tmp:
             gdir = Path(tmp)
-            (gdir / "交通工程.txt").write_text("# @name: 交通工程\n隧道\tTunnel\n", encoding="utf-8")
+            (gdir / "铁道工程.txt").write_text("# @name: 铁道工程\n隧道\tTunnel\n", encoding="utf-8")
             (gdir / "bridge.csv").write_text(
                 "\ufeff# @name: 桥梁专项\n中文术语,英文译名,备注\n简支梁,\"Simply supported beam\",结构\n简支梁,Simply supported beam\n",
                 encoding="utf-8",
             )
             items = glossary.list_glossaries(gdir)
-            self.assertEqual([i["id"] for i in items], ["交通工程", "bridge", "none"])
+            self.assertEqual([i["id"] for i in items], ["铁道工程", "bridge", "none"])
             self.assertEqual(items[1]["name"], "桥梁专项")
             self.assertEqual(items[1]["count"], 1)
 
     def test_acronyms_require_case_and_context_in_both_directions(self):
-        entries = glossary.load_glossary_file(ROOT / "glossaries" / "交通工程.txt")["entries"]
+        entries = glossary.load_glossary_file(ROOT / "glossaries" / "铁道工程.txt")["entries"]
         for text in ("looked at uh J unit tests and reporting", "looking at issues.",
                      "At the office", "MEET AT NOON", "WE LOOKED AT TRACTION POWER",
                      "at", "AT", "A.T.", "at the substation", "Visit the station at 5 kV"):
@@ -66,7 +66,7 @@ class TestGlossaryModule(unittest.TestCase):
         self.assertTrue(glossary.missing_translation("自耦变压器", "Look at issues.", "英语", entries))
 
     def test_rail_variants_and_context(self):
-        entries = glossary.load_glossary_file(ROOT / "glossaries" / "交通工程.txt")["entries"]
+        entries = glossary.load_glossary_file(ROOT / "glossaries" / "铁道工程.txt")["entries"]
         for text, term in (("Turnouts", "道岔"), ("catenary", "接触网"),
                            ("overhead-contact systems", "接触网"), ("H S R", "高速铁路"),
                            ("ballastless-tracks", "无砟轨道"), ("railroad ties", "轨枕"),
@@ -87,7 +87,7 @@ class TestGlossaryModule(unittest.TestCase):
 
 
     def test_bidirectional_sentence_matching_and_length_cap(self):
-        loaded = glossary.load_glossary_file(ROOT / "glossaries" / "交通工程.txt")
+        loaded = glossary.load_glossary_file(ROOT / "glossaries" / "铁道工程.txt")
         entries = loaded["entries"]
 
         zh_sent = "该标段位于清玉顶隧道出口，设计采用双块式无砟轨道与三孔简支梁，最小曲线半径五千米。"
@@ -106,7 +106,7 @@ class TestGlossaryModule(unittest.TestCase):
         self.assertIn("隧道仰拱", zh_targets)
 
     def test_refine_hint_contains_matched_and_asr_hints(self):
-        loaded = glossary.load_glossary_file(ROOT / "glossaries" / "交通工程.txt")
+        loaded = glossary.load_glossary_file(ROOT / "glossaries" / "铁道工程.txt")
         hint = glossary.format_refine_glossary_hint(
             "清玉顶随到采用简支梁",
             loaded["entries"],
@@ -114,7 +114,7 @@ class TestGlossaryModule(unittest.TestCase):
             loaded["name"],
             max_terms=12,
         )
-        self.assertIn("交通工程", hint)
+        self.assertIn("铁道工程", hint)
         self.assertIn("隧道", hint)
         self.assertIn("简支梁", hint)
 

@@ -1,0 +1,120 @@
+survey|context|+|level|水准仪/测平仪/水平仪/测量仪|等级/水平线/级别|Set up the level on a second tripod.|Our survey crew is checking the railway alignment.
+survey|context|-|level|关卡/级别/等级/一关/级/水平/层|水准仪/测平仪/测量仪|She reached the highest level in her computer game.|We used a surveying instrument on the hillside.
+survey|compound|+|total station|全站仪/全站型/全站测量仪|总站/全部车站/总车站|The surveyor set up a total station near the tunnel.
+survey|compound|-|station|车站/火车站/站点/站台/车站里|全站仪/全站测量仪|Our total travel time includes a stop at the station.
+survey|pronunciation|+|transition curve|缓和曲线/过渡曲线/渐变曲线/过渡弯道/缓和弯道|过渡曲面/转移曲线|The transition curve joins the straight track to the bend.
+survey|pronunciation|-|curve|曲线/弧线/弯曲/弧度/弯度|缓和曲线/过渡曲线|The tailor drew a curve around the neckline.
+survey|compound|+|control points|控制点/测量点/基准点/控制桩|控制分数/关键得分|The survey team checked two control points near the bridge.
+survey|compound|-|points|分数/得分/积分/三分/3分|测量控制点/控制桩/道岔|Our team scored three points in the final minute.
+survey|sense|+|gradient|坡度/坡率/纵坡/坡比/坡降/坡段|渐变色/颜色渐变/梯度下降|The railway climbs a steep gradient beyond the station.
+survey|sense|-|gradient|渐变/过渡/渐层/梯度|铁路坡度/线路坡度/纵坡|The designer used a color gradient for the background.
+earthworks|context|+|formation|路基面/路基/基床/地基表面/路床/基底|阵型/队形/编队/形成过程|Check the width of the formation before laying ballast.|The track bed needs a compacted upper layer.
+earthworks|context|-|formation|队形/编队/阵型/阵形/排列/人字形|路基面/基床/路床|Those geese fly in formation across the valley.|The new rail embankment is nearly complete.
+earthworks|compound|+|retaining wall|挡土墙/挡墙/护土墙/挡土结构/防护墙|保留墙/保留的墙|The retaining wall supports soil beside the tracks.
+earthworks|compound|-|wall|墙/围墙/墙壁|挡土墙/路堑边坡|The curator is keeping that wall for new paintings.
+earthworks|sense|+|embankment|路堤/堤坝/堤岸/路基/填方边坡/填方段/堤坡/土堤|银行/堆积物|The railway embankment rises above the flood plain.
+earthworks|sense|-|bank|银行/储蓄所|路堤/堤岸/挡土墙|The bank opens early on weekdays.
+earthworks|pronunciation|+|side ditch|边沟/排水沟/侧沟/沟渠/侧排水沟/水沟|配菜/侧盘/小菜|The side ditch carries water away from the track.
+earthworks|pronunciation|-|side dish|配菜/小菜/副菜/辅菜/佐餐|边沟/排水沟/侧沟|We ordered green beans as a side dish.
+earthworks|compound|+|slope protection|边坡防护/护坡/坡面防护/边坡保护/斜坡防护/斜坡保护/坡面保护|保护坡度/坡度保护|The hillside above the tunnel needs slope protection.
+earthworks|compound|-|slope|坡道/雪道/山坡/斜坡/坡面/坡上/坡度|护坡工程/边坡防护|Children learned to ski on the gentle slope.
+bridges|context|+|bearing|支座/支承/支撑座/承座/支承垫/支撑垫|方向感/方位角/举止|Inspect the bearing under the steel girder.|The railway bridge expands in hot weather.
+bridges|context|-|bearings|方位/方向/位置/迷路/辨别|桥梁支座/桥支座/支承垫|The hikers lost their bearings in the fog.|Bridge inspectors documented every bearing.
+bridges|compound|+|bridge pier|桥墩/桥柱/桥梁墩柱/桥墩柱|码头/桥面|The bridge pier stands in the river.
+bridges|compound|-|pier|码头/栈桥/栈道/突堤|桥墩/桥墩柱|The fishing boat tied up at the pier.
+bridges|pronunciation|+|steel truss|钢桁架/钢桁梁/钢桁/钢制桁架/钢结构桁架/钢质桁架|钢信托/钢铁信任|A steel truss carries both tracks across the canal.
+bridges|pronunciation|-|trust|信任/信赖/相信/信心|钢桁架/桁梁|We still trust the advice of our teacher.
+bridges|compound|+|expansion joint|伸缩缝/伸缩节/伸缩装置/膨胀缝/膨胀节/伸缩接头/伸缩连接/伸缩接缝|膨胀关节/合资|The bridge deck has an expansion joint at each end.
+bridges|compound|-|joint|关节/膝盖/膝部|伸缩缝/钢轨接头/膨胀节|Her knee joint feels better after resting.
+bridges|sense|+|span|跨度/跨径/桥跨/跨距/跨长/一跨/主跨/桥段|寿命/时间段|The main span of the rail bridge is sixty meters.
+bridges|sense|-|span|注意力/专注/时间/时长/持续|桥跨/桥梁跨度/跨径|A short attention span makes reading difficult.
+tunnels|context|+|lining|衬砌/衬层/衬里/内衬/衬板/衬体|衣服内里/里布/衣衬|They poured the concrete lining in several sections.|Excavation of the railway tunnel ended yesterday.
+tunnels|context|-|lining|衬里/内衬/里衬/里布/内里/衬布/衬子|隧道衬砌/二次衬砌/混凝土衬砌|My winter coat has a soft silk lining.|The workers finished the tunnel lining yesterday.
+tunnels|compound|+|tunnel boring machine|隧道掘进机/隧道钻机/隧道钻孔机/隧道挖掘机/盾构机/隧道开挖机/掘进机/隧道钻进机/TBM|无聊的机器/乏味的机器|The tunnel boring machine has reached the next shaft.
+tunnels|compound|-|boring|无聊/乏味/枯燥/无趣/沉闷|隧道掘进机/盾构机/钻孔机|My brother found the documentary boring and fell asleep.
+tunnels|sense|+|portal|洞口/隧道口/入口/隧道门/洞门/山洞口/隧道门户/隧道出入口|门户网站/传送门/网页|The tunnel portal is next to a mountain stream.
+tunnels|sense|-|portal|门户/网站/平台/系统/入口|洞门/隧道口/隧道入口|Students can check grades on the school portal.
+tunnels|pronunciation|+|drill and blast|钻爆/钻孔爆破/钻探爆破/钻孔和爆破/钻孔与爆破/钻凿爆破/钻眼爆破/钻炸|演习和爆炸/训练爆炸|The tunnel crew chose drill and blast for hard rock.
+tunnels|pronunciation|-|drill|演习/演练/训练|钻爆/钻孔爆破|The fire drill took less than ten minutes.
+tunnels|compound|+|ventilation shaft|通风井/风井/通风竖井/通风管道/通风道/通风筒/通风竖管/通风口|传动轴/通风轴承|The ventilation shaft brings fresh air into the tunnel.
+tunnels|compound|-|shaft|轴/传动杆/驱动杆/杆身|通风井/竖井/风井|The motor shaft turns the fan blades.
+track|context|+|frog|辙叉/岔心/叉心/叉芯/道岔心/道岔叉/道岔交叉/交叉心/岔芯|青蛙/蛙类/蛙腿/蟾蜍|Look for wear on the nose of the frog.|There is a turnout at the end of this siding.
+track|context|-|frog|青蛙/蛙/田鸡/蛤蟆|辙叉/叉心/道岔|A frog jumped into the pond behind our garden.|A new switch rail arrived at the depot.
+track|context|+|gauge|轨距/轨间距/轨宽/钢轨间距|仪表/量表/压力表/计量器|The gauge stays the same through the curve.|Measure the spacing between the two rails.
+track|context|-|gauge|压力表/气压计/仪表/表盘/测压计/气压表/表上/读数|轨距/轨宽/钢轨间距|Read the pressure gauge on the bicycle pump.|The railway uses a standard track gauge.
+track|compound|+|continuous welded rail/continuously welded rail|连续焊接钢轨/无缝线路/长焊轨/无缝钢轨/连续焊轨/连续焊接轨道/连续焊接轨/连续焊接铁轨/无缝轨道/长钢轨/连续焊接的钢轨|焊接护栏/焊制栏杆|Continuous welded rail reduces the number of track joints.
+track|compound|-|rail|栏杆/扶手/护栏/围栏|无缝线路/连续焊轨/钢轨接头|Hold the rail as you walk down the stairs.
+track|pronunciation|+|sleepers|轨枕/枕木/铁路枕/道枕/混凝土枕|睡眠者/睡觉的人/卧铺|Concrete sleepers support the rails along this straight section.
+track|pronunciation|-|slippers|拖鞋/便鞋/室内鞋|轨枕/钢轨/混凝土枕|My slippers are drying beside the fireplace.
+track|sense|+|ballast|道砟/道碴/路砟/路碴/道床/碎石/砟石/石碴|压舱物/镇流器/压载水|The railway gang replaced the ballast under the sleepers.
+track|sense|-|ballast|压舱/压载/配重/平衡物/压重/底舱|道砟/道碴/铁路道床|The ship took on ballast before leaving port.
+yards|context|+|yard|车场/调车场/编组场/编组站/站场/货场/停车场/场站/车辆段/货运站|院子/庭院/花园/码数/一码|The yard can handle twelve trains every night.|Three new sidings connect to the freight terminal.
+yards|context|-|yard|院子/庭院/花园/后院/院中/院里|调车场/车场/货场/编组站/编组场|Our cat waits in the front yard at noon.|The last freight train entered the marshalling yard.
+yards|compound|+|yard lead|牵出线/调车引线/调车牵出线/调车走行线/车场牵出线/引入线/引出线/调车引出线/调车线/引导线|领先/院子/领导/优势/铅笔/一码|A long yard lead keeps shunting clear of the main line.
+yards|compound|-|lead|领先/优势/领跑/第一|车场/引出线/牵出线/调车线|The runner kept a narrow lead until the finish.
+yards|compound|+|hump yard|驼峰调车场/驼峰编组场/驼峰编组站/驼峰车场/驼峰式调车场/驼峰式编组站/驼峰式编组场/驼峰站场/驼峰场|院子/庭院/码头|Wagons roll downhill in the hump yard.
+yards|compound|-|hump|驼峰/隆起/背峰/驼背|调车场/编组场/编组站|The camel has a large hump on its back.
+yards|pronunciation|+|main line|正线/干线/主线/主要线路/主干线/干道/主线路/主干道/主轨道|电话线/主要观点|The freight train left the siding for the main line.
+yards|pronunciation|-|line|台词/对白/诗句/词句|铁路干线/正线/主轨道|The actor forgot his last line on stage.
+yards|sense|+|points|道岔/转辙器/岔道/尖轨/转辙机/转轨器/扳道器|积分/分数/观点|The signal operator locked the points for shunting.
+yards|sense|-|points|积分/点数/奖励点/分值/奖励分/分数|道岔/转辙机/尖轨/转辙器|You can redeem these points for a free dinner.
+vehicles|context|+|coaches|车厢/客车/客运车辆/客运车/旅客列车/客运列车/乘客车厢|教练/大巴/长途汽车|Three extra coaches were coupled at the rear.|Every seat on the express train was booked.
+vehicles|context|-|coaches|教练/指导员/导师|车厢/铁路客车/客运车/旅客列车|The tennis coaches taught the children to serve.|Two passenger carriages were sent to the workshop.
+vehicles|context|+|wagons|货车/货运车/货厢/车厢/敞车/车皮/货运车辆|马车/手推车/篷车|These wagons are ready for loading now.|An empty freight train arrived at the port terminal.
+vehicles|context|-|wagons|马车/篷车/木车/大车/货车|铁路货车/铁路车辆/货运列车/车皮|Horses pulled two wooden wagons along the trail.|We passed a line of loaded rail wagons.
+vehicles|compound|+|rolling stock|机车车辆/车辆/列车/铁路机车/车组/机车和车辆|滚动库存/滚动股票/滚筒/溜放|The railway plans to renew its rolling stock.
+vehicles|compound|-|stock|股票/股价/股市/股权|机车车辆/铁路车辆/铁道车辆|The stock price fell after the earnings report.
+vehicles|pronunciation|+|wheelset/wheel set|轮对/车轮组/轮组/轮轴组/轮轴/车轮对|方向盘/轮子设置|One wheelset has a worn axle bearing on the bogie.
+vehicles|pronunciation|-|wheel|车轮/轮子/滚轮/转轮|轮对/轮轴组/车轮对|A loose wheel made the grocery cart shake.
+vehicles|sense|+|coupler|车钩/挂钩/车厢连接器/联结器/连接装置/联挂装置/耦合器/联接器/连接器|光耦/光纤耦合|The coupler connects two freight wagons on the siding.
+vehicles|sense|-|coupler|耦合器/分光器/耦合装置/连接器/耦合元件/耦合|车钩/机车车辆/铁路挂钩|The optical coupler splits light between two fibers.
+traction|context|+|traction|牵引力/牵引/牵引功率/牵引性能/牵引功|吸引力/市场关注|More traction is needed on the steep climb.|The locomotive is hauling a heavy train.
+traction|context|-|traction|关注/欢迎/认可/人气/吸引力/进展/势头/反响/支持/发展|牵引电机/列车牵引/牵引供电|Her new podcast gained traction among young readers.|Our discussion began with electric locomotives.
+traction|compound|+|traction motor|牵引电机/牵引马达/牵引电动机/驱动电机/牵引发动机|牵引汽车/拖拉机|A traction motor drives each powered axle.
+traction|compound|-|motor|电机/电动机/马达/发动机|牵引电动机/牵引电机/牵引马达|The motor in my kitchen blender needs repair.
+traction|pronunciation|+|regenerative braking|再生制动/再生刹车/能量回收制动/回馈制动/回生制动/能量回收刹车/再生式制动/再生式刹车|再生破坏/再生断裂|Regenerative braking returns energy to the supply network.
+traction|pronunciation|-|breaking|打破/破碎/打碎/弄碎/碎裂|再生制动/再生刹车/制动系统|The sound of breaking glass woke the baby.
+traction|compound|+|electric locomotive|电力机车/电动机车/电力火车头/电动火车头/电气机车/电力机头/电动火车|电动汽车/电动摩托|An electric locomotive hauled the container train.
+traction|compound|-|electric|电动/电力/电气/用电|电力机车/电动机车|My neighbor rides an electric bicycle to work.
+traction|sense|+|brake cylinder|制动缸/制动气缸/刹车缸/制动油缸/制动汽缸/刹车气缸/制动圆筒|气瓶/钢瓶|The train mechanic checked the brake cylinder pressure.
+traction|sense|-|cylinder|圆柱/柱体/圆筒|制动缸/制动气缸|A cylinder has two circular ends.
+power|context|+|contact wire|接触线/接触导线/接触电线/接触网导线/接触网线/接触网/接触电缆/接触导体|电话线/联系电线|The contact wire shows wear near the station.|The train collects power through a pantograph.
+power|context|-|contact|联系/联络/接洽/沟通|接触线/接触网/接触导线|Please contact the hotel about our reservation.|The overhead wire supplies power to the train.
+power|compound|+|traction substation|牵引变电所/牵引变电站/牵引供电站/牵引供电变电所/牵引配电站/牵引变电设施|附属车站/牵引分站|The traction substation supplies the northern railway section.
+power|compound|-|station|电视台/电台/广播站/频道|牵引变电站/牵引变电所|The local station reports sports after the weather.
+power|pronunciation|+|third rail|第三轨/三轨/第三根钢轨/第三条轨/第三条铁轨/第三根铁轨/供电轨/接触轨/第三条钢轨/第三根轨/第三条导轨|第三条栏杆/第三根扶手|The subway uses a third rail for power.
+power|pronunciation|-|rail|栏杆/围栏/扶手/栏/护栏|第三轨/接触轨/供电轨|The painter coated the balcony rail in white.
+power|sense|+|pantograph|受电弓/集电弓/集电器/受流器/集电装置|绘图仪/缩放仪/缩放器|The train raised its pantograph under the overhead wire.
+power|sense|-|graph|图表/图形/曲线/统计图/图示/图中/图上|受电弓/集电弓|The graph shows rising sales during winter.
+power|compound|+|circuit breaker|断路器/断路开关/断电器/空气开关/断路装置/电路断路器|破坏者/破碎机|The main circuit breaker opened during the fault.
+power|compound|-|breaker|破冰/活跃气氛/打破僵局/缓解尴尬|断路器/空气开关|We played a short ice breaker at the party.
+signals|context|+|block|闭塞分区/闭塞区间/闭塞段/区间/闭塞区/区段/分区/闭塞区域/路段|街区/积木/障碍物|The next block remains occupied by a train.|The control room is monitoring the track circuits.
+signals|context|-|block|街区/街道/街段/街口/马路/街角/一条街|闭塞分区/闭塞区间/轨道电路|My apartment is one block from the bakery.|The train has cleared the first block.
+signals|compound|+|track circuit|轨道电路/轨道回路/钢轨电路/铁轨电路/轨道线路/轨电路|赛道/跑道电路/田径场|A track circuit detects trains in this section.
+signals|compound|-|track|赛道/跑道/田径场/环道|轨道电路/铁路轨道/钢轨|The runners sprinted twice around the track.
+signals|pronunciation|+|axle counter|计轴器/计轴设备/计轴系统/车轴计数器/轴计数器/计轴装置/车轴计数装置/轴数计数器|车轴柜台/轴承柜台|The axle counter recorded the last pair of wheels.
+signals|pronunciation|-|counter|柜台/台面/料理台/吧台/桌面/橱柜/厨台|计轴器/计轴设备/轴计数器|My keys are on the kitchen counter.
+signals|sense|+|interlocking|联锁/连锁/联动/互锁|交错图案/交织|The interlocking prevents conflicting routes through the station.
+signals|sense|-|interlocking|交错/交织/扣合/拼接/咬合/互扣/相扣/相连/互锁/嵌合/环扣|计算机联锁/信号联锁/车站联锁|This wooden puzzle has interlocking pieces.
+signals|compound|+|signal box|信号楼/信号房/信号室/信号所/信号塔/信号控制室/信号站/信号箱/信号亭/信号控制楼|盒子/邮政箱|The old signal box controlled the station switches.
+signals|compound|-|box|箱子/盒子/纸箱/纸盒/包装箱/盒中/箱中|信号楼/信号室/信号箱|The cardboard box held a dozen oranges.
+telecom|context|+|base station|基站/无线电台/基地台/基台|基本车站/基地车站|A new base station extends coverage into the valley.|The railway radio network serves train drivers.
+telecom|context|-|base|基地/大本营/营地/据点|无线基站/移动基站/通信基站|The climbers returned to base camp before sunset.|The radio tower covers the eastern tunnel.
+telecom|compound|+|optical fiber/optical fibre|光纤/光导纤维/光缆/光学纤维|食用纤维/膳食纤维|Optical fiber links the control room to the stations.
+telecom|compound|-|fiber|纤维/粗纤维|光纤/光缆/光导纤维|Oats and beans are good sources of dietary fiber.
+telecom|pronunciation|+|radio link|无线电链路/无线链路/无线通信链路/无线电连接/无线连接/无线电通信/无线电联络/无线通信/无线电联系/无线电线路|网页链接/收音机链接|A radio link connects the driver and dispatcher.
+telecom|pronunciation|-|link|链接/网址/连接/连结|无线电链路/无线链路|I sent my sister a link to the recipe.
+telecom|sense|+|bandwidth|带宽/频宽/频带宽度/带宽度|乐队宽度/宽带乐队|The communication network needs more bandwidth for video.
+telecom|sense|-|band|乐队/组合/乐团|频带宽度/通信带宽/无线频段|That band played three songs after dinner.
+telecom|compound|+|emergency call|紧急呼叫/紧急通话/紧急电话/紧急求助/应急呼叫/紧急报警/紧急联络/紧急求救/紧急通讯/应急通话|紧急召集会议/紧急点名|The driver made an emergency call over the train radio.
+telecom|compound|-|call|电话/通话/致电/来电/打给|紧急呼叫/应急呼叫/列车无线|I missed a call from my grandfather.
+operations|context|+|headway|行车间隔/列车间隔/发车间隔/追踪间隔/间隔时间/车头时距/运行间隔/班次间隔/车距/间隔/时距|进展/进步/前进速度|The minimum headway is now three minutes.|The metro runs more trains during the morning peak.
+operations|context|-|headway|进展/进步/进度/推进/进取/突破/进益|行车间隔/列车间隔/发车间隔/车头时距|Our team made steady headway on the new proposal.|We examined the timetable for commuter trains.
+operations|sense|+|platform|站台/月台/乘车站台/乘车平台/候车平台|软件平台/云平台/网络平台|Passengers waited on the platform for the next train.
+operations|sense|-|platform|平台/网站/系统|站台/月台/客运站|This online platform helps artists sell their work.
+operations|compound|+|level crossing|平交道口/平面交叉/道口/平交路口/铁道路口/铁路交叉口/平交口/平交处|水平过渡/水平穿越|The gates closed at the railway level crossing.
+operations|compound|-|crossing|过街/人行横道/斑马线/过马路/横穿/人行道/过街通道|铁路道口/平交道口|We used the pedestrian crossing outside the school.
+operations|pronunciation|+|rail grinding|钢轨打磨/钢轨磨削/钢轨研磨/磨轨/铁轨打磨/轨道打磨/轨道磨削/铁轨研磨/钢轨修磨/钢轨磨光|研磨咖啡/磨制栏杆|Rail grinding restores the profile of worn rails.
+operations|pronunciation|-|grinding|研磨/磨碎/磨粉/磨豆/磨成/磨咖啡/磨制/磨着|钢轨打磨/轨道打磨/磨轨|The cafe started grinding fresh coffee beans.
+operations|compound|+|maintenance window|天窗/检修窗口/维护窗口/维修窗口/养护窗口/维修时段/检修时段/维护时段/维修时间段/维护时间/检修时间/维修时间/养护时间|玻璃窗/车窗/维修窗户|The railway reserved a maintenance window after midnight.
+operations|compound|-|window|窗户/窗口/窗子/车窗/窗外/窗台|维修天窗/维护窗口/检修天窗|We opened a window to let in fresh air.

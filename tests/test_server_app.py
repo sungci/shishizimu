@@ -293,7 +293,39 @@ class TestServerApp(unittest.TestCase):
             self.assertEqual(r_del.json()["removed"], 1)
             self.assertEqual(len(client.get("/terms").json()["entries"]), 1)
 
-    def test_scoped_traffic_glossary_reload_isolation_and_write_filter(self):
+    def test_scene_is_full_and_old_priority_payload_cannot_change_order(self):
+        srv = self.srv
+        gdir = Path(self._tmp.name) / "scenes"
+        gdir.mkdir()
+        text = "# @categories: enabled\n道岔\tTurnout\t轨道\n桥墩\tPier\t桥涵\n隧道\tTunnel\t隧道\n"
+        (gdir / "铁道工程.txt").write_text(text, "utf-8")
+        (gdir / "AI.txt").write_text("# @categories: enabled\n神经网络\tneural network\t算法\n", "utf-8")
+        srv.GLOSSARIES_DIR = str(gdir)
+        srv.TERMS_FILE = srv._DEFAULT_TERMS_FILE
+        client, _ = self._make_client()
+        with client:
+            client.get("/subtitle")
+            catalog = client.get("/glossaries").json()
+            self.assertEqual([r["id"] for r in catalog["glossaries"]], ["铁道工程", "AI", "none"])
+            self.assertNotIn("specialties", catalog)
+            self.assertNotIn("categories", catalog["glossaries"][0])
+            before = srv._get_glossary_snapshot()
+            # A previously opened 3.2 page may still send its old setting.
+            body = {"glossary": "铁道工程", "specialties": ["轨道", "桥涵"]}
+            response = client.post("/config", json=body).json()
+            self.assertEqual(response["glossary_count"], 3)
+            self.assertNotIn("specialties", response)
+            self.assertIs(before.entries.lookup, srv._get_glossary_snapshot().entries.lookup)
+            self.assertEqual(srv._text_cache_key("隧道")[1], before.cache_version)
+            self.assertIn("Tunnel", srv.get_terms_prompt("隧道"))
+            srv._reload_glossary_if_needed(force=True)
+            for url in ("/health", "/config", "/terms", "/glossaries"):
+                self.assertNotIn("specialties", client.get(url).json())
+            self.assertEqual(client.post("/config", json={"glossary": "AI"}).json()["glossary_count"], 1)
+            self.assertEqual(client.post("/config", json={"glossary": "铁道工程"}).json()["glossary_count"], 3)
+            self.assertEqual((gdir / "铁道工程.txt").read_text("utf-8"),text)
+
+    def test_legacy_traffic_scene_opens_full_table(self):
         srv = self.srv
         gdir = Path(self._tmp.name) / "scoped"
         gdir.mkdir()
@@ -309,21 +341,16 @@ class TestServerApp(unittest.TestCase):
         with client:
             self.assertEqual(client.get("/subtitle").status_code, 200)
             system = client.get("/glossaries").json()
-            self.assertEqual([x["count"] for x in system["glossaries"]], [2, 1, 1, 0])
+            self.assertEqual([x["count"] for x in system["glossaries"]], [2, 0])
             key_all = srv._text_cache_key("桥墩")
-            scope = "交通工程::轨道"
-            self.assertEqual(client.post("/config", json={"glossary": scope}).json()["glossary"], scope)
-            self.assertNotEqual(srv._text_cache_key("桥墩"), key_all)
-            self.assertNotIn("Pier", srv.build_prompt("桥墩", "英语"))
-            self.assertIn("Turnout", srv.build_prompt("道岔", "英语"))
-            invalid = client.post("/config", json={"glossary": "交通工程::无此专业"})
-            self.assertEqual(invalid.json()["glossary"], scope)
-            self.assertEqual(client.post("/terms", json={"src": "轨枕", "dst": "Sleeper"}).json()["count"], 2)
-            cross = client.request("DELETE", "/terms", json={"src": "桥墩"})
-            self.assertEqual(cross.json()["removed"], 0)
-            self.assertEqual(client.get("/health").json()["glossary_count"], 2)
-            self.assertEqual(client.post("/config", json={"glossary": "交通工程"}).json()["glossary_count"], 3)
+            response = client.post("/config", json={"glossary": "交通工程::轨道"}).json()
+            self.assertEqual(response["glossary"], "交通工程")
+            self.assertEqual(srv._text_cache_key("桥墩"), key_all)
             self.assertIn("Pier", srv.build_prompt("桥墩", "英语"))
+            self.assertIn("Turnout", srv.build_prompt("道岔", "英语"))
+            self.assertEqual(client.post("/terms", json={"src": "轨枕", "dst": "Sleeper"}).json()["count"], 3)
+            self.assertEqual(client.get("/health").json()["glossary_count"], 3)
+            self.assertIn("桥墩", table.read_text("utf-8"))
 
     def test_glossaries_listing_switching_and_cache_isolation(self):
         gdir = Path(self._tmp.name) / "glossaries"

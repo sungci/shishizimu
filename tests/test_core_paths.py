@@ -33,7 +33,7 @@ class TestPaths(unittest.TestCase):
 
     def test_default_terms_path(self):
         self.assertEqual(default_glossaries_dir(), str(APP_DIR / "glossaries"))
-        self.assertEqual(default_terms_path(), str(APP_DIR / "glossaries" / "交通工程.txt"))
+        self.assertEqual(default_terms_path(), str(APP_DIR / "glossaries" / "铁道工程.txt"))
 
     def test_model_dir_honours_env_override(self):
         self.assertEqual(model_dir(), self.dir.resolve())
